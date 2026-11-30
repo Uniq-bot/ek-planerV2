@@ -1,0 +1,412 @@
+"use client";
+
+import { Circle, Group, Line, Rect, Text } from "react-konva";
+import type {
+  ElectricalObject,
+  LandscapeObject,
+  MeasurementObject,
+  RoomObject,
+  TextObject,
+} from "@/types/objects";
+import type { MeasurementUnit } from "@/types/project";
+import {
+  distanceBetween,
+  polygonAreaMm2,
+  polylineLengthMm,
+} from "@/lib/geometry/math";
+import { formatArea, formatLength } from "@/lib/measurements/units";
+
+export function RoomNode({
+  obj,
+  scale,
+  isSelected,
+}: {
+  obj: RoomObject;
+  scale: number;
+  isSelected: boolean;
+}) {
+  const hw = obj.width / 2;
+  const hd = obj.depth / 2;
+  const areaMm2 = obj.width * obj.depth;
+  const titleSize = Math.max(12 / scale, 130);
+  const subSize = Math.max(10 / scale, 105);
+
+  return (
+    <Group>
+      <Rect
+        x={-hw}
+        y={-hd}
+        width={obj.width}
+        height={obj.depth}
+        fill={obj.fillColor}
+        opacity={0.75}
+        stroke={isSelected ? "#2563EB" : "#CBD5E1"}
+        strokeWidth={(isSelected ? 1.5 : 0.75) / scale}
+        dash={isSelected ? [6 / scale, 4 / scale] : undefined}
+      />
+      <Text
+        x={-hw}
+        y={-titleSize * 0.9}
+        width={obj.width}
+        align="center"
+        text={obj.name}
+        fontSize={titleSize}
+        fontStyle="600"
+        fill="#334155"
+        listening={false}
+      />
+      {obj.showArea && (
+        <Text
+          x={-hw}
+          y={titleSize * 0.35}
+          width={obj.width}
+          align="center"
+          text={formatArea(areaMm2)}
+          fontSize={subSize}
+          fill="#64748B"
+          listening={false}
+        />
+      )}
+    </Group>
+  );
+}
+
+export function MeasurementNode({
+  obj,
+  scale,
+  unit,
+  isSelected,
+}: {
+  obj: MeasurementObject;
+  scale: number;
+  unit: MeasurementUnit;
+  isSelected: boolean;
+}) {
+  const stroke = isSelected ? "#1D4ED8" : obj.color;
+  const sw = (isSelected ? 1.7 : 1.15) / scale;
+  const fontSize = Math.max(11 / scale, 95);
+
+  if (
+    (obj.type === "linear-dimension" || obj.type === "aligned-dimension") &&
+    obj.points.length >= 2
+  ) {
+    const p1 = obj.points[0];
+    const p2 = obj.points[1];
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    // Perpendicular unit normal
+    const nx = -dy / len;
+    const ny = dx / len;
+    const off = obj.offsetMm;
+
+    const d1 = { x: p1.x + nx * off, y: p1.y + ny * off };
+    const d2 = { x: p2.x + nx * off, y: p2.y + ny * off };
+    const mid = { x: (d1.x + d2.x) / 2, y: (d1.y + d2.y) / 2 };
+
+    const tickHalf = 6 / scale;
+    const labelText = obj.customLabel || formatLength(distanceBetween(p1, p2), unit);
+
+    return (
+      <Group>
+        {/* Extension lines */}
+        <Line
+          points={[p1.x, p1.y, d1.x, d1.y]}
+          stroke={stroke}
+          strokeWidth={0.8 / scale}
+          opacity={0.6}
+          hitStrokeWidth={12 / scale}
+        />
+        <Line
+          points={[p2.x, p2.y, d2.x, d2.y]}
+          stroke={stroke}
+          strokeWidth={0.8 / scale}
+          opacity={0.6}
+          hitStrokeWidth={12 / scale}
+        />
+        {/* Dimension line */}
+        <Line
+          points={[d1.x, d1.y, d2.x, d2.y]}
+          stroke={stroke}
+          strokeWidth={sw}
+          hitStrokeWidth={14 / scale}
+        />
+        {/* 45-degree architectural tick marks */}
+        <Line
+          points={[d1.x - tickHalf, d1.y + tickHalf, d1.x + tickHalf, d1.y - tickHalf]}
+          stroke={stroke}
+          strokeWidth={sw * 1.2}
+        />
+        <Line
+          points={[d2.x - tickHalf, d2.y + tickHalf, d2.x + tickHalf, d2.y - tickHalf]}
+          stroke={stroke}
+          strokeWidth={sw * 1.2}
+        />
+        {/* Label */}
+        <Rect
+          x={mid.x - fontSize * 2.2}
+          y={mid.y - fontSize * 0.7}
+          width={fontSize * 4.4}
+          height={fontSize * 1.35}
+          fill="#FFFFFF"
+          opacity={0.92}
+          cornerRadius={3 / scale}
+          stroke={isSelected ? "#2563EB" : "#E2E8F0"}
+          strokeWidth={0.75 / scale}
+        />
+        <Text
+          x={mid.x - fontSize * 2.2}
+          y={mid.y - fontSize * 0.48}
+          width={fontSize * 4.4}
+          align="center"
+          text={labelText}
+          fontSize={fontSize}
+          fontStyle="600"
+          fill={stroke}
+          listening={false}
+        />
+      </Group>
+    );
+  }
+
+  // Area or Perimeter multi-point measurement
+  const flatPoints = obj.points.flatMap((p) => [p.x, p.y]);
+  const isArea = obj.type === "area-measurement";
+  const labelText = isArea
+    ? formatArea(polygonAreaMm2(obj.points))
+    : formatLength(polylineLengthMm(obj.points, false), unit);
+
+  return (
+    <Group>
+      <Line
+        points={flatPoints}
+        closed={isArea}
+        fill={isArea ? "#BAE6FD" : undefined}
+        opacity={isArea ? 0.35 : 1}
+        stroke={stroke}
+        strokeWidth={sw}
+        dash={isArea ? [5 / scale, 4 / scale] : undefined}
+        hitStrokeWidth={14 / scale}
+      />
+      {obj.points.map((pt, idx) => (
+        <Circle
+          key={idx}
+          x={pt.x}
+          y={pt.y}
+          radius={3.5 / scale}
+          fill="#FFFFFF"
+          stroke={stroke}
+          strokeWidth={1.2 / scale}
+        />
+      ))}
+      <Rect
+        x={-fontSize * 2.3}
+        y={-fontSize * 0.7}
+        width={fontSize * 4.6}
+        height={fontSize * 1.4}
+        fill="#FFFFFF"
+        opacity={0.92}
+        cornerRadius={3 / scale}
+        stroke={stroke}
+        strokeWidth={0.8 / scale}
+      />
+      <Text
+        x={-fontSize * 2.3}
+        y={-fontSize * 0.45}
+        width={fontSize * 4.6}
+        align="center"
+        text={labelText}
+        fontSize={fontSize}
+        fontStyle="600"
+        fill={stroke}
+        listening={false}
+      />
+    </Group>
+  );
+}
+
+export function LandscapeNode({
+  obj,
+  scale,
+  isSelected,
+}: {
+  obj: LandscapeObject;
+  scale: number;
+  isSelected: boolean;
+}) {
+  const stroke = isSelected ? "#2563EB" : "#15803D";
+  const sw = (isSelected ? 1.8 : 1.1) / scale;
+
+  if (obj.type === "path" && obj.points && obj.points.length >= 2) {
+    return (
+      <Line
+        points={obj.points.flatMap((p) => [p.x, p.y])}
+        stroke={isSelected ? "#2563EB" : obj.color}
+        strokeWidth={Math.max(450, 8 / scale)}
+        lineCap="round"
+        lineJoin="round"
+        opacity={0.75}
+      />
+    );
+  }
+
+  if (obj.type === "tree" || obj.type === "plant") {
+    const r = Math.min(obj.width, obj.depth) / 2;
+    return (
+      <Group>
+        <Circle
+          x={0}
+          y={0}
+          radius={r}
+          fill={obj.color}
+          opacity={0.8}
+          stroke={stroke}
+          strokeWidth={sw}
+        />
+        <Circle
+          x={0}
+          y={0}
+          radius={r * 0.55}
+          stroke="#16A34A"
+          strokeWidth={0.8 / scale}
+          dash={[4 / scale, 3 / scale]}
+          listening={false}
+        />
+        <Circle
+          x={0}
+          y={0}
+          radius={r * 0.14}
+          fill="#78350F"
+          listening={false}
+        />
+      </Group>
+    );
+  }
+
+  return (
+    <Rect
+      x={-obj.width / 2}
+      y={-obj.depth / 2}
+      width={obj.width}
+      height={obj.depth}
+      fill={obj.color}
+      stroke={isSelected ? "#2563EB" : "#57534E"}
+      strokeWidth={sw}
+      cornerRadius={50}
+    />
+  );
+}
+
+export function ElectricalNode({
+  obj,
+  scale,
+  isSelected,
+}: {
+  obj: ElectricalObject;
+  scale: number;
+  isSelected: boolean;
+}) {
+  const r = Math.min(obj.width, obj.depth) / 2;
+  const stroke = isSelected ? "#2563EB" : obj.color;
+  const sw = (isSelected ? 1.9 : 1.4) / scale;
+  const fontSize = Math.max(9 / scale, 95);
+
+  if (obj.type === "light") {
+    return (
+      <Group>
+        <Circle x={0} y={0} radius={r} fill="#FEF3C7" stroke={stroke} strokeWidth={sw} />
+        <Line points={[-r * 0.7, -r * 0.7, r * 0.7, r * 0.7]} stroke={stroke} strokeWidth={sw} />
+        <Line points={[-r * 0.7, r * 0.7, r * 0.7, -r * 0.7]} stroke={stroke} strokeWidth={sw} />
+      </Group>
+    );
+  }
+
+  if (obj.type === "switch") {
+    return (
+      <Group>
+        <Circle x={0} y={0} radius={r * 0.75} fill="#EFF6FF" stroke={stroke} strokeWidth={sw} />
+        <Text
+          x={-r}
+          y={-fontSize / 2}
+          width={r * 2}
+          align="center"
+          text="S"
+          fontSize={fontSize}
+          fontStyle="700"
+          fill={stroke}
+          listening={false}
+        />
+      </Group>
+    );
+  }
+
+  if (obj.type === "outlet") {
+    return (
+      <Group>
+        <Circle x={0} y={0} radius={r * 0.8} fill="#F0FDFA" stroke={stroke} strokeWidth={sw} />
+        <Line points={[-r * 0.3, -r * 0.4, -r * 0.3, r * 0.4]} stroke={stroke} strokeWidth={sw} />
+        <Line points={[r * 0.3, -r * 0.4, r * 0.3, r * 0.4]} stroke={stroke} strokeWidth={sw} />
+      </Group>
+    );
+  }
+
+  // Electrical Panel / Symbol
+  return (
+    <Group>
+      <Rect
+        x={-r}
+        y={-r * 0.65}
+        width={r * 2}
+        height={r * 1.3}
+        fill="#FEE2E2"
+        stroke={stroke}
+        strokeWidth={sw}
+      />
+      <Line points={[-r, -r * 0.65, r, r * 0.65]} stroke={stroke} strokeWidth={sw} />
+    </Group>
+  );
+}
+
+export function TextNode({
+  obj,
+  scale,
+  isSelected,
+}: {
+  obj: TextObject;
+  scale: number;
+  isSelected: boolean;
+}) {
+  const hw = obj.width / 2;
+  const hd = obj.depth / 2;
+  const fontSize = Math.max(obj.fontSizeMm, 10 / scale);
+  const sw = (isSelected ? 1.8 : 1) / scale;
+
+  return (
+    <Group>
+      <Rect
+        x={-hw}
+        y={-hd}
+        width={obj.width}
+        height={obj.depth}
+        fill={obj.backgroundColor || "#FFFFFF"}
+        opacity={0.9}
+        cornerRadius={40}
+        stroke={isSelected ? "#2563EB" : "#CBD5E1"}
+        strokeWidth={sw}
+      />
+      <Text
+        x={-hw + 60}
+        y={-hd + 40}
+        width={Math.max(80, obj.width - 120)}
+        height={Math.max(80, obj.depth - 80)}
+        verticalAlign="middle"
+        align="center"
+        text={obj.text || "Label"}
+        fontSize={fontSize}
+        fontStyle="600"
+        fill={obj.color || "#0F172A"}
+        listening={false}
+      />
+    </Group>
+  );
+}

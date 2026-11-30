@@ -1,0 +1,563 @@
+import { nanoid } from "nanoid";
+import type {
+  ElectricalObject,
+  FurnitureObject,
+  LandscapeObject,
+  MeasurementObject,
+  OpeningObject,
+  PlanObject,
+  Point2D,
+  RoomObject,
+  StructureObject,
+  TextObject,
+  WallObject,
+} from "@/types/objects";
+import type { ProjectSettings } from "@/types/project";
+import type { ToolId } from "@/types/tools";
+import { distanceBetween, midpoint, polygonCentroid, radToDeg } from "./math";
+import { getWallEndpoints, wallGeometryFromEndpoints } from "./wall";
+
+const LAYER_BY_TYPE: Record<PlanObject["type"], string> = {
+  wall: "walls",
+  rectangle: "walls",
+  line: "walls",
+  column: "walls",
+  beam: "walls",
+  stairs: "walls",
+  room: "room-labels",
+  door: "openings",
+  window: "openings",
+  "sliding-door": "openings",
+  opening: "openings",
+  sofa: "furniture",
+  bed: "furniture",
+  chair: "furniture",
+  table: "furniture",
+  wardrobe: "furniture",
+  kitchen: "furniture",
+  "linear-dimension": "dimensions",
+  "aligned-dimension": "dimensions",
+  "area-measurement": "dimensions",
+  "perimeter-measurement": "dimensions",
+  text: "room-labels",
+  tree: "landscape",
+  plant: "landscape",
+  "outdoor-furniture": "landscape",
+  path: "landscape",
+  light: "electrical",
+  switch: "electrical",
+  outlet: "electrical",
+  "electrical-symbol": "electrical",
+};
+
+export function getDefaultLayerIdForType(type: PlanObject["type"]): string {
+  return LAYER_BY_TYPE[type] ?? "walls";
+}
+
+export function createWallFromEndpoints(
+  start: Point2D,
+  end: Point2D,
+  settings: ProjectSettings,
+  name = "Wall"
+): WallObject {
+  const geom = wallGeometryFromEndpoints(start, end);
+  const wall: WallObject = {
+    id: nanoid(10),
+    type: "wall",
+    name,
+    x: geom.x,
+    y: geom.y,
+    width: Math.round(geom.width),
+    depth: settings.defaultWallThicknessMm,
+    height: settings.defaultWallHeightMm,
+    elevationMm: 0,
+    rotation: Number(geom.rotation.toFixed(2)),
+    layerId: "walls",
+    visible: true,
+    locked: false,
+    material: "concrete",
+  };
+  const endpoints = getWallEndpoints(wall);
+  wall.startPoint = endpoints.start;
+  wall.endPoint = endpoints.end;
+  return wall;
+}
+
+export function createRoomWithWalls(
+  cornerA: Point2D,
+  cornerB: Point2D,
+  settings: ProjectSettings,
+  roomName = "Room"
+): PlanObject[] {
+  const minX = Math.min(cornerA.x, cornerB.x);
+  const maxX = Math.max(cornerA.x, cornerB.x);
+  const minY = Math.min(cornerA.y, cornerB.y);
+  const maxY = Math.max(cornerA.y, cornerB.y);
+
+  const w = Math.max(300, Math.round(maxX - minX));
+  const d = Math.max(300, Math.round(maxY - minY));
+
+  const p1 = { x: minX, y: minY };
+  const p2 = { x: minX + w, y: minY };
+  const p3 = { x: minX + w, y: minY + d };
+  const p4 = { x: minX, y: minY + d };
+
+  const room: RoomObject = {
+    id: nanoid(10),
+    type: "room",
+    name: roomName,
+    x: minX + w / 2,
+    y: minY + d / 2,
+    width: w,
+    depth: d,
+    height: settings.defaultWallHeightMm,
+    elevationMm: 0,
+    rotation: 0,
+    layerId: "room-labels",
+    visible: true,
+    locked: false,
+    roomCategory: "custom",
+    floorMaterial: "wood",
+    fillColor: "#F1F5F9",
+    showArea: true,
+  };
+
+  const walls = [
+    createWallFromEndpoints(p1, p2, settings, `${roomName} North Wall`),
+    createWallFromEndpoints(p2, p3, settings, `${roomName} East Wall`),
+    createWallFromEndpoints(p3, p4, settings, `${roomName} South Wall`),
+    createWallFromEndpoints(p4, p1, settings, `${roomName} West Wall`),
+  ];
+
+  return [room, ...walls];
+}
+
+export function createStructureTwoPoint(
+  tool: "line" | "beam",
+  start: Point2D,
+  end: Point2D,
+  settings: ProjectSettings
+): StructureObject {
+  const center = midpoint(start, end);
+  const length = Math.max(50, Math.round(distanceBetween(start, end)));
+  const rotation = Number(radToDeg(Math.atan2(end.y - start.y, end.x - start.x)).toFixed(2));
+  return {
+    id: nanoid(10),
+    type: tool,
+    name: tool === "beam" ? "Structural Beam" : "Line",
+    x: center.x,
+    y: center.y,
+    width: length,
+    depth: tool === "beam" ? 200 : 20,
+    height: tool === "beam" ? 300 : 0,
+    elevationMm: tool === "beam" ? settings.defaultWallHeightMm - 300 : 0,
+    rotation,
+    layerId: "walls",
+    visible: true,
+    locked: false,
+    material: tool === "beam" ? "steel" : "concrete",
+    strokeColor: "#334155",
+    fillColor: "#CBD5E1",
+  };
+}
+
+export function createStructureBox(
+  tool: "rectangle" | "stairs",
+  cornerA: Point2D,
+  cornerB: Point2D
+): StructureObject {
+  const minX = Math.min(cornerA.x, cornerB.x);
+  const minY = Math.min(cornerA.y, cornerB.y);
+  const width = Math.max(200, Math.round(Math.abs(cornerB.x - cornerA.x)));
+  const depth = Math.max(200, Math.round(Math.abs(cornerB.y - cornerA.y)));
+
+  return {
+    id: nanoid(10),
+    type: tool,
+    name: tool === "stairs" ? "Staircase" : "Rectangle",
+    x: minX + width / 2,
+    y: minY + depth / 2,
+    width,
+    depth,
+    height: tool === "stairs" ? 2700 : 100,
+    elevationMm: 0,
+    rotation: 0,
+    layerId: "walls",
+    visible: true,
+    locked: false,
+    material: "concrete",
+    stepCount: tool === "stairs" ? Math.max(4, Math.round(width / 260)) : undefined,
+    stairDirection: tool === "stairs" ? "up" : undefined,
+    strokeColor: "#475569",
+    fillColor: tool === "stairs" ? "#F8FAFC" : "#E2E8F0",
+  };
+}
+
+export function createStampObject(
+  tool: ToolId,
+  point: Point2D,
+  settings: ProjectSettings,
+  host?: { wallId: string; offsetFromWallCenter: number; rotation: number; depth: number }
+): PlanObject | null {
+  switch (tool) {
+    case "column": {
+      const obj: StructureObject = {
+        id: nanoid(10),
+        type: "column",
+        name: "Column",
+        x: point.x,
+        y: point.y,
+        width: 350,
+        depth: 350,
+        height: settings.defaultWallHeightMm,
+        elevationMm: 0,
+        rotation: 0,
+        layerId: "walls",
+        visible: true,
+        locked: false,
+        material: "concrete",
+        columnShape: "square",
+        strokeColor: "#1E293B",
+        fillColor: "#94A3B8",
+      };
+      return obj;
+    }
+
+    case "door":
+    case "window":
+    case "sliding-door":
+    case "opening": {
+      const defaults: Record<
+        OpeningObject["type"],
+        { name: string; width: number; height: number; sill: number }
+      > = {
+        door: { name: "Door", width: 900, height: 2100, sill: 0 },
+        window: { name: "Window", width: 1200, height: 1200, sill: 900 },
+        "sliding-door": { name: "Sliding Door", width: 1800, height: 2100, sill: 0 },
+        opening: { name: "Pass-through Opening", width: 1000, height: 2100, sill: 0 },
+      };
+      const cfg = defaults[tool];
+      const obj: OpeningObject = {
+        id: nanoid(10),
+        type: tool,
+        name: cfg.name,
+        x: point.x,
+        y: point.y,
+        width: cfg.width,
+        depth: host?.depth ?? settings.defaultWallThicknessMm,
+        height: cfg.height,
+        elevationMm: cfg.sill,
+        rotation: host?.rotation ?? 0,
+        layerId: "openings",
+        visible: true,
+        locked: false,
+        hostWallId: host?.wallId ?? null,
+        offsetFromWallCenter: host?.offsetFromWallCenter ?? 0,
+        sillHeight: cfg.sill,
+        doorSwing: "left-in",
+      };
+      return obj;
+    }
+
+    case "sofa":
+    case "bed":
+    case "chair":
+    case "table":
+    case "wardrobe":
+    case "kitchen": {
+      const presets: Record<
+        FurnitureObject["type"],
+        {
+          name: string;
+          width: number;
+          depth: number;
+          height: number;
+          shape: FurnitureObject["shape"];
+          material: FurnitureObject["material"];
+          color: string;
+        }
+      > = {
+        sofa: {
+          name: "Sofa",
+          width: 2100,
+          depth: 900,
+          height: 820,
+          shape: "rounded",
+          material: "fabric",
+          color: "#E2E8F0",
+        },
+        bed: {
+          name: "Double Bed",
+          width: 1600,
+          depth: 2000,
+          height: 550,
+          shape: "rectangle",
+          material: "fabric",
+          color: "#F8FAFC",
+        },
+        chair: {
+          name: "Armchair",
+          width: 650,
+          depth: 650,
+          height: 850,
+          shape: "rounded",
+          material: "fabric",
+          color: "#E2E8F0",
+        },
+        table: {
+          name: "Dining Table",
+          width: 1500,
+          depth: 900,
+          height: 750,
+          shape: "rectangle",
+          material: "wood",
+          color: "#F1F5F9",
+        },
+        wardrobe: {
+          name: "Wardrobe",
+          width: 1800,
+          depth: 600,
+          height: 2200,
+          shape: "rectangle",
+          material: "wood",
+          color: "#F8FAFC",
+        },
+        kitchen: {
+          name: "Kitchen Unit",
+          width: 2400,
+          depth: 650,
+          height: 900,
+          shape: "rectangle",
+          material: "laminate",
+          color: "#F1F5F9",
+        },
+      };
+      const p = presets[tool];
+      const obj: FurnitureObject = {
+        id: nanoid(10),
+        type: tool,
+        name: p.name,
+        x: point.x,
+        y: point.y,
+        width: p.width,
+        depth: p.depth,
+        height: p.height,
+        elevationMm: 0,
+        rotation: 0,
+        layerId: "furniture",
+        visible: true,
+        locked: false,
+        shape: p.shape,
+        material: p.material,
+        color: p.color,
+      };
+      return obj;
+    }
+
+    case "tree":
+    case "plant":
+    case "outdoor-furniture": {
+      const presets: Record<
+        "tree" | "plant" | "outdoor-furniture",
+        { name: string; width: number; depth: number; height: number; shape: "circle" | "rectangle"; color: string }
+      > = {
+        tree: { name: "Tree", width: 1800, depth: 1800, height: 4200, shape: "circle", color: "#BBF7D0" },
+        plant: { name: "Plant", width: 500, depth: 500, height: 900, shape: "circle", color: "#DCFCE7" },
+        "outdoor-furniture": {
+          name: "Patio Table Set",
+          width: 1600,
+          depth: 1200,
+          height: 750,
+          shape: "rectangle",
+          color: "#E7E5E4",
+        },
+      };
+      const p = presets[tool];
+      const obj: LandscapeObject = {
+        id: nanoid(10),
+        type: tool,
+        name: p.name,
+        x: point.x,
+        y: point.y,
+        width: p.width,
+        depth: p.depth,
+        height: p.height,
+        elevationMm: 0,
+        rotation: 0,
+        layerId: "landscape",
+        visible: true,
+        locked: false,
+        shape: p.shape,
+        color: p.color,
+      };
+      return obj;
+    }
+
+    case "light":
+    case "switch":
+    case "outlet":
+    case "electrical-symbol": {
+      const presets: Record<
+        ElectricalObject["type"],
+        { name: string; variant: ElectricalObject["variant"]; elevationMm: number; color: string }
+      > = {
+        light: { name: "Ceiling Light", variant: "ceiling-light", elevationMm: settings.defaultWallHeightMm, color: "#D97706" },
+        switch: { name: "Light Switch", variant: "single-switch", elevationMm: 1100, color: "#2563EB" },
+        outlet: { name: "Power Outlet", variant: "duplex-outlet", elevationMm: 300, color: "#0F766E" },
+        "electrical-symbol": { name: "Electrical Panel", variant: "distribution-panel", elevationMm: 1500, color: "#DC2626" },
+      };
+      const p = presets[tool];
+      const obj: ElectricalObject = {
+        id: nanoid(10),
+        type: tool,
+        name: p.name,
+        x: point.x,
+        y: point.y,
+        width: 320,
+        depth: 320,
+        height: 120,
+        elevationMm: p.elevationMm,
+        rotation: 0,
+        layerId: "electrical",
+        visible: true,
+        locked: false,
+        variant: p.variant,
+        color: p.color,
+      };
+      return obj;
+    }
+
+    case "text": {
+      const obj: TextObject = {
+        id: nanoid(10),
+        type: "text",
+        name: "Label",
+        x: point.x,
+        y: point.y,
+        width: 1400,
+        depth: 420,
+        height: 0,
+        elevationMm: 0,
+        rotation: 0,
+        layerId: "room-labels",
+        visible: true,
+        locked: false,
+        text: "Note / Label",
+        fontSizeMm: 180,
+        color: "#0F172A",
+        backgroundColor: "#FFFFFF",
+      };
+      return obj;
+    }
+
+    default:
+      return null;
+  }
+}
+
+export function createMeasurementDimension(
+  tool: "linear-dimension" | "aligned-dimension",
+  start: Point2D,
+  end: Point2D
+): MeasurementObject {
+  let finalEnd = end;
+  if (tool === "linear-dimension") {
+    const dx = Math.abs(end.x - start.x);
+    const dy = Math.abs(end.y - start.y);
+    finalEnd = dx >= dy ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+  }
+
+  const center = midpoint(start, finalEnd);
+  const length = Math.max(10, Math.round(distanceBetween(start, finalEnd)));
+
+  return {
+    id: nanoid(10),
+    type: tool,
+    name: tool === "linear-dimension" ? "Linear Dimension" : "Aligned Dimension",
+    x: center.x,
+    y: center.y,
+    width: length,
+    depth: 300,
+    height: 0,
+    elevationMm: 0,
+    rotation: 0,
+    layerId: "dimensions",
+    visible: true,
+    locked: false,
+    points: [
+      { x: start.x - center.x, y: start.y - center.y },
+      { x: finalEnd.x - center.x, y: finalEnd.y - center.y },
+    ],
+    offsetMm: 320,
+    color: "#2563EB",
+  };
+}
+
+export function createPolylineMeasurement(
+  tool: "area-measurement" | "perimeter-measurement",
+  worldPoints: Point2D[]
+): MeasurementObject {
+  const center = polygonCentroid(worldPoints);
+  const localPoints = worldPoints.map((p) => ({ x: p.x - center.x, y: p.y - center.y }));
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of localPoints) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  return {
+    id: nanoid(10),
+    type: tool,
+    name: tool === "area-measurement" ? "Area Measurement" : "Perimeter Measurement",
+    x: center.x,
+    y: center.y,
+    width: Math.max(100, Math.round(maxX - minX)),
+    depth: Math.max(100, Math.round(maxY - minY)),
+    height: 0,
+    elevationMm: 0,
+    rotation: 0,
+    layerId: "dimensions",
+    visible: true,
+    locked: false,
+    points: localPoints,
+    offsetMm: 0,
+    color: tool === "area-measurement" ? "#0284C7" : "#0D9488",
+  };
+}
+
+export function createLandscapePath(worldPoints: Point2D[]): LandscapeObject {
+  const center = polygonCentroid(worldPoints);
+  const localPoints = worldPoints.map((p) => ({ x: p.x - center.x, y: p.y - center.y }));
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of localPoints) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  return {
+    id: nanoid(10),
+    type: "path",
+    name: "Garden Path",
+    x: center.x,
+    y: center.y,
+    width: Math.max(400, Math.round(maxX - minX)),
+    depth: Math.max(400, Math.round(maxY - minY)),
+    height: 30,
+    elevationMm: 0,
+    rotation: 0,
+    layerId: "landscape",
+    visible: true,
+    locked: false,
+    shape: "rectangle",
+    points: localPoints,
+    color: "#D6D3D1",
+  };
+}

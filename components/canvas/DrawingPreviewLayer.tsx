@@ -1,0 +1,310 @@
+"use client";
+
+import { Circle, Group, Layer, Line, Rect, Text } from "react-konva";
+import type { Point2D } from "@/types/objects";
+import type { ProjectSettings } from "@/types/project";
+import type { ToolId } from "@/types/tools";
+import {
+  distanceBetween,
+  midpoint,
+  polygonAreaMm2,
+  polylineLengthMm,
+} from "@/lib/geometry/math";
+import { getEffectiveScale } from "@/lib/geometry/viewport";
+import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
+import { formatArea, formatLength } from "@/lib/measurements/units";
+
+export interface DrawingDraftState {
+  tool: ToolId;
+  points: Point2D[];
+  currentPoint: Point2D | null;
+  hostPreview?: {
+    x: number;
+    y: number;
+    rotation: number;
+    depth: number;
+  } | null;
+  typedDimension: string;
+}
+
+interface DrawingPreviewLayerProps {
+  draft: DrawingDraftState | null;
+  zoom: number;
+  settings: ProjectSettings;
+}
+
+export function DrawingPreviewLayer({
+  draft,
+  zoom,
+  settings,
+}: DrawingPreviewLayerProps) {
+  if (!draft || !draft.currentPoint) return null;
+
+  const scale = getEffectiveScale(zoom);
+  const sw = 1.5 / scale;
+  const fontSize = Math.max(11 / scale, 100);
+  const cur = draft.currentPoint;
+
+  // Stamp hover preview
+  if (draft.points.length === 0) {
+    const isOpening =
+      draft.tool === "door" ||
+      draft.tool === "window" ||
+      draft.tool === "sliding-door" ||
+      draft.tool === "opening";
+
+    if (isOpening) {
+      const w = draft.tool === "sliding-door" ? 1800 : draft.tool === "window" ? 1200 : 900;
+      const d = draft.hostPreview?.depth ?? settings.defaultWallThicknessMm;
+      const rot = draft.hostPreview?.rotation ?? 0;
+      const pos = draft.hostPreview ?? cur;
+      const hosted = Boolean(draft.hostPreview);
+      return (
+        <Layer listening={false}>
+          <Group x={pos.x} y={pos.y} rotation={rot}>
+            <Rect
+              x={-w / 2}
+              y={-d / 2}
+              width={w}
+              height={d}
+              fill={hosted ? "#DBEAFE" : "#FEE2E2"}
+              stroke={hosted ? "#2563EB" : "#DC2626"}
+              strokeWidth={sw}
+              opacity={0.75}
+            />
+          </Group>
+        </Layer>
+      );
+    }
+
+    if (
+      draft.tool === "sofa" ||
+      draft.tool === "bed" ||
+      draft.tool === "chair" ||
+      draft.tool === "table" ||
+      draft.tool === "wardrobe" ||
+      draft.tool === "kitchen" ||
+      draft.tool === "column" ||
+      draft.tool === "tree" ||
+      draft.tool === "plant" ||
+      draft.tool === "outdoor-furniture" ||
+      draft.tool === "light" ||
+      draft.tool === "switch" ||
+      draft.tool === "outlet" ||
+      draft.tool === "electrical-symbol"
+    ) {
+      const sizeMap: Record<string, [number, number]> = {
+        sofa: [2100, 900],
+        bed: [1600, 2000],
+        chair: [650, 650],
+        table: [1500, 900],
+        wardrobe: [1800, 600],
+        kitchen: [2400, 650],
+        column: [350, 350],
+        tree: [1800, 1800],
+        plant: [500, 500],
+        "outdoor-furniture": [1600, 1200],
+        light: [320, 320],
+        switch: [320, 320],
+        outlet: [320, 320],
+        "electrical-symbol": [320, 320],
+      };
+      const [w, d] = sizeMap[draft.tool] ?? [800, 800];
+      return (
+        <Layer listening={false}>
+          <Rect
+            x={cur.x - w / 2}
+            y={cur.y - d / 2}
+            width={w}
+            height={d}
+            fill="#DBEAFE"
+            stroke="#2563EB"
+            strokeWidth={sw}
+            dash={[5 / scale, 4 / scale]}
+            opacity={0.55}
+          />
+        </Layer>
+      );
+    }
+
+    return null;
+  }
+
+  // Two-point preview (wall, line, beam, dimensions)
+  if (
+    draft.tool === "wall" ||
+    draft.tool === "line" ||
+    draft.tool === "beam" ||
+    draft.tool === "linear-dimension" ||
+    draft.tool === "aligned-dimension"
+  ) {
+    const start = draft.points[draft.points.length - 1];
+    const loopOrigin = draft.points[0];
+    let end = cur;
+    if (draft.tool === "linear-dimension") {
+      end =
+        Math.abs(cur.x - start.x) >= Math.abs(cur.y - start.y)
+          ? { x: cur.x, y: start.y }
+          : { x: start.x, y: cur.y };
+    }
+    const isClosingLoop =
+      draft.tool === "wall" &&
+      draft.points.length >= 3 &&
+      distanceBetween(end, loopOrigin) <= ENDPOINT_MERGE_TOLERANCE_MM;
+
+    const len = distanceBetween(start, end);
+    const mid = midpoint(start, end);
+    const baseLabel = draft.typedDimension
+      ? `${draft.typedDimension} ${settings.unit} (Enter)`
+      : formatLength(len, settings.unit);
+    const label = isClosingLoop ? `Close loop · ${baseLabel}` : baseLabel;
+    const badgeW = Math.max(fontSize * 6.5, label.length * fontSize * 0.62);
+
+    return (
+      <Layer listening={false}>
+        <Line
+          points={[start.x, start.y, end.x, end.y]}
+          stroke={isClosingLoop ? "#059669" : "#2563EB"}
+          strokeWidth={
+            draft.tool === "wall" ? settings.defaultWallThicknessMm : sw * 1.4
+          }
+          opacity={draft.tool === "wall" ? 0.38 : 0.9}
+          lineCap="square"
+        />
+        <Line
+          points={[start.x, start.y, end.x, end.y]}
+          stroke={isClosingLoop ? "#047857" : "#1D4ED8"}
+          strokeWidth={sw}
+          dash={[5 / scale, 4 / scale]}
+        />
+        {draft.tool === "wall" && draft.points.length >= 2 && (
+          <Circle
+            x={loopOrigin.x}
+            y={loopOrigin.y}
+            radius={(isClosingLoop ? 9 : 6) / scale}
+            fill={isClosingLoop ? "#D1FAE5" : "#FFFFFF"}
+            stroke="#059669"
+            strokeWidth={1.6 / scale}
+          />
+        )}
+        <Circle
+          x={start.x}
+          y={start.y}
+          radius={4 / scale}
+          fill="#2563EB"
+        />
+        <Circle
+          x={end.x}
+          y={end.y}
+          radius={4 / scale}
+          fill="#FFFFFF"
+          stroke={isClosingLoop ? "#059669" : "#2563EB"}
+          strokeWidth={sw}
+        />
+        <Group x={mid.x} y={mid.y - fontSize * 1.6}>
+          <Rect
+            x={-badgeW / 2}
+            y={0}
+            width={badgeW}
+            height={fontSize * 1.45}
+            fill={isClosingLoop ? "#065F46" : "#1E293B"}
+            cornerRadius={4 / scale}
+          />
+          <Text
+            x={-badgeW / 2}
+            y={fontSize * 0.25}
+            width={badgeW}
+            align="center"
+            text={label}
+            fontSize={fontSize}
+            fontStyle="600"
+            fill="#FFFFFF"
+          />
+        </Group>
+      </Layer>
+    );
+  }
+
+  // Box preview (room, rectangle, stairs)
+  if (
+    draft.tool === "room" ||
+    draft.tool === "rectangle" ||
+    draft.tool === "stairs"
+  ) {
+    const start = draft.points[0];
+    const minX = Math.min(start.x, cur.x);
+    const minY = Math.min(start.y, cur.y);
+    const w = Math.abs(cur.x - start.x);
+    const d = Math.abs(cur.y - start.y);
+    const label = `${formatLength(w, settings.unit)} × ${formatLength(
+      d,
+      settings.unit
+    )}`;
+
+    return (
+      <Layer listening={false}>
+        <Rect
+          x={minX}
+          y={minY}
+          width={w}
+          height={d}
+          fill="#DBEAFE"
+          opacity={0.35}
+          stroke="#2563EB"
+          strokeWidth={sw}
+          dash={[6 / scale, 4 / scale]}
+        />
+        <Text
+          x={minX}
+          y={minY + d / 2 - fontSize / 2}
+          width={Math.max(w, fontSize * 5)}
+          align="center"
+          text={label}
+          fontSize={fontSize}
+          fontStyle="600"
+          fill="#1D4ED8"
+        />
+      </Layer>
+    );
+  }
+
+  // Polyline preview (area, perimeter, path)
+  const pts = [...draft.points, cur];
+  const isArea = draft.tool === "area-measurement";
+  const label = isArea
+    ? formatArea(polygonAreaMm2(pts))
+    : formatLength(polylineLengthMm(pts, false), settings.unit);
+
+  return (
+    <Layer listening={false}>
+      <Line
+        points={pts.flatMap((p) => [p.x, p.y])}
+        closed={isArea && pts.length >= 3}
+        fill={isArea ? "#BAE6FD" : undefined}
+        opacity={isArea ? 0.3 : 1}
+        stroke="#0284C7"
+        strokeWidth={sw}
+        dash={[5 / scale, 4 / scale]}
+      />
+      {pts.map((pt, i) => (
+        <Circle
+          key={i}
+          x={pt.x}
+          y={pt.y}
+          radius={4 / scale}
+          fill={i === 0 ? "#0284C7" : "#FFFFFF"}
+          stroke="#0284C7"
+          strokeWidth={sw}
+        />
+      ))}
+      <Text
+        x={cur.x + 12 / scale}
+        y={cur.y - fontSize * 1.2}
+        text={`${label} (dbl-click / Enter)`}
+        fontSize={fontSize}
+        fontStyle="600"
+        fill="#0369A1"
+      />
+    </Layer>
+  );
+}

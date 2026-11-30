@@ -1,0 +1,336 @@
+import { nanoid } from "nanoid";
+import type { OpeningObject, PlanObject } from "@/types/objects";
+import { isOpeningObject, isWallObject } from "@/types/objects";
+import type { Layer, ProjectFloor, RulerGuide } from "@/types/project";
+import type { HistoryCommand } from "@/store/historyStore";
+import { useProjectStore } from "@/store/projectStore";
+import { useEditorStore } from "@/store/editorStore";
+import { buildHostedOpeningUpdates } from "@/lib/geometry/wall";
+import { findReferencedMeasurementUpdates } from "@/lib/history/historyManager";
+
+export interface ObjectUpdateEntry {
+  id: string;
+  before: Partial<PlanObject>;
+  after: Partial<PlanObject>;
+}
+
+export function createAddObjectsCommand(
+  objects: PlanObject[],
+  label = "Create object"
+): HistoryCommand {
+  const ids = objects.map((o) => o.id);
+  return {
+    id: nanoid(8),
+    label,
+    execute: () => {
+      useProjectStore.getState().insertObjects(objects);
+    },
+    undo: () => {
+      useProjectStore.getState().removeObjectsById(ids);
+      const selected = useEditorStore.getState().selectedIds;
+      const filtered = selected.filter((id) => !ids.includes(id));
+      if (filtered.length !== selected.length) {
+        useEditorStore.getState().setSelectedIds(filtered);
+      }
+    },
+  };
+}
+
+export function createDeleteObjectsCommand(
+  objects: PlanObject[],
+  label = "Delete object"
+): HistoryCommand {
+  const ids = objects.map((o) => o.id);
+  const deletedSet = new Set(ids);
+
+  // Detach openings whose host wall is being deleted (but opening itself is kept)
+  const allObjects = useProjectStore.getState().project.objects;
+  const detachedOpenings: Array<{
+    id: string;
+    before: Partial<OpeningObject>;
+    after: Partial<OpeningObject>;
+  }> = [];
+
+  for (const obj of allObjects) {
+    if (
+      isOpeningObject(obj) &&
+      obj.hostWallId &&
+      deletedSet.has(obj.hostWallId) &&
+      !deletedSet.has(obj.id)
+    ) {
+      detachedOpenings.push({
+        id: obj.id,
+        before: { hostWallId: obj.hostWallId },
+        after: { hostWallId: null },
+      });
+    }
+  }
+
+  return {
+    id: nanoid(8),
+    label,
+    execute: () => {
+      const store = useProjectStore.getState();
+      if (detachedOpenings.length > 0) {
+        store.patchObjects(
+          detachedOpenings.map((d) => ({ id: d.id, patch: d.after }))
+        );
+      }
+      store.removeObjectsById(ids);
+      const selected = useEditorStore.getState().selectedIds;
+      useEditorStore
+        .getState()
+        .setSelectedIds(selected.filter((id) => !deletedSet.has(id)));
+    },
+    undo: () => {
+      const store = useProjectStore.getState();
+      store.insertObjects(objects);
+      if (detachedOpenings.length > 0) {
+        store.patchObjects(
+          detachedOpenings.map((d) => ({ id: d.id, patch: d.before }))
+        );
+      }
+      useEditorStore.getState().setSelectedIds(ids);
+    },
+  };
+}
+
+export function createUpdateObjectsCommand(
+  updates: ObjectUpdateEntry[],
+  label = "Update object"
+): HistoryCommand {
+  // Automatically synchronize any openings hosted on updated walls
+  const allObjects = useProjectStore.getState().project.objects;
+  const updatedIds = new Set(updates.map((u) => u.id));
+  const combinedUpdates: ObjectUpdateEntry[] = [...updates];
+  const mergedObjectsMap = new Map<string, PlanObject>();
+
+  for (const u of updates) {
+    const existing = allObjects.find((o) => o.id === u.id);
+    if (existing) {
+      const merged = { ...existing, ...u.after } as PlanObject;
+      mergedObjectsMap.set(u.id, merged);
+      if (isWallObject(existing)) {
+        const hostedPatches = buildHostedOpeningUpdates(
+          merged as typeof existing,
+          allObjects
+        );
+        for (const hp of hostedPatches) {
+          if (!updatedIds.has(hp.id)) {
+            combinedUpdates.push(hp);
+            updatedIds.add(hp.id);
+          }
+        }
+      }
+    }
+  }
+
+  // Automatically synchronize any measurements attached to modified geometry
+  const measurementPatches = findReferencedMeasurementUpdates(
+    mergedObjectsMap,
+    allObjects
+  );
+  for (const mp of measurementPatches) {
+    if (!updatedIds.has(mp.id)) {
+      combinedUpdates.push(mp);
+      updatedIds.add(mp.id);
+    }
+  }
+
+  return {
+    id: nanoid(8),
+    label,
+    execute: () => {
+      useProjectStore
+        .getState()
+        .patchObjects(combinedUpdates.map((u) => ({ id: u.id, patch: u.after })));
+    },
+    undo: () => {
+      useProjectStore
+        .getState()
+        .patchObjects(combinedUpdates.map((u) => ({ id: u.id, patch: u.before })));
+    },
+  };
+}
+
+export function createReorderObjectsCommand(
+  beforeObjects: PlanObject[],
+  afterObjects: PlanObject[],
+  label = "Reorder objects"
+): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label,
+    category: "order",
+    execute: () => {
+      useProjectStore.getState().setObjects(afterObjects);
+    },
+    undo: () => {
+      useProjectStore.getState().setObjects(beforeObjects);
+    },
+  };
+}
+
+export function createAddGuideCommand(guide: RulerGuide): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label: `Add ${guide.orientation} guide`,
+    category: "guide",
+    execute: () => {
+      useProjectStore.getState().addGuide(guide);
+    },
+    undo: () => {
+      useProjectStore.getState().removeGuide(guide.id);
+      if (useEditorStore.getState().selectedGuideId === guide.id) {
+        useEditorStore.getState().setSelectedGuideId(null);
+      }
+    },
+  };
+}
+
+export function createUpdateGuideCommand(
+  guideId: string,
+  before: Partial<RulerGuide>,
+  after: Partial<RulerGuide>,
+  label = "Move guide"
+): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label,
+    category: "guide",
+    execute: () => {
+      useProjectStore.getState().updateGuide(guideId, after);
+    },
+    undo: () => {
+      useProjectStore.getState().updateGuide(guideId, before);
+    },
+  };
+}
+
+export function createRemoveGuideCommand(guide: RulerGuide): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label: `Remove ${guide.orientation} guide`,
+    category: "guide",
+    execute: () => {
+      useProjectStore.getState().removeGuide(guide.id);
+      if (useEditorStore.getState().selectedGuideId === guide.id) {
+        useEditorStore.getState().setSelectedGuideId(null);
+      }
+    },
+    undo: () => {
+      useProjectStore.getState().addGuide(guide);
+    },
+  };
+}
+
+export function createUpdateLayerCommand(
+  layerId: string,
+  before: Partial<Layer>,
+  after: Partial<Layer>,
+  label = "Update layer"
+): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label,
+    execute: () => {
+      useProjectStore.getState().patchLayer(layerId, after);
+    },
+    undo: () => {
+      useProjectStore.getState().patchLayer(layerId, before);
+    },
+  };
+}
+
+export function createUpdateFloorCommand(
+  floorId: string,
+  before: Partial<ProjectFloor>,
+  after: Partial<ProjectFloor>,
+  label = "Update floor"
+): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label,
+    execute: () => {
+      useProjectStore.getState().patchFloor(floorId, after);
+    },
+    undo: () => {
+      useProjectStore.getState().patchFloor(floorId, before);
+    },
+  };
+}
+
+export function createAddLayerCommand(layer: Layer): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label: `Add layer "${layer.name}"`,
+    execute: () => {
+      const layers = useProjectStore.getState().project.layers;
+      if (!layers.some((l) => l.id === layer.id)) {
+        useProjectStore.getState().setLayers([...layers, layer]);
+      }
+    },
+    undo: () => {
+      const layers = useProjectStore.getState().project.layers;
+      useProjectStore
+        .getState()
+        .setLayers(layers.filter((l) => l.id !== layer.id));
+    },
+  };
+}
+
+export function createDeleteLayerCommand(
+  layer: Layer,
+  fallbackLayerId: string,
+  reassignedObjectIds: string[]
+): HistoryCommand {
+  const prevLayers = [...useProjectStore.getState().project.layers];
+  return {
+    id: nanoid(8),
+    label: `Delete layer "${layer.name}"`,
+    execute: () => {
+      const store = useProjectStore.getState();
+      if (reassignedObjectIds.length > 0) {
+        store.patchObjects(
+          reassignedObjectIds.map((id) => ({
+            id,
+            patch: { layerId: fallbackLayerId },
+          }))
+        );
+      }
+      store.setLayers(
+        store.project.layers
+          .filter((l) => l.id !== layer.id)
+          .map((l, idx) => ({ ...l, order: idx }))
+      );
+    },
+    undo: () => {
+      const store = useProjectStore.getState();
+      store.setLayers(prevLayers);
+      if (reassignedObjectIds.length > 0) {
+        store.patchObjects(
+          reassignedObjectIds.map((id) => ({
+            id,
+            patch: { layerId: layer.id },
+          }))
+        );
+      }
+    },
+  };
+}
+
+export function createReorderLayersCommand(
+  beforeLayers: Layer[],
+  afterLayers: Layer[]
+): HistoryCommand {
+  return {
+    id: nanoid(8),
+    label: "Reorder layers",
+    execute: () => {
+      useProjectStore.getState().setLayers(afterLayers);
+    },
+    undo: () => {
+      useProjectStore.getState().setLayers(beforeLayers);
+    },
+  };
+}
