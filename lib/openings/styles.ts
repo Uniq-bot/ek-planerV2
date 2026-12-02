@@ -36,6 +36,8 @@ export interface OpeningStyleDefinition {
   modelPath?: string;
   /** GLTF assets may use Z as their vertical axis; the viewport uses Y-up. */
   modelUpAxis?: "y" | "z";
+  /** Heading correction around the vertical axis before fitting the model to the wall opening. */
+  modelRotationDeg?: number;
   /** False when the asset is only a door leaf and needs the generated opening trim. */
   modelHasFrame?: boolean;
   modelCreator?: string;
@@ -63,6 +65,7 @@ export const doorStyles: OpeningStyleDefinition[] = [
     visual: "flush",
     modelPath: "/models/doors/door/scene.gltf",
     modelUpAxis: "y",
+    modelRotationDeg: 90,
     modelCreator: "hoschu",
     modelSourceUrl: "https://sketchfab.com/3d-models/door-adf292f437f24151918a3b16ecef52d2",
     modelLicense: "CC BY 4.0",

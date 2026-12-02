@@ -277,9 +277,10 @@ export function DrawingPreviewLayer({
     );
   }
 
-  // Box preview (room, rectangle, stairs)
+  // Box preview (room, floor, rectangle, stairs)
   if (
     draft.tool === "room" ||
+    draft.tool === "floor-box" ||
     draft.tool === "rectangle" ||
     draft.tool === "stairs"
   ) {
@@ -300,9 +301,9 @@ export function DrawingPreviewLayer({
           y={minY}
           width={w}
           height={d}
-          fill="#DBEAFE"
-          opacity={0.35}
-          stroke="#2563EB"
+          fill={draft.tool === "floor-box" ? "#D6D3D1" : "#DBEAFE"}
+          opacity={draft.tool === "floor-box" ? 0.42 : 0.35}
+          stroke={draft.tool === "floor-box" ? "#78716C" : "#2563EB"}
           strokeWidth={sw}
           dash={[6 / scale, 4 / scale]}
         />
@@ -314,15 +315,17 @@ export function DrawingPreviewLayer({
           text={label}
           fontSize={fontSize}
           fontStyle="600"
-          fill="#1D4ED8"
+          fill={draft.tool === "floor-box" ? "#57534E" : "#1D4ED8"}
         />
       </Layer>
     );
   }
 
-  // Polyline preview (area, perimeter, path)
+  // Polyline preview (area, perimeter, path, custom floor)
   const pts = [...draft.points, cur];
   const isArea = draft.tool === "area-measurement";
+  const isFloor = draft.tool === "floor-pen";
+  const isFilled = isArea || isFloor;
   const label = isArea
     ? formatArea(polygonAreaMm2(pts))
     : formatLength(polylineLengthMm(pts, false), settings.unit);
@@ -331,10 +334,10 @@ export function DrawingPreviewLayer({
     <Layer listening={false}>
       <Line
         points={pts.flatMap((p) => [p.x, p.y])}
-        closed={isArea && pts.length >= 3}
-        fill={isArea ? "#BAE6FD" : undefined}
-        opacity={isArea ? 0.3 : 1}
-        stroke="#0284C7"
+        closed={isFilled && pts.length >= 3}
+        fill={isFilled ? (isFloor ? "#E7E5E4" : "#BAE6FD") : undefined}
+        opacity={isFilled ? (isFloor ? 0.38 : 0.3) : 1}
+        stroke={isFloor ? "#78716C" : "#0284C7"}
         strokeWidth={sw}
         dash={[5 / scale, 4 / scale]}
       />
@@ -344,18 +347,18 @@ export function DrawingPreviewLayer({
           x={pt.x}
           y={pt.y}
           radius={4 / scale}
-          fill={i === 0 ? "#0284C7" : "#FFFFFF"}
-          stroke="#0284C7"
+          fill={i === 0 ? (isFloor ? "#57534E" : "#0284C7") : "#FFFFFF"}
+          stroke={isFloor ? "#78716C" : "#0284C7"}
           strokeWidth={sw}
         />
       ))}
       <Text
         x={cur.x + 12 / scale}
         y={cur.y - fontSize * 1.2}
-        text={`${label} (dbl-click / Enter)`}
+        text={`${label} (${isFloor ? "close shape / dbl-click / Enter" : "dbl-click / Enter"})`}
         fontSize={fontSize}
         fontStyle="600"
-        fill="#0369A1"
+        fill={isFloor ? "#57534E" : "#0369A1"}
       />
     </Layer>
   );

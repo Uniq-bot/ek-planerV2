@@ -1,41 +1,12 @@
-import { isRoomObject, isStructureObject, isWallObject, type FloorOpeningObject, type PlanObject, type StructureObject } from "@/types/objects";
+import { isStructureObject, type FloorOpeningObject, type PlanObject, type StructureObject } from "@/types/objects";
 import type { ProjectFloor } from "@/types/project";
-import { computeWallTopology } from "@/lib/geometry/wallJoins";
+import { deriveSceneModel } from "@/lib/3d/sceneModel";
 import { polygonBounds, stairOpeningFootprintLocal } from "./stairGeometry";
 
 const DEFAULT_STAIR_OPENING_CLEARANCE_MM = 100;
 
 function effectiveFloorId(object: PlanObject, floorIds: Set<string>, activeFloorId: string): string {
   return object.floorId && floorIds.has(object.floorId) ? object.floorId : activeFloorId;
-}
-
-function floorHasSlab(
-  floor: ProjectFloor,
-  floorsById: Map<string, ProjectFloor>,
-  objects: PlanObject[],
-  floorIds: Set<string>,
-  activeFloorId: string,
-  visited = new Set<string>()
-): boolean {
-  if (visited.has(floor.id)) return false;
-  visited.add(floor.id);
-
-  const floorObjects = objects.filter(
-    (object) => effectiveFloorId(object, floorIds, activeFloorId) === floor.id
-  );
-  if (floorObjects.some((object) => isRoomObject(object) && object.width > 0 && object.depth > 0)) {
-    return true;
-  }
-  const walls = floorObjects.filter(isWallObject).filter(
-    (wall) => wall.width > 0 && wall.depth > 0 && wall.height > 0
-  );
-  if (computeWallTopology(walls).loops.length > 0) return true;
-
-  if (!floor.slabSourceFloorId) return false;
-  const source = floorsById.get(floor.slabSourceFloorId);
-  return source
-    ? floorHasSlab(source, floorsById, objects, floorIds, activeFloorId, visited)
-    : false;
 }
 
 type StairStructure = StructureObject & { type: "stairs" };
@@ -101,6 +72,26 @@ export function syncStaircaseOpenings(
   );
   const floorIds = new Set(floors.map((floor) => floor.id));
   const floorsById = new Map(floors.map((floor) => [floor.id, floor]));
+  const layerIds = [...new Set(baseObjects.map((object) => object.layerId))];
+  const scene = deriveSceneModel({
+    objects: baseObjects,
+    layers: layerIds.map((id, order) => ({ id, name: id, visible: true, locked: false, order })),
+    floors,
+    activeFloorId,
+    visibleFloorIds: floors.map((floor) => floor.id),
+  });
+  // Match the surfaces actually emitted by the 3D scene. Room outlines without
+  // an enabled floor surface are not slabs, while inherited structural slabs
+  // and closed wall-loop slabs are.
+  const slabFloorIds = new Set([
+    ...scene.rooms.filter((room) => room.floorSurfaceEnabled).map((room) => room.floorId),
+    ...scene.loopFloors.map((loop) => loop.floorId),
+    ...scene.structuralSlabs.map((slab) => slab.floorId),
+  ]);
+  const ceilingFloorIds = new Set([
+    ...scene.rooms.filter((room) => !room.manualFloor && !room.hasSlabAbove).map((room) => room.floorId),
+    ...scene.loopFloors.filter((loop) => !loop.hasSlabAbove).map((loop) => loop.floorId),
+  ]);
   const openings: FloorOpeningObject[] = [];
 
   for (const candidate of baseObjects) {
@@ -125,7 +116,7 @@ export function syncStaircaseOpenings(
       if (
         targetFloor.elevationMm <= stairBottomMm ||
         Math.min(stairTopMm, slabTopMm) <= Math.max(stairBottomMm, slabBottomMm) ||
-        !floorHasSlab(targetFloor, floorsById, baseObjects, floorIds, activeFloorId)
+        !slabFloorIds.has(targetFloor.id)
       ) continue;
       openings.push(makeStairOpening(candidate, targetFloor));
     }
@@ -133,7 +124,7 @@ export function syncStaircaseOpenings(
     for (const ceilingFloor of floors) {
       if (
         ceilingFloor.defaultCeilingHeightMm <= 0 ||
-        !floorHasSlab(ceilingFloor, floorsById, baseObjects, floorIds, activeFloorId)
+        !ceilingFloorIds.has(ceilingFloor.id)
       ) continue;
       const ceilingElevationMm = ceilingFloor.elevationMm + ceilingFloor.defaultCeilingHeightMm;
       const ceilingBottomMm = ceilingElevationMm;

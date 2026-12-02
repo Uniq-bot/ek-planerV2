@@ -7,9 +7,8 @@ import type {
   WallObject,
 } from "@/types/objects";
 import type { Layer, ProjectFloor } from "@/types/project";
-import { isRoomObject, isStructureObject, isWallObject } from "@/types/objects";
+import { isStructureObject, isWallObject } from "@/types/objects";
 import { deriveSceneModel } from "@/lib/3d/sceneModel";
-import { computeWallTopology } from "@/lib/geometry/wallJoins";
 import { rectanglePolygon, isPolygonContained, polygonsOverlap } from "@/lib/geometry/floorOpening";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
 import { syncStaircaseOpenings } from "./stairOpenings";
@@ -72,18 +71,38 @@ export function getFloorSlabFootprints(
 ): Map<string, SlabFootprint[]> {
   const floorById = new Map(floors.map((floor) => [floor.id, floor]));
   const result = new Map<string, SlabFootprint[]>();
-
-  for (const floor of floors) {
-    const floorObjects = objects.filter((object) => floorIdOf(object, activeFloorId) === floor.id);
-    const rooms = floorObjects.filter(isRoomObject).map((room) => ({
-      points: rectanglePolygon(room.x, room.y, room.width, room.depth, room.rotation),
-      insetMm: floor.slabInsetMm,
-    }));
-    const loops = computeWallTopology(floorObjects.filter(isWallObject)).loops.map((loop) => ({
-      points: loop.innerPolygon,
-      insetMm: floor.slabInsetMm,
-    }));
-    result.set(floor.id, rooms.length ? rooms : loops);
+  const layerIds = [...new Set(objects.map((object) => object.layerId))];
+  const scene = deriveSceneModel({
+    objects,
+    layers: layerIds.map((id, order) => ({ id, name: id, visible: true, locked: false, order })),
+    floors,
+    activeFloorId,
+    visibleFloorIds: floors.map((floor) => floor.id),
+  });
+  for (const room of scene.rooms.filter((candidate) => candidate.floorSurfaceEnabled)) {
+    const footprints = result.get(room.floorId) ?? [];
+    footprints.push({
+      points: room.footprint ?? rectanglePolygon(room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad * 180 / Math.PI),
+      insetMm: room.slabInsetMm,
+    });
+    result.set(room.floorId, footprints);
+  }
+  for (const loop of scene.loopFloors) {
+    const footprints = result.get(loop.floorId) ?? [];
+    footprints.push({ points: loop.points, insetMm: loop.slabInsetMm });
+    result.set(loop.floorId, footprints);
+  }
+  for (const slab of scene.structuralSlabs) {
+    const points = slab.points ?? rectanglePolygon(
+      slab.xMm ?? 0,
+      slab.yMm ?? 0,
+      slab.widthMm ?? 0,
+      slab.depthMm ?? 0,
+      (slab.rotationRad ?? 0) * 180 / Math.PI
+    );
+    const footprints = result.get(slab.floorId) ?? [];
+    footprints.push({ points, insetMm: slab.insetMm });
+    result.set(slab.floorId, footprints);
   }
 
   const resolve = (floorId: string, visited = new Set<string>()): SlabFootprint[] => {

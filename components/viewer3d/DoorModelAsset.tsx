@@ -9,6 +9,7 @@ import type { OpeningStyleDefinition } from "@/lib/openings/styles";
 interface DoorModelObjectProps {
   modelPath: string;
   modelUpAxis?: "y" | "z";
+  modelRotationDeg?: number;
   widthMm: number;
   heightMm: number;
   depthMm: number;
@@ -17,6 +18,7 @@ interface DoorModelObjectProps {
 export function DoorModelObject({
   modelPath,
   modelUpAxis = "y",
+  modelRotationDeg = 0,
   widthMm,
   heightMm,
   depthMm,
@@ -24,8 +26,11 @@ export function DoorModelObject({
   const { scene } = useGLTF(modelPath, "/draco/", true);
   const fittedModel = useMemo(() => {
     const orientedModel = new Group();
-    orientedModel.rotation.x = modelUpAxis === "z" ? -Math.PI / 2 : 0;
-    orientedModel.add(scene.clone(true));
+    orientedModel.rotation.y = modelRotationDeg * Math.PI / 180;
+    const upAxisModel = new Group();
+    upAxisModel.rotation.x = modelUpAxis === "z" ? -Math.PI / 2 : 0;
+    upAxisModel.add(scene.clone(true));
+    orientedModel.add(upAxisModel);
     orientedModel.updateMatrixWorld(true);
 
     const bounds = new Box3().setFromObject(orientedModel);
@@ -61,7 +66,7 @@ export function DoorModelObject({
     });
     fitted.add(orientedModel);
     return fitted;
-  }, [depthMm, heightMm, modelUpAxis, scene, widthMm]);
+  }, [depthMm, heightMm, modelRotationDeg, modelUpAxis, scene, widthMm]);
 
   return <primitive object={fittedModel} dispose={null} />;
 }
@@ -97,6 +102,7 @@ export function DoorStyleModelPreview({ style }: { style: OpeningStyleDefinition
         <DoorModelObject
           modelPath={style.modelPath}
           modelUpAxis={style.modelUpAxis}
+          modelRotationDeg={style.modelRotationDeg}
           widthMm={style.widthMm}
           heightMm={style.heightMm}
           depthMm={140}

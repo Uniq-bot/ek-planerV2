@@ -8,7 +8,6 @@ export function EditorProviders({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider delayDuration={300}>
       {children}
-      <Toaster position="bottom-center" richColors closeButton />
       <Toaster position="top-right" richColors closeButton />
     </TooltipProvider>
   );

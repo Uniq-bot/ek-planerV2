@@ -15,6 +15,7 @@ import { FurnitureTools } from "@/components/tools/FurnitureTools";
 import { MeasurementTools } from "@/components/tools/MeasurementTools";
 import { LandscapeTools } from "@/components/tools/LandscapeTools";
 import { ElectricalTools } from "@/components/tools/ElectricalTools";
+import { ToolCategorySection } from "@/components/tools/ToolCategorySection";
 import {
   Tooltip,
   TooltipContent,
@@ -157,6 +158,7 @@ export function LeftToolbar() {
 
       {/* Expandable tool library categories */}
       <div className="flex-1 overflow-y-auto py-1">
+        <ToolCategorySection categoryId="floor" compact={!open} defaultOpen={true} />
         <StructureTools compact={!open} />
         <OpeningTools compact={!open} />
         <FurnitureTools compact={!open} />

@@ -1,5 +1,6 @@
 export type ToolCategoryId =
   | "structure"
+  | "floor"
   | "openings"
   | "furniture"
   | "measurements"
@@ -17,6 +18,8 @@ export type ToolId =
   | "column"
   | "beam"
   | "stairs"
+  | "floor-box"
+  | "floor-pen"
   // Openings
   | "door"
   | "window"
@@ -89,6 +92,28 @@ export const CORE_TOOLS: ToolDefinition[] = [
 ];
 
 export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
+  {
+    id: "floor",
+    label: "Floor",
+    tools: [
+      {
+        id: "floor-box",
+        name: "Floor Box",
+        category: "floor",
+        shortcut: "Shift+R",
+        description: "Draw a floor rectangle; inside an existing floor this creates a separately textured cutout region",
+        interaction: "box",
+      },
+      {
+        id: "floor-pen",
+        name: "Floor Pen",
+        category: "floor",
+        shortcut: "Shift+P",
+        description: "Draw a polygon floor outline or, inside an existing floor, a separately textured cutout region",
+        interaction: "polyline",
+      },
+    ],
+  },
   {
     id: "structure",
     label: "Structure",

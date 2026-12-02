@@ -129,7 +129,10 @@ function OpeningFrame({
       rotation={[0, wall.rotationRad, 0]}
       scale={[1, wallScale, 1]}
     >
-      <group position={[centerS, sillY, 0]}>
+      <group
+        position={[centerS, sillY, 0]}
+        userData={{ planObjectId: opening.id, planObjectType: "opening" }}
+      >
       {((opening.type !== "opening" && (!renderDoorModel || !style?.modelHasFrame)) ||
         (opening.type === "opening" && paneCutShape === "arch")) && (
         <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} />
@@ -145,6 +148,7 @@ function OpeningFrame({
             <DoorModelObject
               modelPath={style.modelPath}
               modelUpAxis={style.modelUpAxis}
+              modelRotationDeg={style.modelRotationDeg}
               widthMm={opening.widthMm}
               heightMm={opening.heightMm}
               depthMm={opening.wallDepthMm + 25}

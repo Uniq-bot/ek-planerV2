@@ -39,6 +39,7 @@ import {
 } from "@/lib/commands/historyCommands";
 import { Button } from "@/components/ui/button";
 import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
+import { FloorTexturePicker } from "@/components/panels/FloorTexturePicker";
 import { StairDesignerDialog } from "@/components/tools/StairDesignerDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1000,22 +1001,31 @@ export function PropertiesPanel() {
       {/* Room Properties */}
       {isRoomObject(obj) && (
         <div className="space-y-2.5 border-t border-slate-100 pt-3">
-          <div className="grid grid-cols-2 gap-2">
-            <DimensionField
-              label="Width"
-              valueMm={obj.width}
-              unit={unit}
-              minMm={200}
-              onCommitMm={(width) => commitPatch({ width })}
-            />
-            <DimensionField
-              label="Depth"
-              valueMm={obj.depth}
-              unit={unit}
-              minMm={200}
-              onCommitMm={(depth) => commitPatch({ depth })}
-            />
-          </div>
+          {obj.floorRegionParentId && (
+            <p className="rounded-md bg-blue-50 px-2 py-1.5 text-[10px] leading-4 text-blue-700">
+              Finish region cut from its parent floor. Changing this texture affects only this shape; deleting it restores the parent surface.
+            </p>
+          )}
+          {obj.polygonPoints ? (
+            <p className="rounded-md bg-slate-50 px-2 py-1.5 text-[10px] leading-4 text-slate-500">Freeform floor outline · {obj.polygonPoints.length} points</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <DimensionField
+                label="Width"
+                valueMm={obj.width}
+                unit={unit}
+                minMm={200}
+                onCommitMm={(width) => commitPatch({ width })}
+              />
+              <DimensionField
+                label="Depth"
+                valueMm={obj.depth}
+                unit={unit}
+                minMm={200}
+                onCommitMm={(depth) => commitPatch({ depth })}
+              />
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Position X"
@@ -1032,7 +1042,7 @@ export function PropertiesPanel() {
               onCommitMm={(y) => commitPatch({ y })}
             />
           </div>
-          {roomFloor && (
+          {roomFloor && !obj.manualFloor && (
             <DimensionField
               label="Ceiling Height"
               valueMm={roomFloor.defaultCeilingHeightMm}
@@ -1058,6 +1068,24 @@ export function PropertiesPanel() {
             <Switch
               checked={obj.showArea}
               onCheckedChange={(showArea) => commitPatch({ showArea })}
+            />
+          </div>
+          {!obj.manualFloor && (
+            <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
+              <div>
+                <Label>Add 3D floor surface</Label>
+                <p className="mt-0.5 text-[10px] leading-4 text-slate-400">Room outlines have no slab until enabled.</p>
+              </div>
+              <Switch
+                checked={obj.floorSurfaceEnabled ?? false}
+                onCheckedChange={(floorSurfaceEnabled) => commitPatch({ floorSurfaceEnabled })}
+              />
+            </div>
+          )}
+          <div className="border-t border-slate-100 pt-2">
+            <FloorTexturePicker
+              textureId={obj.floorTextureId}
+              onChange={(floorTextureId) => commitPatch({ floorTextureId }, "Change floor texture")}
             />
           </div>
         </div>

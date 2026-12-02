@@ -79,6 +79,7 @@ function room(id: string, overrides: Partial<RoomObject> = {}): RoomObject {
     locked: false,
     roomCategory: "custom",
     floorMaterial: "wood",
+    floorSurfaceEnabled: true,
     fillColor: "#D6B98C",
     showArea: true,
     ...overrides,

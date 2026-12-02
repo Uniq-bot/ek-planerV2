@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Circle, Group, Line, Rect, Text } from "react-konva";
 import type {
   ElectricalObject,
@@ -15,6 +16,7 @@ import {
   polylineLengthMm,
 } from "@/lib/geometry/math";
 import { formatArea, formatLength } from "@/lib/measurements/units";
+import { getFloorTextureById } from "@/lib/floorTextures/catalog";
 
 export function RoomNode({
   obj,
@@ -27,23 +29,62 @@ export function RoomNode({
 }) {
   const hw = obj.width / 2;
   const hd = obj.depth / 2;
-  const areaMm2 = obj.width * obj.depth;
+  const areaMm2 = obj.polygonPoints
+    ? polygonAreaMm2(obj.polygonPoints)
+    : obj.width * obj.depth;
   const titleSize = 12 / Math.max(scale, 0.01);
   const subSize = 10 / Math.max(scale, 0.01);
+  const textureAsset = getFloorTextureById(obj.floorTextureId);
+  const [loadedPattern, setLoadedPattern] = useState<{ id: string; image: HTMLImageElement } | null>(null);
+  const patternImage = textureAsset && loadedPattern?.id === textureAsset.id
+    ? loadedPattern.image
+    : null;
+
+  useEffect(() => {
+    if (!textureAsset) return;
+    const image = new window.Image();
+    image.onload = () => setLoadedPattern({ id: textureAsset.id, image });
+    image.src = textureAsset.previewUrl;
+    return () => {
+      image.onload = null;
+    };
+  }, [textureAsset]);
+
+  const textureFill = patternImage
+    ? {
+        fillPatternImage: patternImage,
+        fillPatternRepeat: "repeat" as const,
+        fillPatternScale: { x: 2.6, y: 2.6 },
+      }
+    : {};
 
   return (
     <Group>
-      <Rect
-        x={-hw}
-        y={-hd}
-        width={obj.width}
-        height={obj.depth}
-        fill={obj.fillColor}
-        opacity={0.75}
-        stroke={isSelected ? "#2563EB" : "#CBD5E1"}
-        strokeWidth={(isSelected ? 1.5 : 0.75) / scale}
-        dash={isSelected ? [6 / scale, 4 / scale] : undefined}
-      />
+      {obj.polygonPoints ? (
+        <Line
+          points={obj.polygonPoints.flatMap((point) => [point.x, point.y])}
+          closed
+          fill={patternImage ? undefined : obj.fillColor}
+          {...textureFill}
+          opacity={0.8}
+          stroke={isSelected ? "#2563EB" : "#CBD5E1"}
+          strokeWidth={(isSelected ? 1.5 : 0.75) / scale}
+          dash={isSelected ? [6 / scale, 4 / scale] : undefined}
+        />
+      ) : (
+        <Rect
+          x={-hw}
+          y={-hd}
+          width={obj.width}
+          height={obj.depth}
+          fill={patternImage ? undefined : obj.fillColor}
+          {...textureFill}
+          opacity={0.8}
+          stroke={isSelected ? "#2563EB" : "#CBD5E1"}
+          strokeWidth={(isSelected ? 1.5 : 0.75) / scale}
+          dash={isSelected ? [6 / scale, 4 / scale] : undefined}
+        />
+      )}
       <Text
         x={-hw}
         y={-titleSize * 0.9}

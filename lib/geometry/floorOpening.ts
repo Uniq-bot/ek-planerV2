@@ -1,4 +1,4 @@
-import type { FloorOpeningObject, Point2D } from "@/types/objects";
+import type { FloorOpeningObject, Point2D, RoomObject } from "@/types/objects";
 
 const EPSILON = 1e-6;
 
@@ -27,6 +27,23 @@ export function rectanglePolygon(
   ].map(([localX, localY]) => ({
     x: x + localX * cos - localY * sin,
     y: y + localX * sin + localY * cos,
+  }));
+}
+
+/** Converts a room's local polygon (or rectangle) into world plan coordinates. */
+export function roomFootprint(room: Pick<RoomObject, "x" | "y" | "width" | "depth" | "rotation" | "polygonPoints">): Point2D[] {
+  const radians = room.rotation * Math.PI / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const localPoints = room.polygonPoints ?? [
+    { x: -room.width / 2, y: -room.depth / 2 },
+    { x: room.width / 2, y: -room.depth / 2 },
+    { x: room.width / 2, y: room.depth / 2 },
+    { x: -room.width / 2, y: room.depth / 2 },
+  ];
+  return localPoints.map((point) => ({
+    x: room.x + point.x * cos - point.y * sin,
+    y: room.y + point.x * sin + point.y * cos,
   }));
 }
 

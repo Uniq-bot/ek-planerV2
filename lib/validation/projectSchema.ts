@@ -138,6 +138,11 @@ const RoomSchema = z.object({
     "custom",
   ]),
   floorMaterial: z.enum(["wood", "tile", "carpet", "concrete", "marble"]),
+  floorSurfaceEnabled: z.boolean().optional(),
+  manualFloor: z.boolean().optional(),
+  floorRegionParentId: z.string().optional(),
+  polygonPoints: z.array(Point2DSchema).min(3).optional(),
+  floorTextureId: z.string().optional(),
   fillColor: z.string(),
   showArea: z.boolean(),
 });

@@ -25,9 +25,11 @@ import { computeWallTopology } from "@/lib/geometry/wallJoins";
 import { degToRad } from "@/lib/geometry/math";
 import {
   floorOpeningPolygon,
+  isSimplePolygon,
   isPolygonContained,
   polygonsOverlap,
   rectanglePolygon,
+  roomFootprint,
   signedPolygonArea,
 } from "@/lib/geometry/floorOpening";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
@@ -102,6 +104,10 @@ export interface SceneRoom {
   /** Interior wall-face perimeter when the room matches a closed wall loop. */
   footprint?: Point2D[];
   floorMaterial: RoomObject["floorMaterial"];
+  floorTextureId?: string;
+  floorSurfaceEnabled: boolean;
+  manualFloor: boolean;
+  floorRegionParentId?: string;
   fillColor: string;
   slabThicknessMm: number;
   ceilingThicknessMm: number;
@@ -130,6 +136,8 @@ export interface SceneStructuralSlab {
   floorElevationMm: number;
   thicknessMm: number;
   insetMm: number;
+  /** Areas occupied by explicit floor finishes on top of this inherited slab. */
+  finishRegions?: Point2D[][];
   xMm?: number;
   yMm?: number;
   widthMm?: number;
@@ -324,31 +332,32 @@ function isValidWall(wall: WallObject): boolean {
 
 function isValidRoom(room: RoomObject): boolean {
   return [room.x, room.y, room.width, room.depth, room.elevationMm, room.rotation].every(Number.isFinite) &&
-    room.width > 0 && room.depth > 0;
+    room.width > 0 && room.depth > 0 &&
+    (!room.polygonPoints || isSimplePolygon(room.polygonPoints));
 }
 
 function pointInsideRoom(point: Point2D, room: RoomObject): boolean {
-  const rotation = degToRad(room.rotation);
-  const dx = point.x - room.x;
-  const dy = point.y - room.y;
-  const localX = dx * Math.cos(rotation) + dy * Math.sin(rotation);
-  const localY = -dx * Math.sin(rotation) + dy * Math.cos(rotation);
-  return Math.abs(localX) <= room.width / 2 + 1 && Math.abs(localY) <= room.depth / 2 + 1;
+  const polygon = roomCorners(room);
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const a = polygon[index];
+    const b = polygon[previous];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const projection = lengthSquared > 0
+      ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared))
+      : 0;
+    if (Math.hypot(point.x - (a.x + projection * dx), point.y - (a.y + projection * dy)) <= 1) return true;
+    const intersects = (a.y > point.y) !== (b.y > point.y) &&
+      point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x;
+    if (intersects) inside = !inside;
+  }
+  return inside;
 }
 
 function roomCorners(room: RoomObject): Point2D[] {
-  const rotation = degToRad(room.rotation);
-  const cos = Math.cos(rotation);
-  const sin = Math.sin(rotation);
-  return [
-    [-room.width / 2, -room.depth / 2],
-    [room.width / 2, -room.depth / 2],
-    [room.width / 2, room.depth / 2],
-    [-room.width / 2, room.depth / 2],
-  ].map(([x, y]) => ({
-    x: room.x + x * cos - y * sin,
-    y: room.y + x * sin + y * cos,
-  }));
+  return roomFootprint(room);
 }
 
 function roomLoopMatchScore(room: RoomObject, loopPoints: Point2D[]): number | null {
@@ -381,7 +390,7 @@ function assignWallLoopFootprints(
   rooms: RoomObject[],
   loops: Point2D[][]
 ): Map<string, { loopIndex: number; points: Point2D[] }> {
-  const candidates = rooms.flatMap((room) => loops.flatMap((points, loopIndex) => {
+  const candidates = rooms.filter((room) => !room.manualFloor).flatMap((room) => loops.flatMap((points, loopIndex) => {
     const score = roomLoopMatchScore(room, points);
     return score === null ? [] : [{ roomId: room.id, loopIndex, score }];
   })).sort((a, b) => a.score - b.score);
@@ -595,19 +604,33 @@ export function deriveSceneModel({
           : crossesParentCeiling ? parentFloor.id : undefined,
       };
     });
-  const hasLayoutFootprint = (floorId: string, visited = new Set<string>()): boolean => {
+  const hasLayoutFootprint = (
+    floorId: string,
+    visited = new Set<string>(),
+    includeRoomOutlines = false
+  ): boolean => {
     if (visited.has(floorId)) return false;
     visited.add(floorId);
     const floorObjects = visibleObjects.filter(
       (obj) => getObjectFloorId(obj, floorIds, activeFloor.id, wallFloorById) === floorId
     );
-    if (floorObjects.some(isRoomObject)) return true;
-    const walls = floorObjects.filter(isWallObject).filter(isValidWall);
-    if (computeWallTopology(walls).loops.length > 0) return true;
     const floor = floors.find((candidate) => candidate.id === floorId);
-    return floor?.slabSourceFloorId
-      ? hasLayoutFootprint(floor.slabSourceFloorId, visited)
-      : false;
+    if (floor?.slabSourceFloorId) {
+      return hasLayoutFootprint(floor.slabSourceFloorId, visited, true);
+    }
+    const roomsOnFloor = floorObjects.filter(isRoomObject);
+    if (roomsOnFloor.some((room) => room.floorSurfaceEnabled === true || includeRoomOutlines)) {
+      return true;
+    }
+    const walls = floorObjects.filter(isWallObject).filter(isValidWall);
+    const topology = computeWallTopology(walls);
+    const assignments = assignWallLoopFootprints(roomsOnFloor, topology.loops.map((loop) => loop.innerPolygon));
+    const matchedLoopIndexes = new Set([...assignments.values()].map((assignment) => assignment.loopIndex));
+    return topology.loops.some((loop, loopIndex) =>
+      !matchedLoopIndexes.has(loopIndex) && !roomsOnFloor.some((room) =>
+        roomCoversLoop(room, loop.innerPolygon) || polygonsOverlap(roomCorners(room), loop.innerPolygon)
+      )
+    );
   };
   const floorSlabAboveBottomMm = new Map<string, number>();
   for (const upperFloor of floors) {
@@ -662,7 +685,41 @@ export function deriveSceneModel({
           id: `room-dimensions:${room.id}`,
           message: `Room “${room.name}” has invalid dimensions and was skipped in the 3D view.`,
         });
-      } else if (rooms.some((existing) => sameRoomFootprint(existing, room) || roomFootprintsOverlap(existing, room))) {
+      } else if (room.manualFloor && room.floorSurfaceEnabled && rooms.some((existing) =>
+        !existing.manualFloor && existing.floorSurfaceEnabled && sameRoomFootprint(existing, room)
+      )) {
+        diagnostics.push({
+          id: `duplicate-room-floor:${room.id}`,
+          message: `Floor “${room.name}” exactly overlaps a room floor surface; the duplicate surface was skipped.`,
+        });
+      } else if (room.manualFloor && room.floorSurfaceEnabled && rooms.some((existing) => {
+        if (!existing.manualFloor || !existing.floorSurfaceEnabled) return false;
+        if (sameRoomFootprint(existing, room)) return true;
+        const currentFootprint = roomCorners(room);
+        const existingFootprint = roomCorners(existing);
+        return polygonsOverlap(currentFootprint, existingFootprint) &&
+          !isPolygonContained(currentFootprint, existingFootprint) &&
+          !isPolygonContained(existingFootprint, currentFootprint);
+      })) {
+        const duplicateIndex = rooms.findIndex((existing) =>
+          existing.manualFloor && existing.floorSurfaceEnabled && sameRoomFootprint(existing, room)
+        );
+        if (duplicateIndex >= 0) {
+          rooms.splice(duplicateIndex, 1);
+          rooms.push(room);
+          diagnostics.push({
+            id: `duplicate-manual-floor:${room.id}`,
+            message: `Overlapping floor surfaces were deduplicated so their textures do not flicker.`,
+          });
+          continue;
+        }
+        diagnostics.push({
+          id: `overlapping-manual-floor:${room.id}`,
+          message: `Floor “${room.name}” partially overlaps another floor surface and was skipped to prevent 3D flicker. Draw a contained finish region instead.`,
+        });
+      } else if (!room.manualFloor && rooms.some((existing) =>
+        !existing.manualFloor && (sameRoomFootprint(existing, room) || roomFootprintsOverlap(existing, room))
+      )) {
         diagnostics.push({
           id: `duplicate-room-floor:${room.id}`,
           message: `Room “${room.name}” overlaps another explicit room; its duplicate floor and ceiling surfaces were skipped.`,
@@ -720,7 +777,57 @@ export function deriveSceneModel({
     }
 
     const wallTopology = computeWallTopology(walls);
-    const hasFloorSurface = rooms.length > 0 || wallTopology.loops.length > 0;
+    for (let index = rooms.length - 1; index >= 0; index -= 1) {
+      const room = rooms[index];
+      if (!room.manualFloor || !room.floorSurfaceEnabled) continue;
+      const roomFootprint = roomCorners(room);
+      const partiallyOverlapsRoomSurface = rooms.some((candidate) =>
+        candidate.id !== room.id && candidate.floorSurfaceEnabled === true &&
+        polygonsOverlap(roomFootprint, roomCorners(candidate)) &&
+        !isPolygonContained(roomFootprint, roomCorners(candidate)) &&
+        !isPolygonContained(roomCorners(candidate), roomFootprint)
+      );
+      const partiallyOverlapsLoop = wallTopology.loops.some((loop) =>
+        polygonsOverlap(roomFootprint, loop.innerPolygon) &&
+        !isPolygonContained(roomFootprint, loop.innerPolygon) &&
+        !isPolygonContained(loop.innerPolygon, roomFootprint)
+      );
+      if (partiallyOverlapsRoomSurface || partiallyOverlapsLoop) {
+        rooms.splice(index, 1);
+        diagnostics.push({
+          id: `overlapping-floor-surface:${room.id}`,
+          message: `Floor “${room.name}” partially overlaps another floor surface and was skipped to prevent 3D flicker. Draw a contained finish region instead.`,
+        });
+      }
+    }
+    const floorRegionParentByRoomId = new Map<string, string>();
+    const floorSurfaceRooms = rooms.filter((room) => room.floorSurfaceEnabled === true);
+    for (const region of floorSurfaceRooms) {
+      const regionFootprint = roomCorners(region);
+      const regionArea = Math.abs(signedPolygonArea(regionFootprint));
+      const roomParents = floorSurfaceRooms
+        .filter((candidate) => candidate.id !== region.id &&
+          Math.abs(candidate.elevationMm - region.elevationMm) <= 1 &&
+          Math.abs(signedPolygonArea(roomCorners(candidate))) > regionArea &&
+          isPolygonContained(regionFootprint, roomCorners(candidate)))
+        .sort((a, b) => Math.abs(signedPolygonArea(roomCorners(a))) - Math.abs(signedPolygonArea(roomCorners(b))));
+      const explicitRoomParent = roomParents.find((candidate) => candidate.id === region.floorRegionParentId);
+      const roomParent = explicitRoomParent ?? roomParents[0];
+      if (roomParent) {
+        floorRegionParentByRoomId.set(region.id, roomParent.id);
+        continue;
+      }
+
+      const loopParents = wallTopology.loops
+        .map((loop) => ({ id: `${floor.id}:${loop.id}`, points: loop.innerPolygon }))
+        .filter((loop) => Math.abs(region.elevationMm) <= 1 &&
+          Math.abs(signedPolygonArea(loop.points)) > regionArea &&
+          isPolygonContained(regionFootprint, loop.points))
+        .sort((a, b) => Math.abs(signedPolygonArea(a.points)) - Math.abs(signedPolygonArea(b.points)));
+      const explicitLoopParent = loopParents.find((candidate) => candidate.id === region.floorRegionParentId);
+      const loopParent = explicitLoopParent ?? loopParents[0];
+      if (loopParent) floorRegionParentByRoomId.set(region.id, loopParent.id);
+    }
     const roomLoopAssignments = assignWallLoopFootprints(
       rooms,
       wallTopology.loops.map((loop) => loop.innerPolygon)
@@ -728,6 +835,12 @@ export function deriveSceneModel({
     const matchedWallLoopIndexes = new Set(
       [...roomLoopAssignments.values()].map((assignment) => assignment.loopIndex)
     );
+    const hasUnclaimedLoopSurface = wallTopology.loops.some((loop, loopIndex) =>
+      !matchedWallLoopIndexes.has(loopIndex) && !rooms.some((room) =>
+        roomCoversLoop(room, loop.innerPolygon) || polygonsOverlap(roomCorners(room), loop.innerPolygon)
+      )
+    );
+    const hasFloorSurface = rooms.some((room) => room.floorSurfaceEnabled === true) || hasUnclaimedLoopSurface;
     const allTopologySegments = [...wallTopology.renderByWallId.values()].flatMap((render) => render.subSegments);
     const endpointKey = (point: Point2D) => `${point.x}:${point.y}`;
     const segmentsByEndpoint = new Map<string, typeof allTopologySegments>();
@@ -848,8 +961,14 @@ export function deriveSceneModel({
       widthMm: room.width,
       depthMm: room.depth,
       rotationRad: degToRad(room.rotation),
-      footprint: roomLoopAssignments.get(room.id)?.points,
+      footprint: room.polygonPoints
+        ? roomCorners(room)
+        : roomLoopAssignments.get(room.id)?.points,
       floorMaterial: room.floorMaterial,
+      floorTextureId: room.floorTextureId,
+      floorSurfaceEnabled: room.floorSurfaceEnabled === true,
+      manualFloor: room.manualFloor === true,
+      floorRegionParentId: floorRegionParentByRoomId.get(room.id),
       fillColor: room.fillColor,
       slabThicknessMm: floor.slabThicknessMm,
       ceilingThicknessMm: floor.ceilingThicknessMm,
@@ -860,9 +979,10 @@ export function deriveSceneModel({
     loopFloors.push(...wallTopology.loops
       .filter((loop, loopIndex) => {
         if (matchedWallLoopIndexes.has(loopIndex)) return false;
+        const loopFloorId = `${floor.id}:${loop.id}`;
         const overlappingRoom = rooms.find((room) =>
-          roomCoversLoop(room, loop.innerPolygon) ||
-          polygonsOverlap(roomCorners(room), loop.innerPolygon)
+          floorRegionParentByRoomId.get(room.id) !== loopFloorId &&
+          (roomCoversLoop(room, loop.innerPolygon) || polygonsOverlap(roomCorners(room), loop.innerPolygon))
         );
         if (overlappingRoom) {
           diagnostics.push({
@@ -1001,10 +1121,40 @@ export function deriveSceneModel({
       if (!sourceFloor?.slabSourceFloorId) break;
       sourceFloorId = sourceFloor.slabSourceFloorId;
     }
-    const sourceRooms = sceneRooms.filter((room) => room.floorId === sourceFloorId);
+    const sourceRooms = sceneRooms.filter((room) => room.floorId === sourceFloorId && !room.floorRegionParentId);
     const sourceLoops = loopFloors.filter((loop) => loop.floorId === sourceFloorId);
-    for (const room of sourceRooms) {
+    const finishFootprints = sceneRooms
+      .filter((room) => room.floorId === targetFloor.id && room.floorSurfaceEnabled && room.manualFloor && !room.floorRegionParentId)
+      .map((room) => room.footprint ?? rectanglePolygon(
+        room.xMm,
+        room.yMm,
+        room.widthMm,
+        room.depthMm,
+        room.rotationRad * 180 / Math.PI
+      ));
+    const appendStructuralSlab = (slab: SceneStructuralSlab, footprint: Point2D[]) => {
+      const insetFootprint = slab.insetMm > 0 ? insetPolygon(footprint, slab.insetMm) : footprint;
+      const usableFootprint = insetFootprint.length >= 3 && insetFootprint.every((point) =>
+        Number.isFinite(point.x) && Number.isFinite(point.y)
+      ) ? insetFootprint : footprint;
+      // A manual floor fully covering an inherited slab replaces it. A
+      // contained manual floor becomes a finish region, so its mesh fills a
+      // matching cutout instead of z-fighting with the structural slab.
+      if (finishFootprints.some((finish) => isPolygonContained(usableFootprint, finish))) return;
       structuralSlabs.push({
+        ...slab,
+        finishRegions: finishFootprints.filter((finish) => isPolygonContained(finish, usableFootprint)),
+      });
+    };
+    for (const room of sourceRooms) {
+      const footprint = room.footprint ?? rectanglePolygon(
+        room.xMm,
+        room.yMm,
+        room.widthMm,
+        room.depthMm,
+        room.rotationRad * 180 / Math.PI
+      );
+      appendStructuralSlab({
         id: `${targetFloor.id}:slab:${room.id}`,
         floorId: targetFloor.id,
         floorElevationMm: targetFloor.elevationMm,
@@ -1019,17 +1169,17 @@ export function deriveSceneModel({
               depthMm: room.depthMm,
               rotationRad: room.rotationRad,
             }),
-      });
+      }, footprint);
     }
     for (const loop of sourceLoops) {
-      structuralSlabs.push({
+      appendStructuralSlab({
         id: `${targetFloor.id}:slab:${loop.id}`,
         floorId: targetFloor.id,
         floorElevationMm: targetFloor.elevationMm,
         thicknessMm: targetFloor.slabThicknessMm,
         insetMm: targetFloor.slabInsetMm,
         points: loop.points.map((point) => ({ ...point })),
-      });
+      }, loop.points);
     }
   }
 
@@ -1043,7 +1193,7 @@ export function deriveSceneModel({
     footprints.push(perimeter);
     slabFootprintsByFloor.set(floorId, footprints);
   };
-  for (const room of sceneRooms) {
+  for (const room of sceneRooms.filter((candidate) => candidate.floorSurfaceEnabled)) {
     addSlabFootprint(
       room.floorId,
       room.footprint ?? rectanglePolygon(room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad * 180 / Math.PI),

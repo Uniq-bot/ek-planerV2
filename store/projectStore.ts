@@ -313,6 +313,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
           wardrobe: "Wardrobe",
           kitchen: "Kitchen",
           lamp: "Lamp",
+          decor: "Decor",
           "linear-dimension": "Dimension",
           "aligned-dimension": "Dimension",
           "area-measurement": "Measurement",

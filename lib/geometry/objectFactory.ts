@@ -15,7 +15,7 @@ import type {
 import type { ProjectSettings } from "@/types/project";
 import { DEFAULT_PROJECT_SETTINGS } from "@/types/project";
 import type { ToolId } from "@/types/tools";
-import { distanceBetween, midpoint, polygonCentroid, radToDeg } from "./math";
+import { distanceBetween, midpoint, polygonAreaMm2, polygonCentroid, radToDeg } from "./math";
 import { getWallEndpoints, wallGeometryFromEndpoints } from "./wall";
 import { getLegacyWallMaterial } from "@/lib/wallTextures/assignment";
 import type { OpeningStyleDefinition } from "@/lib/openings/styles";
@@ -40,6 +40,7 @@ const LAYER_BY_TYPE: Record<PlanObject["type"], string> = {
   wardrobe: "furniture",
   kitchen: "furniture",
   lamp: "furniture",
+  decor: "furniture",
   "linear-dimension": "dimensions",
   "aligned-dimension": "dimensions",
   "area-measurement": "dimensions",
@@ -128,6 +129,7 @@ export function createRoomWithWalls(
     locked: false,
     roomCategory: "custom",
     floorMaterial: "wood",
+    floorSurfaceEnabled: false,
     fillColor: "#F1F5F9",
     showArea: true,
   };
@@ -140,6 +142,52 @@ export function createRoomWithWalls(
   ];
 
   return [room, ...walls];
+}
+
+export function createFloorSurface(
+  points: Point2D[],
+  floorId: string,
+  name = "Floor Surface",
+  floorRegionParentId?: string
+): RoomObject {
+  const minX = Math.min(...points.map((point) => point.x));
+  const maxX = Math.max(...points.map((point) => point.x));
+  const minY = Math.min(...points.map((point) => point.y));
+  const maxY = Math.max(...points.map((point) => point.y));
+  const width = Math.max(200, Math.round(maxX - minX));
+  const depth = Math.max(200, Math.round(maxY - minY));
+  const x = (minX + maxX) / 2;
+  const y = (minY + maxY) / 2;
+  const rectangular = points.length === 4 && Math.abs(polygonAreaMm2(points) - width * depth) < 1 &&
+    points.every((point) =>
+      (Math.abs(point.x - minX) < 1 || Math.abs(point.x - maxX) < 1) &&
+      (Math.abs(point.y - minY) < 1 || Math.abs(point.y - maxY) < 1)
+    );
+
+  return {
+    id: nanoid(10),
+    type: "room",
+    name,
+    x,
+    y,
+    width,
+    depth,
+    height: 0,
+    elevationMm: 0,
+    rotation: 0,
+    layerId: "room-labels",
+    visible: true,
+    locked: false,
+    floorId,
+    roomCategory: "custom",
+    floorMaterial: "wood",
+    floorSurfaceEnabled: true,
+    manualFloor: true,
+    floorRegionParentId,
+    polygonPoints: rectangular ? undefined : points.map((point) => ({ x: point.x - x, y: point.y - y })),
+    fillColor: "#E7E5E4",
+    showArea: true,
+  };
 }
 
 export function createStructureTwoPoint(

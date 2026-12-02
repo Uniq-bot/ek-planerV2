@@ -4,9 +4,9 @@
   "private": true,
   "scripts": {
     "test": "jest",
-    "predev": "node scripts/build-wall-texture-manifest.mjs",
+    "predev": "node scripts/build-wall-texture-manifest.mjs && node scripts/build-floor-texture-manifest.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/build-wall-texture-manifest.mjs",
+    "prebuild": "node scripts/build-wall-texture-manifest.mjs && node scripts/build-floor-texture-manifest.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

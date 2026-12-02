@@ -10,11 +10,14 @@ import {
   type FurnitureObject,
   type PlanObject,
   type Point2D,
+  type RoomObject,
+  type WallObject,
 } from "@/types/objects";
 import { getToolDefinition } from "@/types/tools";
 import {
   distanceBetween,
   getObjectBoundingBox,
+  polygonAreaMm2,
   snapAngle45,
 } from "@/lib/geometry/math";
 import {
@@ -30,6 +33,7 @@ import {
   createLandscapePath,
   createMeasurementDimension,
   createPolylineMeasurement,
+  createFloorSurface,
   createRoomWithWalls,
   createStampObject,
   createStructureBox,
@@ -37,14 +41,18 @@ import {
   createWallFromEndpoints,
 } from "@/lib/geometry/objectFactory";
 import { unitToMm } from "@/lib/measurements/units";
+import { isPolygonContained, isSimplePolygon, polygonsOverlap, roomFootprint } from "@/lib/geometry/floorOpening";
+import { insetPolygon } from "@/lib/geometry/insetPolygon";
 import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
 import { getOpeningStyleById } from "@/lib/openings/styles";
 import { computeSnap } from "@/lib/snapping/snapEngine";
 import { getFloorSlabFootprints, resolveStairPlacement, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
+import type { Layer as ProjectLayer, ProjectFloor } from "@/types/project";
 import { createAddObjectsCommand } from "@/lib/commands/historyCommands";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
+import { CompassOverlay } from "@/components/ui/CompassOverlay";
 import { Grid } from "./Grid";
 import { ReferenceImageLayer } from "./ReferenceImageLayer";
 import { SnapGuides } from "./SnapGuides";
@@ -58,6 +66,100 @@ import {
   AutoLoopsFloorLayer,
   WallLoopsAndDimsLayer,
 } from "./WallLoopsAndDimsLayer";
+
+interface FloorLoopFootprint {
+  id: string;
+  points: Point2D[];
+}
+
+function getInheritedSlabFootprints(
+  floorId: string,
+  floors: ProjectFloor[],
+  slabsByFloor: Map<string, Array<{ points: Point2D[]; insetMm: number }>>
+): FloorLoopFootprint[] {
+  const sourceFloorId = floors.find((floor) => floor.id === floorId)?.slabSourceFloorId;
+  if (!sourceFloorId) return [];
+  return (slabsByFloor.get(sourceFloorId) ?? []).map((slab, index) => {
+    const inset = slab.insetMm > 0 ? insetPolygon(slab.points, slab.insetMm) : slab.points;
+    return {
+      id: `${sourceFloorId}:inherited:${index}`,
+      points: inset.length >= 3 && inset.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+        ? inset
+        : slab.points,
+    };
+  });
+}
+
+function getFloorLoopFootprints(objects: PlanObject[], floorId: string, layers: ProjectLayer[]): FloorLoopFootprint[] {
+  const layerVisibility = new Map(layers.map((layer) => [layer.id, layer.visible]));
+  const walls = objects.filter((object): object is WallObject =>
+    isWallObject(object) &&
+    (object.floorId ?? floorId) === floorId &&
+    object.visible &&
+    layerVisibility.get(object.layerId) !== false
+  );
+  return computeWallTopology(walls).loops.map((loop) => ({
+    id: `${floorId}:${loop.id}`,
+    points: loop.innerPolygon,
+  }));
+}
+
+function resolveFloorRegionParent(
+  points: Point2D[],
+  floorId: string,
+  objects: PlanObject[],
+  loops: FloorLoopFootprint[],
+  inheritedSlabs: FloorLoopFootprint[] = []
+): { parentId?: string; parentRoom?: RoomObject; overlapsExistingSurface: boolean } {
+  const surfaces = objects.filter((object): object is RoomObject =>
+    isRoomObject(object) && object.floorSurfaceEnabled === true && (object.floorId ?? floorId) === floorId
+  );
+  const roomParents = surfaces
+    .filter((room) => isPolygonContained(points, roomFootprint(room)))
+    .sort((a, b) => polygonAreaMm2(roomFootprint(a)) - polygonAreaMm2(roomFootprint(b)));
+  const parentRoom = roomParents[0];
+  const loopParents = loops
+    .filter((loop) => isPolygonContained(points, loop.points))
+    .sort((a, b) => polygonAreaMm2(a.points) - polygonAreaMm2(b.points));
+  const parentLoop = loopParents[0];
+
+  const allowedRoomIds = new Set<string>();
+  const allowedLoopIds = new Set<string>();
+  let currentParent = parentRoom;
+  while (currentParent && !allowedRoomIds.has(currentParent.id)) {
+    allowedRoomIds.add(currentParent.id);
+    if (!currentParent.floorRegionParentId) break;
+    const ancestor = surfaces.find((room) => room.id === currentParent?.floorRegionParentId);
+    if (ancestor) currentParent = ancestor;
+    else {
+      allowedLoopIds.add(currentParent.floorRegionParentId);
+      break;
+    }
+  }
+  if (parentLoop) allowedLoopIds.add(parentLoop.id);
+
+  const overlapsRoom = surfaces.some((room) =>
+    !allowedRoomIds.has(room.id) && polygonsOverlap(points, roomFootprint(room))
+  );
+  const overlapsLoop = loops.some((loop) => {
+    if (allowedLoopIds.has(loop.id) || !polygonsOverlap(points, loop.points)) return false;
+    // A manual slab may cover the whole automatic wall-loop slab. The 3D
+    // scene suppresses that loop surface when another surface covers it, so
+    // only a partial crossing would leave ambiguous overlapping geometry.
+    return !isPolygonContained(points, loop.points) && !isPolygonContained(loop.points, points);
+  });
+  const overlapsInheritedSlab = inheritedSlabs.some((slab) =>
+    polygonsOverlap(points, slab.points) &&
+    !isPolygonContained(points, slab.points) &&
+    !isPolygonContained(slab.points, points)
+  );
+
+  return {
+    parentId: parentRoom?.id ?? parentLoop?.id,
+    parentRoom,
+    overlapsExistingSurface: overlapsRoom || overlapsLoop || overlapsInheritedSlab,
+  };
+}
 
 export function DrawingCanvas() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -153,12 +255,44 @@ export function DrawingCanvas() {
 
   const finishPolylineDraft = useCallback(
     (points: Point2D[], tool: DrawingDraftState["tool"]) => {
+      if (tool === "floor-pen" && points.length < 3) {
+        toast.error("A floor outline needs at least three points.");
+        setDraft(null);
+        useEditorStore.getState().setSnapVisuals([], null, []);
+        return;
+      }
+      if (tool === "floor-pen" && polygonAreaMm2(points) < 40_000) {
+        toast.error("The floor outline is too small. Draw at least 0.04 m².");
+        setDraft(null);
+        useEditorStore.getState().setSnapVisuals([], null, []);
+        return;
+      }
+      if (tool === "floor-pen" && !isSimplePolygon(points)) {
+        toast.error("The floor outline cannot cross or overlap itself.");
+        setDraft(null);
+        useEditorStore.getState().setSnapVisuals([], null, []);
+        return;
+      }
       if (points.length < 2) {
         setDraft(null);
         return;
       }
       let newObj: PlanObject | null = null;
-      if (tool === "area-measurement" && points.length >= 3) {
+      if (tool === "floor-pen" && points.length >= 3) {
+        const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
+        const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers);
+        const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
+        const placement = resolveFloorRegionParent(points, project.activeFloorId, project.objects, floorLoops, inheritedSlabs);
+        if (placement.overlapsExistingSurface) {
+          toast.error("Floor surfaces cannot overlap. Draw a contained polygon to create a separate finish region.");
+          setDraft(null);
+          useEditorStore.getState().setSnapVisuals([], null, []);
+          return;
+        }
+        const createdFloor = createFloorSurface(points, project.activeFloorId, `Floor ${floorCount}`, placement.parentId);
+        if (placement.parentRoom) createdFloor.elevationMm = placement.parentRoom.elevationMm;
+        newObj = createdFloor;
+      } else if (tool === "area-measurement" && points.length >= 3) {
         newObj = createPolylineMeasurement("area-measurement", points);
       } else if (tool === "perimeter-measurement") {
         newObj = createPolylineMeasurement("perimeter-measurement", points);
@@ -175,7 +309,7 @@ export function DrawingCanvas() {
       }
       setDraft(null);
     },
-    []
+    [project.objects, project.activeFloorId, project.layers, project.floors, stairSlabFootprints]
   );
 
   // Keyboard listener for cancelling active draft or typing exact numeric length while drawing
@@ -654,7 +788,7 @@ export function DrawingCanvas() {
       return;
     }
 
-    // Box tools (Room, Rectangle, Stairs)
+    // Box tools (Room, Floor, Rectangle, Stairs)
     if (toolDef.interaction === "box") {
       if (!activeDraft || activeDraft.points.length === 0) {
         setDraft({
@@ -665,13 +799,39 @@ export function DrawingCanvas() {
         });
       } else {
         const start = activeDraft.points[0];
+        const minBoxSpanMm = activeTool === "floor-box" ? 200 : 60;
         if (
-          Math.abs(targetPt.x - start.x) < 60 ||
-          Math.abs(targetPt.y - start.y) < 60
+          Math.abs(targetPt.x - start.x) < minBoxSpanMm ||
+          Math.abs(targetPt.y - start.y) < minBoxSpanMm
         ) {
           return;
         }
-        if (activeTool === "room") {
+        if (activeTool === "floor-box") {
+          const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
+          const minX = Math.min(start.x, targetPt.x);
+          const maxX = Math.max(start.x, targetPt.x);
+          const minY = Math.min(start.y, targetPt.y);
+          const maxY = Math.max(start.y, targetPt.y);
+          const points = [
+            { x: minX, y: minY },
+            { x: maxX, y: minY },
+            { x: maxX, y: maxY },
+            { x: minX, y: maxY },
+          ];
+          const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers);
+          const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
+          const placement = resolveFloorRegionParent(points, project.activeFloorId, project.objects, floorLoops, inheritedSlabs);
+          if (placement.overlapsExistingSurface) {
+            toast.error("Floor surfaces cannot overlap. Draw a contained polygon to create a separate finish region.");
+            setDraft(null);
+            useEditorStore.getState().setSnapVisuals([], null, []);
+            return;
+          }
+          const created = createFloorSurface(points, project.activeFloorId, `Floor ${floorCount}`, placement.parentId);
+          if (placement.parentRoom) created.elevationMm = placement.parentRoom.elevationMm;
+          useHistoryStore.getState().executeCommand(createAddObjectsCommand([created], `Draw ${created.name}`));
+          useEditorStore.getState().setSelectedIds([created.id]);
+        } else if (activeTool === "room") {
           const roomCount =
             project.objects.filter((o) => o.type === "room").length + 1;
           const created = createRoomWithWalls(
@@ -750,6 +910,11 @@ export function DrawingCanvas() {
 
     // Polyline tools (Area, Perimeter, Path)
     if (toolDef.interaction === "polyline") {
+      if (activeTool === "floor-pen" && activeDraft && activeDraft.points.length >= 3 &&
+        distanceBetween(targetPt, activeDraft.points[0]) <= Math.max(100, project.settings.gridSizeMm * 0.35)) {
+        finishPolylineDraft(activeDraft.points, "floor-pen");
+        return;
+      }
       setDraft((prev) => {
         const pts =
           prev && prev.tool === activeTool
@@ -928,11 +1093,12 @@ export function DrawingCanvas() {
   const handleDoubleClick = () => {
     if (!activeDraft) return;
     if (toolDef.interaction === "polyline") {
-      // Remove duplicate final point added by second click
-      const deduped =
-        activeDraft.points.length > 2
-          ? activeDraft.points.slice(0, -1)
-          : activeDraft.points;
+      const lastPoint = activeDraft.points[activeDraft.points.length - 1];
+      const previousPoint = activeDraft.points[activeDraft.points.length - 2];
+      const repeatedLastClick = Boolean(lastPoint && previousPoint && distanceBetween(lastPoint, previousPoint) < 15);
+      const deduped = repeatedLastClick
+        ? activeDraft.points.slice(0, -1)
+        : activeDraft.points;
       finishPolylineDraft(deduped, activeDraft.tool);
     } else if (activeDraft.tool === "wall") {
       setDraft(null);
@@ -1075,6 +1241,8 @@ export function DrawingCanvas() {
           marquee={activeMarquee}
         />
       </Stage>
+
+      <CompassOverlay className="absolute right-3 top-3 z-20" />
 
       {(isAltPressed || isCtrlPressed) && (
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-blue-200 bg-blue-50/95 px-3 py-1 text-[11px] font-medium text-blue-700 shadow-xs">

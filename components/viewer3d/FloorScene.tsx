@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { useLoader } from "@react-three/fiber";
 import {
   DataTexture,
   DoubleSide,
@@ -10,6 +11,8 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   Shape,
+  Texture,
+  TextureLoader,
 } from "three";
 import type {
   SceneFloorOpening,
@@ -19,6 +22,7 @@ import type {
 } from "@/lib/3d/sceneModel";
 import { isPolygonContained, rectanglePolygon } from "@/lib/geometry/floorOpening";
 import { createSlabPrismGeometry, createSlabShape, perimeterAfterInset } from "@/lib/geometry/slabShape";
+import { getFloorTextureById } from "@/lib/floorTextures/catalog";
 import { useOwnedGeometry } from "./useOwnedGeometry";
 
 const EMPTY_POLYGON: Array<{ x: number; y: number }> = [];
@@ -101,7 +105,7 @@ function SlabMesh({
   color: string;
   sideColor: string;
   roughness: number;
-  map?: DataTexture;
+  map?: Texture;
 }) {
   const thickness = Math.max(1, thicknessMm) / 1000;
   const geometry = useMemo(() => createSlabPrismGeometry(shape, thickness * 1000), [shape, thickness]);
@@ -135,14 +139,21 @@ function roomFloorColor(room: SceneRoom): string {
 }
 
 export function RoomFloors({ rooms, openings }: { rooms: SceneRoom[]; openings: SceneFloorOpening[] }) {
-  return <>{rooms.map((room) => <RoomFloor key={room.id} room={room} openings={openings} />)}</>;
+  return <>{rooms.filter((room) => room.floorSurfaceEnabled).map((room) => (
+    <RoomFloor
+      key={room.id}
+      room={room}
+      openings={openings}
+      regions={rooms.filter((candidate) => candidate.floorRegionParentId === room.id)}
+    />
+  ))}</>;
 }
 
 export function StructuralSlabs({ slabs, openings }: { slabs: SceneStructuralSlab[]; openings: SceneFloorOpening[] }) {
   return <>{slabs.map((slab) => <StructuralSlab key={slab.id} slab={slab} openings={openings} />)}</>;
 }
 
-function RoomFloor({ room, openings }: { room: SceneRoom; openings: SceneFloorOpening[] }) {
+function RoomFloor({ room, openings, regions }: { room: SceneRoom; openings: SceneFloorOpening[]; regions: SceneRoom[] }) {
   const footprint = useMemo(
     () => room.footprint ?? rectanglePolygon(room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad * 180 / Math.PI),
     [room.footprint, room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad]
@@ -151,15 +162,41 @@ function RoomFloor({ room, openings }: { room: SceneRoom; openings: SceneFloorOp
     () => containedOpenings(room.floorId, footprint, room.slabInsetMm, openings),
     [room.floorId, footprint, room.slabInsetMm, openings]
   );
+  const regionFootprints = useMemo(
+    () => regions.map((region) => region.footprint ?? rectanglePolygon(
+      region.xMm,
+      region.yMm,
+      region.widthMm,
+      region.depthMm,
+      region.rotationRad * 180 / Math.PI
+    )),
+    [regions]
+  );
   const shape = useMemo(() => createSlabShape({
     footprint,
     centerX: room.xMm,
     centerY: room.yMm,
     rotation: room.rotationRad,
     insetMm: room.slabInsetMm,
-    openings: floorOpenings.map((opening) => opening.points),
-  }), [footprint, room.xMm, room.yMm, room.rotationRad, room.slabInsetMm, floorOpenings]);
+    openings: [...floorOpenings.map((opening) => opening.points), ...regionFootprints],
+  }), [footprint, room.xMm, room.yMm, room.rotationRad, room.slabInsetMm, floorOpenings, regionFootprints]);
   const floorY = (room.floorElevationMm + room.elevationMm) / 1000;
+  const floorTexture = getFloorTextureById(room.floorTextureId);
+
+  if (floorTexture) {
+    return (
+      <TexturedRoomFloor
+        room={room}
+        shape={shape}
+        x={room.xMm / 1000}
+        topY={floorY}
+        z={-room.yMm / 1000}
+        rotation={room.rotationRad}
+        textureUrl={floorTexture.baseColorUrl}
+        roughness={floorTexture.defaultRoughness}
+      />
+    );
+  }
 
   return (
     <SlabMesh
@@ -177,10 +214,58 @@ function RoomFloor({ room, openings }: { room: SceneRoom; openings: SceneFloorOp
   );
 }
 
+function TexturedRoomFloor({
+  room,
+  shape,
+  x,
+  topY,
+  z,
+  rotation,
+  textureUrl,
+  roughness,
+}: {
+  room: SceneRoom;
+  shape: Shape;
+  x: number;
+  topY: number;
+  z: number;
+  rotation: number;
+  textureUrl: string;
+  roughness: number;
+}) {
+  const loadedTexture = useLoader(TextureLoader, textureUrl);
+  const map = useMemo(() => {
+    const texture = loadedTexture.clone();
+    texture.colorSpace = SRGBColorSpace;
+    texture.wrapS = RepeatWrapping;
+    texture.wrapT = RepeatWrapping;
+    texture.repeat.set(0.5, 0.5);
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+    return texture;
+  }, [loadedTexture]);
+  useEffect(() => () => map.dispose(), [map]);
+
+  return (
+    <SlabMesh
+      shape={shape}
+      x={x}
+      topY={topY}
+      z={z}
+      rotation={rotation}
+      thicknessMm={room.slabThicknessMm}
+      color="#FFFFFF"
+      sideColor="#B8B3A9"
+      roughness={roughness}
+      map={map}
+    />
+  );
+}
+
 export function RoomCeilings({ rooms, openings }: { rooms: SceneRoom[]; openings: SceneFloorOpening[] }) {
   return (
     <>
-      {rooms.filter((room) => !room.hasSlabAbove && room.ceilingElevationMm > room.floorElevationMm).map((room) => (
+      {rooms.filter((room) => !room.manualFloor && !room.hasSlabAbove && room.ceilingElevationMm > room.floorElevationMm).map((room) => (
         <RoomCeiling key={room.id} room={room} openings={openings} />
       ))}
     </>
@@ -219,16 +304,33 @@ function RoomCeiling({ room, openings }: { room: SceneRoom; openings: SceneFloor
   );
 }
 
-export function LoopFloors({ loops, openings }: { loops: SceneLoopFloor[]; openings: SceneFloorOpening[] }) {
-  return <>{loops.map((loop) => <LoopFloor key={loop.id} loop={loop} openings={openings} />)}</>;
+export function LoopFloors({ loops, openings, rooms }: { loops: SceneLoopFloor[]; openings: SceneFloorOpening[]; rooms: SceneRoom[] }) {
+  return <>{loops.map((loop) => (
+    <LoopFloor
+      key={loop.id}
+      loop={loop}
+      openings={openings}
+      regions={rooms.filter((room) => room.floorRegionParentId === loop.id)}
+    />
+  ))}</>;
 }
 
-function LoopFloor({ loop, openings }: { loop: SceneLoopFloor; openings: SceneFloorOpening[] }) {
+function LoopFloor({ loop, openings, regions }: { loop: SceneLoopFloor; openings: SceneFloorOpening[]; regions: SceneRoom[] }) {
   const centerX = loop.points.reduce((sum, point) => sum + point.x, 0) / loop.points.length;
   const centerY = loop.points.reduce((sum, point) => sum + point.y, 0) / loop.points.length;
   const floorOpenings = useMemo(
     () => containedOpenings(loop.floorId, loop.points, loop.slabInsetMm, openings),
     [loop.floorId, loop.points, loop.slabInsetMm, openings]
+  );
+  const regionFootprints = useMemo(
+    () => regions.map((region) => region.footprint ?? rectanglePolygon(
+      region.xMm,
+      region.yMm,
+      region.widthMm,
+      region.depthMm,
+      region.rotationRad * 180 / Math.PI
+    )),
+    [regions]
   );
   const shape = useMemo(() => createSlabShape({
     footprint: loop.points,
@@ -236,8 +338,8 @@ function LoopFloor({ loop, openings }: { loop: SceneLoopFloor; openings: SceneFl
     centerY,
     rotation: 0,
     insetMm: loop.slabInsetMm,
-    openings: floorOpenings.map((opening) => opening.points),
-  }), [loop.points, centerX, centerY, loop.slabInsetMm, floorOpenings]);
+    openings: [...floorOpenings.map((opening) => opening.points), ...regionFootprints],
+  }), [loop.points, centerX, centerY, loop.slabInsetMm, floorOpenings, regionFootprints]);
 
   return (
     <SlabMesh
@@ -319,8 +421,13 @@ function StructuralSlab({ slab, openings }: { slab: SceneStructuralSlab; opening
     centerY,
     rotation,
     insetMm: slab.insetMm,
-    openings: floorOpenings.map((opening) => opening.points),
-  }), [footprint, centerX, centerY, rotation, slab.insetMm, floorOpenings]);
+    openings: [
+      ...floorOpenings
+        .filter((opening) => !(slab.finishRegions ?? []).some((region) => isPolygonContained(opening.points, region)))
+        .map((opening) => opening.points),
+      ...(slab.finishRegions ?? []),
+    ],
+  }), [footprint, centerX, centerY, rotation, slab.insetMm, slab.finishRegions, floorOpenings]);
   if (!isRect && points.length < 3) return null;
   return (
     <SlabMesh

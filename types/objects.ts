@@ -223,6 +223,16 @@ export interface RoomObject extends BasePlanObject {
   type: "room";
   roomCategory: RoomCategory;
   floorMaterial: "wood" | "tile" | "carpet" | "concrete" | "marble";
+  /** Adds an explicit 3D floor surface for this room; room outlines do not create slabs by default. */
+  floorSurfaceEnabled?: boolean;
+  /** Marks a standalone floor surface drawn with the floor tools. */
+  manualFloor?: boolean;
+  /** Parent floor or wall-loop id. This surface is a finish region cut from that floor. */
+  floorRegionParentId?: string;
+  /** Polygon vertices relative to the room center, in millimetres. */
+  polygonPoints?: Point2D[];
+  /** Selected texture from the floor texture catalog. */
+  floorTextureId?: string;
   fillColor: string;
   showArea: boolean;
 }
