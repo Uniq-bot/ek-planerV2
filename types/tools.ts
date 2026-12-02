@@ -22,13 +22,7 @@ export type ToolId =
   | "window"
   | "sliding-door"
   | "opening"
-  // Furniture
-  | "sofa"
-  | "bed"
-  | "chair"
-  | "table"
-  | "wardrobe"
-  | "kitchen"
+  | "furniture-asset"
   // Measurements & Labels
   | "linear-dimension"
   | "aligned-dimension"
@@ -84,6 +78,13 @@ export const CORE_TOOLS: ToolDefinition[] = [
     shortcut: "H",
     description: "Pan around the 2D workspace",
     interaction: "pan",
+  },
+  {
+    id: "furniture-asset",
+    name: "Place furniture",
+    category: "furniture",
+    description: "Place the selected model from the furniture library",
+    interaction: "stamp",
   },
 ];
 
@@ -179,55 +180,6 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         name: "Opening",
         category: "openings",
         description: "Place an open pass-through in a wall",
-        interaction: "stamp",
-      },
-    ],
-  },
-  {
-    id: "furniture",
-    label: "Furniture",
-    tools: [
-      {
-        id: "sofa",
-        name: "Sofa",
-        category: "furniture",
-        shortcut: "F",
-        description: "Place a sofa",
-        interaction: "stamp",
-      },
-      {
-        id: "bed",
-        name: "Bed",
-        category: "furniture",
-        description: "Place a bed",
-        interaction: "stamp",
-      },
-      {
-        id: "chair",
-        name: "Chair",
-        category: "furniture",
-        description: "Place a chair",
-        interaction: "stamp",
-      },
-      {
-        id: "table",
-        name: "Table",
-        category: "furniture",
-        description: "Place a dining or coffee table",
-        interaction: "stamp",
-      },
-      {
-        id: "wardrobe",
-        name: "Wardrobe",
-        category: "furniture",
-        description: "Place a wardrobe or closet unit",
-        interaction: "stamp",
-      },
-      {
-        id: "kitchen",
-        name: "Kitchen furniture",
-        category: "furniture",
-        description: "Place a kitchen counter/sink/cooktop module",
         interaction: "stamp",
       },
     ],

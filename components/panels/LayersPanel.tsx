@@ -32,6 +32,8 @@ import { cn } from "@/lib/utils";
 export function LayersPanel() {
   const layers = useProjectStore((s) => s.project.layers);
   const objects = useProjectStore((s) => s.project.objects);
+  const referenceImage = useProjectStore((s) => s.project.referenceImage);
+  const setProject = useProjectStore((s) => s.setProject);
   const executeCommand = useHistoryStore((s) => s.executeCommand);
   const setSelectedIds = useEditorStore((s) => s.setSelectedIds);
   const toggleSelectionId = useEditorStore((s) => s.toggleSelectionId);
@@ -130,6 +132,27 @@ export function LayersPanel() {
       </div>
 
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        {referenceImage && (
+          <div className="flex items-center justify-between gap-1 rounded-md border border-slate-200/80 bg-white px-2 py-1.5 text-xs">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const current = useProjectStore.getState().project;
+                  if (!current.referenceImage) return;
+                  setProject({ ...current, referenceImage: { ...current.referenceImage, visible: !current.referenceImage.visible } }, true);
+                }}
+                title={referenceImage.visible ? "Hide reference image" : "Show reference image"}
+                aria-label={referenceImage.visible ? "Hide reference image" : "Show reference image"}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                {referenceImage.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              </button>
+              <span className="truncate font-medium text-slate-800">Plan reference image</span>
+            </div>
+            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">image</span>
+          </div>
+        )}
         {sortedLayers.map((layer, index) => {
           const count = objects.filter((o) => o.layerId === layer.id).length;
           const isEditing = editingId === layer.id;

@@ -15,12 +15,15 @@ export type ObjectType =
   | "window"
   | "sliding-door"
   | "opening"
+  | "floor-opening"
   | "sofa"
   | "bed"
   | "chair"
   | "table"
   | "wardrobe"
   | "kitchen"
+  | "lamp"
+  | "decor"
   | "linear-dimension"
   | "aligned-dimension"
   | "area-measurement"
@@ -43,11 +46,102 @@ export type WallMaterial =
   | "stone"
   | "glass";
 
+export type WallMaterialType =
+  | "paint"
+  | "concrete"
+  | "brick"
+  | "stone"
+  | "wood"
+  | "wallpaper"
+  | "tiles"
+  | "other";
+
+export interface WallMaterialAssignment {
+  /** Identifies this material assignment independently from the wall geometry. */
+  materialId: string;
+  /** Stable texture asset ID from the generated wall texture manifest, or null for no texture. */
+  textureAssetId: string | null;
+  /** Physical width and height, in metres, represented by one texture repeat. */
+  scaleX: number;
+  scaleY: number;
+  roughness: number;
+  materialType: WallMaterialType;
+  colorTint?: string;
+}
+
 export type DoorSwingDirection =
   | "left-in"
   | "left-out"
   | "right-in"
   | "right-out";
+
+export type StairShape =
+  | "straight"
+  | "open-riser"
+  | "l-shaped"
+  | "u-shaped"
+  | "spiral"
+  | "helical"
+  | "floating"
+  | "ladder"
+  | "straight-landings"
+  | "elevator";
+
+export type StairRailingStyle = "glass" | "vertical-metal" | "horizontal-bars" | "cable" | "solid" | "wood-balusters";
+export type StairRailingMaterial = "stainless" | "black-steel" | "wood" | "glass" | "concrete";
+export type StairWallAlignmentMode = "auto" | "left" | "right" | "center";
+export type StairOpeningShape = "circle" | "square";
+
+export interface StairDesignValues {
+  stairShape: StairShape;
+  stepCount: number;
+  stepDepthMm: number;
+  landingCount: number;
+  widthMm: number;
+  depthMm: number;
+  fromFloorId: string;
+  toFloorId: string;
+  spiralOuterRadiusMm?: number;
+  spiralInnerRadiusMm?: number;
+  spiralTurns?: number;
+  clockwise?: boolean;
+  treadThicknessMm?: number;
+  centralPoleEnabled?: boolean;
+  centralPoleRadiusMm?: number;
+  centralPoleMaterial?: "steel" | "concrete" | "wood";
+  outerRailingEnabled?: boolean;
+  leftRailingEnabled?: boolean;
+  rightRailingEnabled?: boolean;
+  innerRailingEnabled?: boolean;
+  railingStyle?: StairRailingStyle;
+  railingMaterial?: StairRailingMaterial;
+  railingColor?: string;
+  glassOpacity?: number;
+  railingHeightMm?: number;
+  balusterSpacingMm?: number;
+  handrailThicknessMm?: number;
+  openingAuto?: boolean;
+  openingClearanceMm?: number;
+  /** Plan shape for the spiral stair opening. */
+  stairOpeningShape?: StairOpeningShape;
+  /** Apply wall snapping while placing this stair. */
+  wallAlignmentAuto?: boolean;
+  manualPositionOverride?: boolean;
+  /** Side of the stair's travel direction used for the wall offset. */
+  wallAlignmentMode?: StairWallAlignmentMode;
+  wallAlignmentWallId?: string;
+  wallAlignmentWallName?: string;
+  wallAlignmentSide?: "left" | "right";
+  wallSnapDistanceMm?: number;
+  wallClearanceMm?: number;
+  /** Extra vertical clearance used when checking stairs against ceiling slabs. */
+  headroomClearanceMm?: number;
+  /** Manual plan adjustment applied to the linked opening, in stair-local mm. */
+  openingOffsetXmm?: number;
+  openingOffsetYmm?: number;
+  openingRotationDeg?: number;
+  rotationDeg?: number;
+}
 
 export type FurnitureShape = "rectangle" | "rounded" | "circle" | "l-shape";
 
@@ -61,6 +155,8 @@ export type FurnitureCategory =
   | "office"
   | "outdoor"
   | "storage"
+  | "lighting"
+  | "other"
   | "custom";
 
 export type RoomCategory =
@@ -114,6 +210,8 @@ export interface BasePlanObject {
 export interface WallObject extends BasePlanObject {
   type: "wall";
   material: WallMaterial;
+  /** Optional for compatibility with projects saved before wall textures were added. */
+  wallMaterial?: WallMaterialAssignment;
   color?: string;
   /** Start endpoint in mm, kept in sync with x, y, width, and rotation */
   startPoint?: Point2D;
@@ -135,6 +233,46 @@ export interface StructureObject extends BasePlanObject {
   columnShape?: "square" | "round";
   stepCount?: number;
   stairDirection?: "up" | "down";
+  stairShape?: StairShape;
+  stepDepthMm?: number;
+  fromFloorId?: string;
+  toFloorId?: string;
+  landingCount?: number;
+  stairFinish?: WallMaterialAssignment;
+  spiralOuterRadiusMm?: number;
+  spiralInnerRadiusMm?: number;
+  spiralTurns?: number;
+  clockwise?: boolean;
+  treadThicknessMm?: number;
+  centralPoleEnabled?: boolean;
+  centralPoleRadiusMm?: number;
+  centralPoleMaterial?: "steel" | "concrete" | "wood";
+  outerRailingEnabled?: boolean;
+  leftRailingEnabled?: boolean;
+  rightRailingEnabled?: boolean;
+  innerRailingEnabled?: boolean;
+  railingStyle?: StairRailingStyle;
+  railingMaterial?: StairRailingMaterial;
+  railingColor?: string;
+  glassOpacity?: number;
+  railingHeightMm?: number;
+  balusterSpacingMm?: number;
+  handrailThicknessMm?: number;
+  openingAuto?: boolean;
+  openingClearanceMm?: number;
+  stairOpeningShape?: StairOpeningShape;
+  wallAlignmentAuto?: boolean;
+  manualPositionOverride?: boolean;
+  wallAlignmentMode?: StairWallAlignmentMode;
+  wallAlignmentWallId?: string;
+  wallAlignmentWallName?: string;
+  wallAlignmentSide?: "left" | "right";
+  wallSnapDistanceMm?: number;
+  wallClearanceMm?: number;
+  headroomClearanceMm?: number;
+  openingOffsetXmm?: number;
+  openingOffsetYmm?: number;
+  openingRotationDeg?: number;
   strokeColor?: string;
   fillColor?: string;
 }
@@ -146,10 +284,32 @@ export interface OpeningObject extends BasePlanObject {
   offsetFromWallCenter: number;
   sillHeight: number;
   doorSwing: DoorSwingDirection;
+  styleId?: string;
+}
+
+export type FloorOpeningType =
+  | "staircase"
+  | "elevator-shaft"
+  | "general"
+  | "service-ventilation";
+
+export interface FloorOpeningObject extends BasePlanObject {
+  type: "floor-opening";
+  openingType: FloorOpeningType;
+  shape: "rectangle" | "polygon";
+  /** Polygon vertices relative to the opening center, in millimetres. */
+  polygonPoints?: Point2D[];
+  associatedElementId?: string;
+  linkedStaircaseId?: string;
+  clearanceMm?: number;
+  /** Generated stair clearance that cuts a room ceiling rather than a floor slab. */
+  surface?: "floor" | "ceiling";
 }
 
 export interface FurnitureObject extends BasePlanObject {
-  type: "sofa" | "bed" | "chair" | "table" | "wardrobe" | "kitchen";
+  type: "sofa" | "bed" | "chair" | "table" | "wardrobe" | "kitchen" | "lamp" | "decor";
+  /** Stable key linking this instance to its GLTF/GLB library asset. */
+  assetId?: string;
   shape: FurnitureShape;
   material: "fabric" | "leather" | "wood" | "metal" | "laminate";
   color: string;
@@ -213,6 +373,7 @@ export type PlanObject =
   | RoomObject
   | StructureObject
   | OpeningObject
+  | FloorOpeningObject
   | FurnitureObject
   | MeasurementObject
   | LandscapeObject
@@ -236,6 +397,10 @@ export function isOpeningObject(obj: PlanObject): obj is OpeningObject {
   );
 }
 
+export function isFloorOpeningObject(obj: PlanObject): obj is FloorOpeningObject {
+  return obj.type === "floor-opening";
+}
+
 export function isFurnitureObject(obj: PlanObject): obj is FurnitureObject {
   return (
     obj.type === "sofa" ||
@@ -243,7 +408,9 @@ export function isFurnitureObject(obj: PlanObject): obj is FurnitureObject {
     obj.type === "chair" ||
     obj.type === "table" ||
     obj.type === "wardrobe" ||
-    obj.type === "kitchen"
+    obj.type === "kitchen" ||
+    obj.type === "lamp" ||
+    obj.type === "decor"
   );
 }
 

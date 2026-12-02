@@ -3,17 +3,21 @@
 import { useEffect, useRef } from "react";
 import type { BufferGeometry } from "three";
 
-/** Disposes replaced geometry; R3F owns disposal of the geometry still attached at unmount. */
+/** Owns the lifecycle for geometry passed through a primitive with dispose={null}. */
 export function useOwnedGeometry(geometry: BufferGeometry) {
   const currentGeometry = useRef(geometry);
+  const isMounted = useRef(false);
 
   useEffect(() => {
     currentGeometry.current = geometry;
+    isMounted.current = true;
     return () => {
+      isMounted.current = false;
       queueMicrotask(() => {
-        // R3F disposes the currently attached geometry when its owning mesh unmounts.
-        // This hook only handles geometry replaced while that mesh stays mounted.
-        if (currentGeometry.current !== geometry) {
+        // A replacement is disposed after the next effect installs its geometry.
+        // Strict Mode replays effects before this microtask, so the active geometry
+        // stays alive during the development-only cleanup/setup cycle.
+        if (currentGeometry.current !== geometry || !isMounted.current) {
           geometry.dispose();
         }
       });

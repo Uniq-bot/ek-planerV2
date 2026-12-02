@@ -1,8 +1,8 @@
-import type { WallObject } from "@/types/objects";
+import type { FloorOpeningObject, RoomObject, StructureObject, WallObject } from "@/types/objects";
 
 jest.mock("nanoid", () => ({ nanoid: () => "test-command-id" }));
 
-import { createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
+import { createAddObjectsCommand, createDeleteObjectsCommand, createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
 import { useHistoryStore } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
 
@@ -82,5 +82,109 @@ describe("height history commands", () => {
 
     useHistoryStore.getState().redo();
     expect(useProjectStore.getState().project.floors[0].defaultCeilingHeightMm).toBe(3200);
+  });
+
+  test("deleting and undoing a manual floor opening removes and restores its saved cutout data", () => {
+    const floorId = useProjectStore.getState().project.activeFloorId;
+    const opening: FloorOpeningObject = {
+      id: "manual-floor-opening",
+      type: "floor-opening",
+      name: "Service opening",
+      x: 1000,
+      y: 1000,
+      width: 500,
+      depth: 700,
+      height: 0,
+      elevationMm: 0,
+      rotation: 0,
+      layerId: "walls",
+      visible: true,
+      locked: false,
+      floorId,
+      openingType: "general",
+      shape: "rectangle",
+    };
+    useProjectStore.setState((state) => ({
+      project: { ...state.project, objects: [...state.project.objects, opening] },
+    }));
+
+    useHistoryStore.getState().executeCommand(createDeleteObjectsCommand([opening]));
+    expect(useProjectStore.getState().project.objects.some((object) => object.id === opening.id)).toBe(false);
+
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === opening.id)).toEqual(opening);
+  });
+
+  test("stair opening generation, movement, undo, and redo stay linked in project data", () => {
+    const current = useProjectStore.getState().project;
+    const ground = { ...current.floors[0], id: "ground", name: "Ground", elevationMm: 0 };
+    const upper = {
+      ...ground,
+      id: "upper",
+      name: "Upper",
+      elevationMm: 3000,
+      parentFloorId: "ground",
+    };
+    const upperRoom: RoomObject = {
+      id: "upper-room",
+      type: "room",
+      name: "Upper room",
+      x: 0,
+      y: 0,
+      width: 5000,
+      depth: 4000,
+      height: 2700,
+      elevationMm: 0,
+      rotation: 0,
+      layerId: "room-labels",
+      visible: true,
+      locked: false,
+      floorId: "upper",
+      roomCategory: "hall",
+      floorMaterial: "concrete",
+      fillColor: "#cccccc",
+      showArea: true,
+    };
+    const stair: StructureObject = {
+      id: "linked-stair",
+      type: "stairs",
+      name: "Stair",
+      x: 0,
+      y: 0,
+      width: 1000,
+      depth: 1500,
+      height: 3000,
+      elevationMm: 0,
+      rotation: 0,
+      layerId: "walls",
+      visible: true,
+      locked: false,
+      floorId: "ground",
+      material: "concrete",
+    };
+    useProjectStore.setState((state) => ({
+      project: {
+        ...state.project,
+        activeFloorId: "ground",
+        floors: [ground, upper],
+        objects: [upperRoom],
+      },
+    }));
+
+    useHistoryStore.getState().executeCommand(createAddObjectsCommand([stair]));
+    const openingId = "floor-opening:stair:linked-stair:floor:upper";
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === openingId)?.x).toBe(0);
+
+    useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([
+      { id: stair.id, before: { x: 0 }, after: { x: 500 } },
+    ]));
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === openingId)?.x).toBe(500);
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === openingId)?.x).toBe(0);
+
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.objects.some((object) => object.id === openingId)).toBe(false);
+    useHistoryStore.getState().redo();
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === openingId)?.x).toBe(0);
   });
 });

@@ -30,7 +30,7 @@ export const DEFAULT_INTERACTION_PREFERENCES: InteractionPreferences = {
   defaultUnit: "m",
   smallNudgeMm: 1,
   largeNudgeMm: 10,
-  precisionNudgeMm: 50,
+  precisionNudgeMm: 0.01,
   showTooltips: true,
   showContextualTips: true,
   enableOnboarding: true,
@@ -51,6 +51,9 @@ function loadPreferences(): InteractionPreferences {
     return {
       ...DEFAULT_INTERACTION_PREFERENCES,
       ...parsed,
+      precisionNudgeMm: parsed.precisionNudgeMm === 50
+        ? DEFAULT_INTERACTION_PREFERENCES.precisionNudgeMm
+        : parsed.precisionNudgeMm ?? DEFAULT_INTERACTION_PREFERENCES.precisionNudgeMm,
       dismissedTipIds: Array.isArray(parsed.dismissedTipIds)
         ? parsed.dismissedTipIds
         : [],

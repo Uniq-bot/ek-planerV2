@@ -28,8 +28,8 @@ export function RoomNode({
   const hw = obj.width / 2;
   const hd = obj.depth / 2;
   const areaMm2 = obj.width * obj.depth;
-  const titleSize = Math.max(12 / scale, 130);
-  const subSize = Math.max(10 / scale, 105);
+  const titleSize = 12 / Math.max(scale, 0.01);
+  const subSize = 10 / Math.max(scale, 0.01);
 
   return (
     <Group>
@@ -84,7 +84,7 @@ export function MeasurementNode({
 }) {
   const stroke = isSelected ? "#1D4ED8" : obj.color;
   const sw = (isSelected ? 1.7 : 1.15) / scale;
-  const fontSize = Math.max(11 / scale, 95);
+  const fontSize = 11 / Math.max(scale, 0.01);
 
   if (
     (obj.type === "linear-dimension" || obj.type === "aligned-dimension") &&
@@ -309,14 +309,23 @@ export function ElectricalNode({
   const r = Math.min(obj.width, obj.depth) / 2;
   const stroke = isSelected ? "#2563EB" : obj.color;
   const sw = (isSelected ? 1.9 : 1.4) / scale;
-  const fontSize = Math.max(9 / scale, 95);
+  const fontSize = 9 / Math.max(scale, 0.01);
 
   if (obj.type === "light") {
     return (
       <Group>
-        <Circle x={0} y={0} radius={r} fill="#FEF3C7" stroke={stroke} strokeWidth={sw} />
-        <Line points={[-r * 0.7, -r * 0.7, r * 0.7, r * 0.7]} stroke={stroke} strokeWidth={sw} />
-        <Line points={[-r * 0.7, r * 0.7, r * 0.7, -r * 0.7]} stroke={stroke} strokeWidth={sw} />
+        <Circle x={0} y={0} radius={r} fill="#FFFBEB" stroke={stroke} strokeWidth={sw} />
+        <Text
+          x={-r}
+          y={-9 / Math.max(scale, 0.01) / 2}
+          width={r * 2}
+          align="center"
+          text="L"
+          fontSize={9 / Math.max(scale, 0.01)}
+          fontStyle="700"
+          fill={stroke}
+          listening={false}
+        />
       </Group>
     );
   }

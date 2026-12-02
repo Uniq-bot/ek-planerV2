@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { isWallObject, type PlanObject } from "@/types/objects";
+import { nanoid } from "nanoid";
+import { isOpeningObject, isWallObject, type PlanObject } from "@/types/objects";
 import type {
   Layer,
   ProjectData,
@@ -9,6 +10,15 @@ import type {
   SaveStatus,
 } from "@/types/project";
 import { syncWallGeometryFields } from "@/lib/geometry/wall";
+import {
+  cloneFloorObjects,
+  getFloorElevationFromWallTop,
+  insertFloorAbove,
+  normalizeFloorStack,
+  recalculateFloorElevations,
+  type FloorCreationMode,
+} from "@/lib/floors/floorStacking";
+import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
 import {
   loadProjectFromLocalStorage,
   saveProjectToLocalStorage,
@@ -29,6 +39,8 @@ interface ProjectState {
   newBlankProject: (name?: string) => void;
   loadSampleProject: () => void;
   renameProject: (name: string) => void;
+  setActiveFloor: (floorId: string) => void;
+  addFloor: (sourceFloorId: string, mode: FloorCreationMode, name?: string) => string;
   updateSettings: (patch: Partial<ProjectSettings>) => void;
   saveNow: () => boolean;
   markUnsaved: () => void;
@@ -55,9 +67,31 @@ function normalizePlanObject(obj: PlanObject): PlanObject {
 }
 
 function normalizeProjectData(project: ProjectData): ProjectData {
+  const floors = normalizeFloorStack(project.floors, project.settings.defaultWallHeightMm);
+  const floorIds = new Set(floors.map((floor) => floor.id));
+  const activeFloorId = floorIds.has(project.activeFloorId)
+    ? project.activeFloorId
+    : floors[0]?.id ?? project.activeFloorId;
+  const wallFloorById = new Map(
+    project.objects.filter(isWallObject).map((wall) => [
+      wall.id,
+      wall.floorId && floorIds.has(wall.floorId) ? wall.floorId : activeFloorId,
+    ])
+  );
+
   return {
     ...project,
-    objects: project.objects.map(normalizePlanObject),
+    activeFloorId,
+    floors,
+    objects: syncStaircaseOpenings(project.objects.map((obj) => {
+      const hostedFloorId = isOpeningObject(obj) && obj.hostWallId
+        ? wallFloorById.get(obj.hostWallId)
+        : undefined;
+      const floorId = obj.floorId && floorIds.has(obj.floorId)
+        ? obj.floorId
+        : hostedFloorId ?? activeFloorId;
+      return normalizePlanObject({ ...obj, floorId } as PlanObject);
+    }), floors, activeFloorId),
   };
 }
 
@@ -132,6 +166,84 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     scheduleAutoSave(() => get().saveNow());
   },
 
+  setActiveFloor: (floorId) => {
+    const currentProject = get().project;
+    if (
+      currentProject.activeFloorId === floorId ||
+      !currentProject.floors.some((floor) => floor.id === floorId)
+    ) return;
+    set((state) => ({
+      project: {
+        ...state.project,
+        activeFloorId: floorId,
+        updatedAt: new Date().toISOString(),
+      },
+      saveStatus: "unsaved",
+    }));
+    scheduleAutoSave(() => get().saveNow());
+  },
+
+  addFloor: (sourceFloorId, mode, name) => {
+    const current = get().project;
+    const sourceFloor = current.floors.find((floor) => floor.id === sourceFloorId);
+    if (!sourceFloor) return "";
+    const floorNumber = current.floors.length + 1;
+    const nextFloorId = `floor-${nanoid(10)}`;
+    const nextFloorElevationMm = getFloorElevationFromWallTop(
+      sourceFloor,
+      current.objects,
+      current.activeFloorId,
+      current.settings.defaultWallHeightMm
+    );
+    const floorToFloorHeightMm = nextFloorElevationMm - sourceFloor.elevationMm;
+    const nextFloor: ProjectFloor = {
+      id: nextFloorId,
+      name: name?.trim() || `Floor ${floorNumber}`,
+      elevationMm: nextFloorElevationMm,
+      floorToFloorHeightMm,
+      defaultCeilingHeightMm: sourceFloor.defaultCeilingHeightMm || current.settings.defaultWallHeightMm,
+      slabThicknessMm: sourceFloor.slabThicknessMm,
+      ceilingThicknessMm: sourceFloor.ceilingThicknessMm,
+      slabInsetMm: sourceFloor.slabInsetMm,
+      parentFloorId: sourceFloor.id,
+      slabSourceFloorId: mode === "slab-only"
+        ? sourceFloor.slabSourceFloorId ?? sourceFloor.id
+        : undefined,
+    };
+    const copiedObjects = cloneFloorObjects(
+      current.objects,
+      sourceFloor.id,
+      nextFloorId,
+      mode,
+      () => `obj-${nanoid(12)}`
+    );
+    const floors = insertFloorAbove(
+      current.floors.map((floor) => floor.id === sourceFloor.id
+        ? { ...floor, floorToFloorHeightMm }
+        : floor
+      ),
+      sourceFloor.id,
+      nextFloor
+    );
+
+    set((state) => ({
+      project: {
+        ...state.project,
+        floors,
+        objects: syncStaircaseOpenings(
+          [...state.project.objects, ...copiedObjects],
+          floors,
+          nextFloorId
+        ),
+        activeFloorId: nextFloorId,
+        updatedAt: new Date().toISOString(),
+      },
+      saveStatus: "unsaved",
+    }));
+    scheduleAutoSave(() => get().saveNow());
+    return nextFloorId;
+  },
+
   updateSettings: (patch) => {
     set((state) => ({
       project: {
@@ -193,12 +305,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
           window: "Window",
           "sliding-door": "Sliding Door",
           opening: "Opening",
+          "floor-opening": "Floor Opening",
           sofa: "Sofa",
           bed: "Bed",
           chair: "Chair",
           table: "Table",
           wardrobe: "Wardrobe",
           kitchen: "Kitchen",
+          lamp: "Lamp",
           "linear-dimension": "Dimension",
           "aligned-dimension": "Dimension",
           "area-measurement": "Measurement",
@@ -221,12 +335,24 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       const existingIds = new Set(state.project.objects.map((o) => o.id));
       const toAdd = withNames
         .filter((o) => !existingIds.has(o.id))
-        .map(normalizePlanObject);
+        .map((obj) => {
+          const hostFloorId = isOpeningObject(obj) && obj.hostWallId
+            ? state.project.objects.find((candidate) => candidate.id === obj.hostWallId)?.floorId
+            : undefined;
+          const floorId = obj.floorId && state.project.floors.some((floor) => floor.id === obj.floorId)
+            ? obj.floorId
+            : hostFloorId ?? state.project.activeFloorId;
+          return normalizePlanObject({ ...obj, floorId } as PlanObject);
+        });
       return {
         project: {
           ...state.project,
           updatedAt: new Date().toISOString(),
-          objects: [...state.project.objects, ...toAdd],
+          objects: syncStaircaseOpenings(
+            [...state.project.objects, ...toAdd],
+            state.project.floors,
+            state.project.activeFloorId
+          ),
         },
         saveStatus: "unsaved",
       };
@@ -241,7 +367,11 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       project: {
         ...state.project,
         updatedAt: new Date().toISOString(),
-        objects: state.project.objects.filter((o) => !idSet.has(o.id)),
+        objects: syncStaircaseOpenings(
+          state.project.objects.filter((o) => !idSet.has(o.id)),
+          state.project.floors,
+          state.project.activeFloorId
+        ),
       },
       saveStatus: "unsaved",
     }));
@@ -255,14 +385,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       project: {
         ...state.project,
         updatedAt: new Date().toISOString(),
-        objects: state.project.objects.map((obj) => {
+        objects: syncStaircaseOpenings(state.project.objects.map((obj) => {
           const patch = patchMap.get(obj.id);
           if (!patch) return obj;
           if (isWallObject(obj)) {
             return syncWallGeometryFields(obj, patch as Partial<typeof obj>);
           }
           return { ...obj, ...patch } as PlanObject;
-        }),
+        }), state.project.floors, state.project.activeFloorId),
       },
       saveStatus: markUnsaved ? "unsaved" : state.saveStatus,
     }));
@@ -276,7 +406,10 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       project: {
         ...state.project,
         updatedAt: new Date().toISOString(),
-        objects: objects.map(normalizePlanObject),
+        objects: syncStaircaseOpenings(objects.map((obj) => normalizePlanObject({
+          ...obj,
+          floorId: obj.floorId ?? state.project.activeFloorId,
+        } as PlanObject)), state.project.floors, state.project.activeFloorId),
       },
       saveStatus: "unsaved",
     }));
@@ -310,16 +443,24 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   patchFloor: (floorId, patch) => {
-    set((state) => ({
-      project: {
-        ...state.project,
-        updatedAt: new Date().toISOString(),
-        floors: state.project.floors.map((floor) =>
-          floor.id === floorId ? { ...floor, ...patch } : floor
-        ),
-      },
-      saveStatus: "unsaved",
-    }));
+    set((state) => {
+      const floors = recalculateFloorElevations(state.project.floors.map((floor) =>
+        floor.id === floorId ? { ...floor, ...patch } : floor
+      ));
+      return {
+        project: {
+          ...state.project,
+          updatedAt: new Date().toISOString(),
+          floors,
+          objects: syncStaircaseOpenings(
+            state.project.objects,
+            floors,
+            state.project.activeFloorId
+          ),
+        },
+        saveStatus: "unsaved",
+      };
+    });
     scheduleAutoSave(() => get().saveNow());
   },
 

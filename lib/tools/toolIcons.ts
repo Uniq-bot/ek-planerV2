@@ -1,9 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   AppWindow,
-  Archive,
   Armchair,
-  BedDouble,
   BrickWall,
   Columns3,
   DoorOpen,
@@ -21,16 +19,13 @@ import {
   RectangleHorizontal,
   Route,
   Ruler,
-  Sofa,
   Spline,
   Sprout,
   Square,
-  Table2,
   ToggleLeft,
   Trees,
   Type,
   Umbrella,
-  UtensilsCrossed,
   Zap,
 } from "lucide-react";
 import type { ToolId } from "@/types/tools";
@@ -38,6 +33,7 @@ import type { ToolId } from "@/types/tools";
 export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   select: MousePointer2,
   pan: Hand,
+  "furniture-asset": Armchair,
   wall: BrickWall,
   room: Square,
   rectangle: RectangleHorizontal,
@@ -49,12 +45,6 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   window: AppWindow,
   "sliding-door": PanelLeftOpen,
   opening: Maximize2,
-  sofa: Sofa,
-  bed: BedDouble,
-  chair: Armchair,
-  table: Table2,
-  wardrobe: Archive,
-  kitchen: UtensilsCrossed,
   "linear-dimension": Ruler,
   "aligned-dimension": MoveDiagonal,
   "area-measurement": Pentagon,

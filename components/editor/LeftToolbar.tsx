@@ -35,7 +35,7 @@ export function LeftToolbar() {
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col border-r border-slate-200 bg-white transition-all duration-150 select-none",
-        open ? "w-60" : "w-12"
+        open ? "w-72" : "w-12"
       )}
     >
       {/* Top quick tools + sidebar collapse */}

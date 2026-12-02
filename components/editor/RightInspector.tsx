@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { Layers, PanelRightClose, PanelRightOpen, SlidersHorizontal } from "lucide-react";
 import { useEditorStore } from "@/store/editorStore";
+import { useProjectStore } from "@/store/projectStore";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
@@ -12,10 +14,21 @@ import { LayersPanel } from "@/components/panels/LayersPanel";
 import { PropertiesPanel } from "@/components/panels/PropertiesPanel";
 
 export function RightInspector() {
+  const selectedIds = useEditorStore((s) => s.selectedIds);
   const open = useEditorStore((s) => s.rightSidebarOpen);
   const setOpen = useEditorStore((s) => s.setRightSidebarOpen);
   const activeTab = useEditorStore((s) => s.rightInspectorTab);
   const setActiveTab = useEditorStore((s) => s.setRightInspectorTab);
+  const selectedWallsKey = useProjectStore((s) =>
+    s.project.objects
+      .filter((object) => selectedIds.includes(object.id) && object.type === "wall")
+      .map((object) => object.id)
+      .join("|")
+  );
+
+  useEffect(() => {
+    if (selectedWallsKey && !useEditorStore.getState().rightSidebarOpen) setOpen(true);
+  }, [selectedWallsKey, setOpen]);
 
   if (!open) {
     return (
@@ -38,7 +51,7 @@ export function RightInspector() {
   }
 
   return (
-    <aside className="flex h-full w-72 shrink-0 flex-col border-l border-slate-200 bg-white select-none">
+    <aside className="flex h-full w-64 shrink-0 flex-col border-l border-slate-200 bg-white select-none">
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as "layers" | "properties")}

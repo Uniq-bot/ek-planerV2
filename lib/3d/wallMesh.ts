@@ -1,116 +1,343 @@
 import { BufferGeometry, Float32BufferAttribute } from "three";
-import type { SceneWall } from "./sceneModel";
+import type { Point2D } from "@/types/objects";
+import { getOpeningStyleById, type OpeningCutShape } from "@/lib/openings/styles";
+import type { SceneWall, SceneWallSegment } from "./sceneModel";
 
-type CellGrid = boolean[][];
+type LocalPoint = [number, number];
+type UvMode = "wall" | "horizontal" | "depth";
 
 function uniqueSorted(values: number[]): number[] {
-  const sorted = values
-    .filter(Number.isFinite)
-    .sort((a, b) => a - b);
-  const unique: number[] = [];
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  const result: number[] = [];
   for (const value of sorted) {
-    if (unique.length === 0 || Math.abs(value - unique[unique.length - 1]) > 0.01) {
-      unique.push(value);
+    if (result.length === 0 || Math.abs(value - result[result.length - 1]) > 0.01) {
+      result.push(value);
     }
   }
-  return unique;
-}
-
-function isSolidAt(wall: SceneWall, s: number, y: number): boolean {
-  return !wall.openings.some((opening) => {
-    const left = opening.offsetFromWallCenterMm - opening.widthMm / 2;
-    const right = opening.offsetFromWallCenterMm + opening.widthMm / 2;
-    const bottom = opening.sillFromWallBaseMm;
-    const top = bottom + opening.heightMm;
-    return s > left && s < right && y > bottom && y < top;
-  });
+  return result;
 }
 
 function addQuad(
   positions: number[],
+  uvs: number[],
   a: [number, number, number],
   b: [number, number, number],
   c: [number, number, number],
-  d: [number, number, number]
+  d: [number, number, number],
+  mode: UvMode
 ) {
-  positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  addTriangle(positions, uvs, [a, b, c], mode);
+  addTriangle(positions, uvs, [a, c, d], mode);
+}
+
+function addTriangle(
+  positions: number[],
+  uvs: number[],
+  points: Array<[number, number, number]>,
+  mode: UvMode
+) {
+  for (const point of points) {
+    positions.push(...point);
+    if (mode === "wall") uvs.push(point[0], point[1]);
+    else if (mode === "horizontal") uvs.push(point[0], point[2]);
+    else uvs.push(point[2], point[1]);
+  }
+}
+
+function worldToWallLocal(wall: SceneWall, point: Point2D): LocalPoint {
+  const dx = point.x - wall.xMm;
+  const dy = point.y - wall.yMm;
+  const cos = Math.cos(wall.rotationRad);
+  const sin = Math.sin(wall.rotationRad);
+  return [
+    (dx * cos + dy * sin) / 1000,
+    (dx * sin - dy * cos) / 1000,
+  ];
+}
+
+function fallbackSegment(wall: SceneWall): SceneWallSegment {
+  const halfWidth = wall.widthMm / 2;
+  const halfDepth = wall.depthMm / 2;
+  return {
+    sourceStartMm: -halfWidth,
+    sourceEndMm: halfWidth,
+    points: [
+      { x: wall.xMm - Math.cos(wall.rotationRad) * halfWidth + Math.sin(wall.rotationRad) * halfDepth, y: wall.yMm - Math.sin(wall.rotationRad) * halfWidth - Math.cos(wall.rotationRad) * halfDepth },
+      { x: wall.xMm + Math.cos(wall.rotationRad) * halfWidth + Math.sin(wall.rotationRad) * halfDepth, y: wall.yMm + Math.sin(wall.rotationRad) * halfWidth - Math.cos(wall.rotationRad) * halfDepth },
+      { x: wall.xMm + Math.cos(wall.rotationRad) * halfWidth - Math.sin(wall.rotationRad) * halfDepth, y: wall.yMm + Math.sin(wall.rotationRad) * halfWidth + Math.cos(wall.rotationRad) * halfDepth },
+      { x: wall.xMm - Math.cos(wall.rotationRad) * halfWidth - Math.sin(wall.rotationRad) * halfDepth, y: wall.yMm - Math.sin(wall.rotationRad) * halfWidth + Math.cos(wall.rotationRad) * halfDepth },
+    ],
+    startCenter: {
+      x: wall.xMm - Math.cos(wall.rotationRad) * halfWidth,
+      y: wall.yMm - Math.sin(wall.rotationRad) * halfWidth,
+    },
+    endCenter: {
+      x: wall.xMm + Math.cos(wall.rotationRad) * halfWidth,
+      y: wall.yMm + Math.sin(wall.rotationRad) * halfWidth,
+    },
+    startConnected: wall.startConnected,
+    endConnected: wall.endConnected,
+    startJunction: false,
+    endJunction: false,
+  };
+}
+
+function openingInterval(opening: SceneWall["openings"][number], wall: SceneWall) {
+  const halfWidth = wall.widthMm / 2;
+  return {
+    start: Math.max(-halfWidth, opening.offsetFromWallCenterMm - opening.widthMm / 2),
+    end: Math.min(halfWidth, opening.offsetFromWallCenterMm + opening.widthMm / 2),
+    bottom: Math.max(0, opening.sillFromWallBaseMm),
+    top: Math.min(wall.heightMm, opening.sillFromWallBaseMm + opening.heightMm),
+    cutShape: getOpeningStyleById(opening.styleId)?.cutShape ?? "rectangular" as OpeningCutShape,
+  };
+}
+
+function openingUpperEdge(
+  opening: ReturnType<typeof openingInterval>,
+  sourceS: number
+): number {
+  if (opening.cutShape === "rectangular") return opening.top;
+  const halfWidth = Math.max(1, (opening.end - opening.start) / 2);
+  const normalizedX = Math.max(-1, Math.min(1, (sourceS - (opening.start + opening.end) / 2) / halfWidth));
+  if (opening.cutShape === "triangle") {
+    return opening.bottom + (opening.top - opening.bottom) * (1 - Math.abs(normalizedX));
+  }
+  if (opening.cutShape === "round") {
+    const normalizedY = Math.sqrt(Math.max(0, 1 - normalizedX * normalizedX));
+    return opening.bottom + (opening.top - opening.bottom) * (1 + normalizedY) / 2;
+  }
+  const spring = opening.bottom + (opening.top - opening.bottom) * 0.58;
+  return spring + (opening.top - spring) * Math.sqrt(Math.max(0, 1 - normalizedX * normalizedX));
 }
 
 /**
- * Makes a watertight wall panel mesh with rectangular openings removed.
- * Coordinates are local to the wall centerline: X runs along the wall, Y is up,
- * and Z spans its thickness. The caller applies the world transform.
+ * Builds topology-split wall panels in wall-local coordinates. Mitered section
+ * edges come from computeWallTopology; opening cuts remain in the host wall's
+ * original centreline coordinates so intersections never move a hosted opening.
  */
 export function createWallGeometry(wall: SceneWall): BufferGeometry {
-  const halfWidth = wall.widthMm / 2;
-  const halfDepth = wall.depthMm / 2;
-  const sValues = [-halfWidth, halfWidth];
-  const yValues = [0, Math.max(0, wall.heightMm)];
+  const segments = wall.renderSegments?.length ? wall.renderSegments : [fallbackSegment(wall)];
+  const openings = wall.openings.map((opening) => openingInterval(opening, wall));
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const yValues = uniqueSorted([
+    0,
+    wall.heightMm,
+    ...openings.flatMap((opening) => [opening.bottom, opening.top]),
+    ...openings.flatMap((opening) => opening.cutShape === "rectangular" ? [] :
+      Array.from({ length: 16 }, (_, index) => opening.bottom + (opening.top - opening.bottom) * (index + 1) / 17)),
+  ]).filter((value) => value >= 0 && value <= wall.heightMm);
 
-  for (const opening of wall.openings) {
-    sValues.push(
-      opening.offsetFromWallCenterMm - opening.widthMm / 2,
-      opening.offsetFromWallCenterMm + opening.widthMm / 2
-    );
-    yValues.push(
-      opening.sillFromWallBaseMm,
-      opening.sillFromWallBaseMm + opening.heightMm
-    );
-  }
-
-  const s = uniqueSorted(sValues.map((value) => Math.max(-halfWidth, Math.min(halfWidth, value))));
-  const y = uniqueSorted(yValues.map((value) => Math.max(0, Math.min(wall.heightMm, value))));
-  const columns = Math.max(0, s.length - 1);
-  const rows = Math.max(0, y.length - 1);
-  const solid: CellGrid = Array.from({ length: columns }, (_, col) =>
-    Array.from({ length: rows }, (_, row) =>
-      isSolidAt(wall, (s[col] + s[col + 1]) / 2, (y[row] + y[row + 1]) / 2)
-    )
+  const isOpeningAt = (sourceS: number, y: number) => openings.some((opening) =>
+    sourceS > opening.start && sourceS < opening.end &&
+    y > opening.bottom && y < openingUpperEdge(opening, sourceS)
   );
 
-  const positions: number[] = [];
-  const m = (value: number) => value / 1000;
+  for (const segment of segments) {
+    const sourceStart = Math.max(-wall.widthMm / 2, Math.min(segment.sourceStartMm, segment.sourceEndMm));
+    const sourceEnd = Math.min(wall.widthMm / 2, Math.max(segment.sourceStartMm, segment.sourceEndMm));
+    if (!Number.isFinite(sourceStart) || !Number.isFinite(sourceEnd) || sourceEnd - sourceStart < 0.01) continue;
 
-  for (let col = 0; col < columns; col++) {
-    for (let row = 0; row < rows; row++) {
-      if (!solid[col][row]) continue;
-      const s0 = m(s[col]);
-      const s1 = m(s[col + 1]);
-      const y0 = m(y[row]);
-      const y1 = m(y[row + 1]);
-      const z0 = m(-halfDepth);
-      const z1 = m(halfDepth);
+    const local = segment.points.map((point) => worldToWallLocal(wall, point));
+    const startLeft = local[0];
+    const endLeft = local[1];
+    const endRight = local[2];
+    const startRight = local[3];
+    const span = sourceEnd - sourceStart;
+    const sampleSide = (sourceS: number, side: "left" | "right"): LocalPoint => {
+      const t = Math.max(0, Math.min(1, (sourceS - sourceStart) / span));
+      const from = side === "left" ? startLeft : startRight;
+      const to = side === "left" ? endLeft : endRight;
+      return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+    };
 
-      // Exterior wall faces. Adjacent cells meet edge to edge, without overlap.
-      addQuad(positions, [s0, y0, z1], [s1, y0, z1], [s1, y1, z1], [s0, y1, z1]);
-      addQuad(positions, [s1, y0, z0], [s0, y0, z0], [s0, y1, z0], [s1, y1, z0]);
+    const sValues = uniqueSorted([
+      sourceStart,
+      sourceEnd,
+      ...openings.flatMap(({ start, end }) => [
+        Math.max(sourceStart, Math.min(sourceEnd, start)),
+        Math.max(sourceStart, Math.min(sourceEnd, end)),
+      ]),
+      ...openings.flatMap((opening) => opening.cutShape === "rectangular" ? [] :
+        Array.from({ length: 32 }, (_, index) => {
+          const sourceS = opening.start + (opening.end - opening.start) * (index + 1) / 33;
+          return Math.max(sourceStart, Math.min(sourceEnd, sourceS));
+        })),
+    ]);
+    const solid = sValues.slice(0, -1).map((s0, col) =>
+      yValues.slice(0, -1).map((y0, row) => {
+        const s = (s0 + sValues[col + 1]) / 2;
+        const y = (y0 + yValues[row + 1]) / 2;
+        return !isOpeningAt(s, y);
+      })
+    );
 
-      const leftSolid = col > 0 ? solid[col - 1][row] : wall.startConnected;
-      if (!leftSolid) {
-        addQuad(positions, [s0, y0, z0], [s0, y0, z1], [s0, y1, z1], [s0, y1, z0]);
-      }
+    for (let col = 0; col < sValues.length - 1; col++) {
+      const s0 = sValues[col];
+      const s1 = sValues[col + 1];
+      const left0 = sampleSide(s0, "left");
+      const left1 = sampleSide(s1, "left");
+      const right0 = sampleSide(s0, "right");
+      const right1 = sampleSide(s1, "right");
 
-      const rightSolid = col < columns - 1 ? solid[col + 1][row] : wall.endConnected;
-      if (!rightSolid) {
-        addQuad(positions, [s1, y0, z1], [s1, y0, z0], [s1, y1, z0], [s1, y1, z1]);
-      }
+      for (let row = 0; row < yValues.length - 1; row++) {
+        if (!solid[col][row]) continue;
+        const y0 = yValues[row] / 1000;
+        const y1 = yValues[row + 1] / 1000;
+        const leftSolid = row > 0 && solid[col][row - 1];
+        const rightSolid = row < solid[col].length - 1 && solid[col][row + 1];
+        const beforeSolid = col > 0 && solid[col - 1][row];
+        const afterSolid = col < solid.length - 1 && solid[col + 1][row];
 
-      const belowSolid = row > 0 && solid[col][row - 1];
-      if (!belowSolid) {
-        addQuad(positions, [s0, y0, z1], [s0, y0, z0], [s1, y0, z0], [s1, y0, z1]);
-      }
+        addQuad(
+          positions,
+          uvs,
+          [left0[0], y0, left0[1]],
+          [left1[0], y0, left1[1]],
+          [left1[0], y1, left1[1]],
+          [left0[0], y1, left0[1]],
+          "wall"
+        );
+        addQuad(
+          positions,
+          uvs,
+          [right1[0], y0, right1[1]],
+          [right0[0], y0, right0[1]],
+          [right0[0], y1, right0[1]],
+          [right1[0], y1, right1[1]],
+          "wall"
+        );
 
-      const aboveSolid = row < rows - 1 && solid[col][row + 1];
-      if (!aboveSolid) {
-        addQuad(positions, [s0, y1, z0], [s0, y1, z1], [s1, y1, z1], [s1, y1, z0]);
+        if (!leftSolid) {
+          addQuad(
+            positions,
+            uvs,
+            [left0[0], y0, left0[1]], [right0[0], y0, right0[1]],
+            [right1[0], y0, right1[1]], [left1[0], y0, left1[1]],
+            "horizontal"
+          );
+        }
+        if (!rightSolid) {
+          addQuad(
+            positions,
+            uvs,
+            [left0[0], y1, left0[1]], [left1[0], y1, left1[1]],
+            [right1[0], y1, right1[1]], [right0[0], y1, right0[1]],
+            "horizontal"
+          );
+        }
+
+        const atUnjoinedStart = col === 0 && !segment.startConnected;
+        const atUnjoinedEnd = col === solid.length - 1 && !segment.endConnected;
+        if ((!beforeSolid && col > 0) || atUnjoinedStart) {
+          addQuad(
+            positions,
+            uvs,
+            [left0[0], y0, left0[1]], [left0[0], y1, left0[1]],
+            [right0[0], y1, right0[1]], [right0[0], y0, right0[1]],
+            "depth"
+          );
+        }
+        if ((!afterSolid && col < solid.length - 1) || atUnjoinedEnd) {
+          addQuad(
+            positions,
+            uvs,
+            [right1[0], y0, right1[1]], [right1[0], y1, right1[1]],
+            [left1[0], y1, left1[1]], [left1[0], y0, left1[1]],
+            "depth"
+          );
+        }
       }
     }
+
+    // At T and X nodes, the topology utility describes a centre wedge for each
+    // incident arm. Add that wedge as a small vertical prism; skip it wherever a
+    // nearby opening occupies the same elevation band.
+    const addJunctionWedge = (
+      pointA: LocalPoint,
+      center: Point2D,
+      pointB: LocalPoint,
+      sourceS: number,
+      enabled: boolean
+    ) => {
+      if (!enabled) return;
+      const centerLocal = worldToWallLocal(wall, center);
+      const localExtent = Math.max(1, wall.depthMm * 2.25);
+      const nearOpening = openings.some((opening) =>
+        opening.end >= sourceS - localExtent && opening.start <= sourceS + localExtent
+      );
+      if (nearOpening) return;
+
+      for (let row = 0; row < yValues.length - 1; row++) {
+        const y0 = yValues[row] / 1000;
+        const y1 = yValues[row + 1] / 1000;
+        const yCenter = (yValues[row] + yValues[row + 1]) / 2;
+        if (isOpeningAt(sourceS, yCenter)) continue;
+        const a: [number, number, number] = [pointA[0], y0, pointA[1]];
+        const b: [number, number, number] = [centerLocal[0], y0, centerLocal[1]];
+        const c: [number, number, number] = [pointB[0], y0, pointB[1]];
+        const upperA: [number, number, number] = [pointA[0], y1, pointA[1]];
+        const upperB: [number, number, number] = [centerLocal[0], y1, centerLocal[1]];
+        const upperC: [number, number, number] = [pointB[0], y1, pointB[1]];
+        addTriangle(positions, uvs, [a, b, c], "horizontal");
+        addTriangle(positions, uvs, [upperA, upperC, upperB], "horizontal");
+        addQuad(positions, uvs, a, upperA, upperB, b, "wall");
+        addQuad(positions, uvs, b, upperB, upperC, c, "wall");
+        addQuad(positions, uvs, c, upperC, upperA, a, "wall");
+      }
+    };
+
+    addJunctionWedge(
+      startLeft,
+      segment.startCenter,
+      startRight,
+      sourceStart,
+      segment.startJunction
+    );
+    addJunctionWedge(
+      endLeft,
+      segment.endCenter,
+      endRight,
+      sourceEnd,
+      segment.endJunction
+    );
   }
 
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+/** Builds a display-only wall variant with a shorter top edge, leaving source data untouched. */
+export function createWallGeometryAtHeight(wall: SceneWall, displayHeightMm: number): BufferGeometry {
+  const heightMm = Math.max(0, Math.min(wall.heightMm, displayHeightMm));
+  return createWallGeometry({ ...wall, heightMm });
+}
+
+/** Extends display-only wall geometry over the edges of adjoining floor and ceiling slabs. */
+export function wallWithEmbeddedSlabEdges(wall: SceneWall): SceneWall {
+  const floorExtensionMm = Math.max(0, wall.floorSlabEmbedMm ?? 0);
+  const ceilingExtensionMm = Math.max(0, wall.ceilingSlabEmbedMm ?? 0);
+  if (floorExtensionMm === 0 && ceilingExtensionMm === 0) return wall;
+
+  return {
+    ...wall,
+    elevationMm: wall.elevationMm - floorExtensionMm,
+    heightMm: wall.heightMm + floorExtensionMm + ceilingExtensionMm,
+    openings: floorExtensionMm === 0
+      ? wall.openings
+      : wall.openings.map((opening) => ({
+          ...opening,
+          // Floor-level openings continue through the added wall base; raised
+          // openings keep their saved world elevation after the wall moves down.
+          sillFromWallBaseMm: opening.sillFromWallBaseMm > 0
+            ? opening.sillFromWallBaseMm + floorExtensionMm
+            : 0,
+        })),
+  };
 }

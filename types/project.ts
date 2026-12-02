@@ -1,4 +1,4 @@
-import type { PlanObject } from "./objects";
+import type { PlanObject, WallMaterialAssignment } from "./objects";
 
 export type MeasurementUnit = "mm" | "cm" | "m";
 
@@ -17,14 +17,42 @@ export interface ProjectFloor {
   id: string;
   name: string;
   elevationMm: number;
+  /** Vertical distance from this floor's datum to its next floor. */
+  floorToFloorHeightMm: number;
   defaultCeilingHeightMm: number;
+  slabThicknessMm: number;
+  ceilingThicknessMm: number;
+  /** Uniform inset in millimetres from the room or wall-loop slab perimeter. */
+  slabInsetMm: number;
+  /** Floor immediately below this one, used to keep elevations stacked. */
+  parentFloorId?: string;
+  /** Optional source floor whose room/wall footprint drives a slab-only level. */
+  slabSourceFloorId?: string;
 }
+
+/** New floor datums align with the default wall top. */
+export const DEFAULT_FLOOR_TO_FLOOR_HEIGHT_MM = 2700;
+export const DEFAULT_FLOOR_SLAB_THICKNESS_MM = 150;
+export const DEFAULT_CEILING_THICKNESS_MM = 120;
+export const DEFAULT_SLAB_INSET_MM = 0;
 
 export interface RulerGuide {
   id: string;
   orientation: "horizontal" | "vertical";
   positionMm: number;
   locked: boolean;
+}
+
+export interface PlanReferenceImage {
+  /** Compressed, embedded image so projects remain portable in JSON exports. */
+  dataUrl: string;
+  x: number;
+  y: number;
+  widthMm: number;
+  /** Image pixel width divided by pixel height, retained for proportional scaling. */
+  aspectRatio: number;
+  opacity: number;
+  visible: boolean;
 }
 
 export interface ProjectSettings {
@@ -46,6 +74,7 @@ export interface ProjectSettings {
   snapGuides: boolean;
   defaultWallThicknessMm: number;
   defaultWallHeightMm: number;
+  defaultWallMaterial: WallMaterialAssignment;
   canvasBackground: string;
 }
 
@@ -60,6 +89,7 @@ export interface ProjectData {
   layers: Layer[];
   objects: PlanObject[];
   guides?: RulerGuide[];
+  referenceImage?: PlanReferenceImage;
   settings: ProjectSettings;
 }
 
@@ -120,5 +150,13 @@ export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   snapGuides: true,
   defaultWallThicknessMm: 150,
   defaultWallHeightMm: 2700,
+  defaultWallMaterial: {
+    materialId: "wall-material-default",
+    textureAssetId: null,
+    scaleX: 2,
+    scaleY: 2,
+    roughness: 0.9,
+    materialType: "concrete",
+  },
   canvasBackground: "#F7F7F5",
 };

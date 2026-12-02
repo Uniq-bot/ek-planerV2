@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import type Konva from "konva";
 import { Group } from "react-konva";
+import { toast } from "sonner";
 import {
   isElectricalObject,
   isFurnitureObject,
@@ -12,14 +13,15 @@ import {
   isRoomObject,
   isStructureObject,
   isWallObject,
+  type OpeningObject,
   type PlanObject,
   type Point2D,
 } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import type { WallRenderGeometry } from "@/lib/geometry/wallJoins";
-import { normalizeAngleDeg } from "@/lib/geometry/math";
 import { findNearestHostWall, buildHostedOpeningUpdates } from "@/lib/geometry/wall";
-import { computeSnap } from "@/lib/snapping/snapEngine";
+import { computeSnap, DRAG_SNAP_GRID_MM } from "@/lib/snapping/snapEngine";
+import { resolveExistingStairPlacement } from "@/lib/floors/stairPlacement";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
@@ -66,6 +68,7 @@ export function PlanObjectNode({
     offsetFromWallCenter?: number;
     depth?: number;
     selectedStartPositions: Map<string, Point2D>;
+    selectedStartHostWallIds: Map<string, string | null>;
   } | null>(null);
 
   const isLocked = obj.locked || isLayerLocked;
@@ -94,10 +97,12 @@ export function PlanObjectNode({
 
     const allObjects = useProjectStore.getState().project.objects;
     const selectedStartPositions = new Map<string, Point2D>();
+    const selectedStartHostWallIds = new Map<string, string | null>();
     for (const id of activeSelection) {
       const target = allObjects.find((o) => o.id === id);
       if (target && !target.locked) {
         selectedStartPositions.set(id, { x: target.x, y: target.y });
+        if (isOpeningObject(target)) selectedStartHostWallIds.set(id, target.hostWallId);
       }
     }
 
@@ -112,6 +117,7 @@ export function PlanObjectNode({
         : undefined,
       depth: obj.depth,
       selectedStartPositions,
+      selectedStartHostWallIds,
     };
   };
 
@@ -124,15 +130,20 @@ export function PlanObjectNode({
     const projectStore = useProjectStore.getState();
     const editorStore = useEditorStore.getState();
     const allObjects = projectStore.project.objects;
+    const objectFloorId = obj.floorId ?? projectStore.project.activeFloorId;
+    const floorObjects = allObjects.filter(
+      (candidate) => (candidate.floorId ?? projectStore.project.activeFloorId) === objectFloorId
+    );
     const excludeIds = new Set(startInfo.selectedStartPositions.keys());
 
     // Snap dragged node
     const preferHost = isOpeningObject(obj);
     const snapResult = computeSnap({
       rawPoint: rawPos,
-      objects: allObjects,
+      objects: floorObjects,
       settings,
       effectiveScale: scale,
+      gridSizeMm: DRAG_SNAP_GRID_MM,
       excludeIds,
       preferWallHosting: preferHost,
     });
@@ -149,7 +160,7 @@ export function PlanObjectNode({
     const dy = snapResult.point.y - startInfo.y;
 
     const patches: Array<{ id: string; patch: Partial<PlanObject> }> = [];
-    if (isOpeningObject(obj) && snapResult.hostWall) {
+    if (isOpeningObject(obj) && startInfo.selectedStartPositions.size === 1 && snapResult.hostWall) {
       node.rotation(snapResult.hostWall.rotation);
       patches.push({
         id: obj.id,
@@ -162,7 +173,7 @@ export function PlanObjectNode({
           offsetFromWallCenter: snapResult.hostWall.offsetFromWallCenter,
         },
       });
-    } else if (isOpeningObject(obj)) {
+    } else if (isOpeningObject(obj) && startInfo.selectedStartPositions.size === 1) {
       patches.push({
         id: obj.id,
         patch: {
@@ -201,16 +212,22 @@ export function PlanObjectNode({
     if (!startInfo) return;
 
     const node = e.target;
-    const endX = Math.round(node.x());
-    const endY = Math.round(node.y());
+    const precise = (value: number) => Math.round(value * 100) / 100;
+    const endX = precise(node.x());
+    const endY = precise(node.y());
     const dx = endX - startInfo.x;
     const dy = endY - startInfo.y;
 
     const allObjects = useProjectStore.getState().project.objects;
+    const projectState = useProjectStore.getState().project;
+    const objectFloorId = obj.floorId ?? projectState.activeFloorId;
+    const floorObjects = allObjects.filter(
+      (candidate) => (candidate.floorId ?? projectState.activeFloorId) === objectFloorId
+    );
 
-    if (isOpeningObject(obj)) {
+    if (isOpeningObject(obj) && startInfo.selectedStartPositions.size === 1) {
       const hostMatch = settings.snapWall
-        ? findNearestHostWall({ x: endX, y: endY }, allObjects, 260)
+        ? findNearestHostWall({ x: endX, y: endY }, floorObjects, 260)
         : null;
       const updates: ObjectUpdateEntry[] = [
         {
@@ -245,15 +262,60 @@ export function PlanObjectNode({
       return;
     }
 
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    if (Math.abs(dx) < 0.005 && Math.abs(dy) < 0.005) return;
 
     const updates: ObjectUpdateEntry[] = [];
     for (const [id, initPt] of startInfo.selectedStartPositions.entries()) {
+      const selectedObject = allObjects.find((candidate) => candidate.id === id);
+      const originalHostWallId = startInfo.selectedStartHostWallIds.get(id);
+      const hostMovesWithSelection = Boolean(
+        originalHostWallId && startInfo.selectedStartPositions.has(originalHostWallId)
+      );
+      const before: Partial<PlanObject> = { x: initPt.x, y: initPt.y };
+      const after: Partial<PlanObject> = {
+        x: precise(initPt.x + dx),
+        y: precise(initPt.y + dy),
+      };
+      if (selectedObject && isOpeningObject(selectedObject)) {
+        (before as Partial<OpeningObject>).hostWallId = originalHostWallId ?? null;
+        if (originalHostWallId && !hostMovesWithSelection) {
+          (after as Partial<OpeningObject>).hostWallId = null;
+        }
+      }
       updates.push({
         id,
-        before: { x: initPt.x, y: initPt.y },
-        after: { x: Math.round(initPt.x + dx), y: Math.round(initPt.y + dy) },
+        before,
+        after,
       });
+    }
+
+    const invalidStair = updates.flatMap((update) => {
+      const original = allObjects.find((candidate) => candidate.id === update.id);
+      if (original?.type !== "stairs") return [];
+      const stair = { ...original, ...update.after } as typeof original;
+      if (stair.openingAuto === false) return [];
+      const placement = resolveExistingStairPlacement(
+        stair,
+        allObjects,
+        projectState.floors,
+        projectState.activeFloorId,
+        projectState.layers
+      );
+      return placement.openingWithinSlab ? [] : [{
+        message: placement.warnings.find((warning) => warning.includes("Opening extends beyond")) ??
+          "Keep the stair opening inside the connected floor slab.",
+      }];
+    })[0];
+    if (invalidStair) {
+      useProjectStore.getState().patchObjects(
+        updates.map((update) => ({ id: update.id, patch: update.before })),
+        false
+      );
+      node.x(startInfo.x);
+      node.y(startInfo.y);
+      node.getLayer()?.batchDraw();
+      toast.error(invalidStair.message);
+      return;
     }
 
     // Restore original positions temporarily so executeCommand cleanly runs forward/backward
@@ -266,46 +328,6 @@ export function PlanObjectNode({
       .executeCommand(createUpdateObjectsCommand(updates, `Move ${obj.name}`));
   };
 
-  const handleTransformEnd = (e: Konva.KonvaEventObject<Event>) => {
-    const node = e.target;
-    const scaleX = node.scaleX();
-    const scaleY = node.scaleY();
-    const nextX = Math.round(node.x());
-    const nextY = Math.round(node.y());
-    const nextRotation = Number(normalizeAngleDeg(node.rotation()).toFixed(2));
-
-    const nextWidth = Math.max(40, Math.round(obj.width * scaleX));
-    const nextDepth = Math.max(20, Math.round(obj.depth * scaleY));
-
-    node.scaleX(1);
-    node.scaleY(1);
-
-    const updates: ObjectUpdateEntry[] = [
-      {
-        id: obj.id,
-        before: {
-          x: obj.x,
-          y: obj.y,
-          width: obj.width,
-          depth: obj.depth,
-          rotation: obj.rotation,
-        },
-        after: {
-          x: nextX,
-          y: nextY,
-          width: nextWidth,
-          depth: nextDepth,
-          rotation: nextRotation,
-        },
-      },
-    ];
-
-    useHistoryStore
-      .getState()
-      .executeCommand(
-        createUpdateObjectsCommand(updates, `Transform ${obj.name}`)
-      );
-  };
 
   return (
     <Group
@@ -320,7 +342,6 @@ export function PlanObjectNode({
       onDragStart={handleDragStart}
       onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
-      onTransformEnd={handleTransformEnd}
     >
       {isWallObject(obj) && (
         <WallNode

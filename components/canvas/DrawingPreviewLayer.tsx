@@ -1,9 +1,10 @@
 "use client";
 
 import { Circle, Group, Layer, Line, Rect, Text } from "react-konva";
-import type { Point2D } from "@/types/objects";
+import type { FurnitureObject, Point2D } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import type { ToolId } from "@/types/tools";
+import type { StairPlacementPreview } from "@/lib/floors/stairPlacement";
 import {
   distanceBetween,
   midpoint,
@@ -13,6 +14,7 @@ import {
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
 import { formatArea, formatLength } from "@/lib/measurements/units";
+import { FurnitureNode } from "./nodes/FurnitureNode";
 
 export interface DrawingDraftState {
   tool: ToolId;
@@ -31,22 +33,84 @@ interface DrawingPreviewLayerProps {
   draft: DrawingDraftState | null;
   zoom: number;
   settings: ProjectSettings;
+  furniturePreview: FurnitureObject | null;
+  stairPreview: StairPlacementPreview | null;
 }
 
 export function DrawingPreviewLayer({
   draft,
   zoom,
   settings,
+  furniturePreview,
+  stairPreview,
 }: DrawingPreviewLayerProps) {
   if (!draft || !draft.currentPoint) return null;
 
   const scale = getEffectiveScale(zoom);
   const sw = 1.5 / scale;
-  const fontSize = Math.max(11 / scale, 100);
+  const fontSize = 11 / Math.max(scale, 0.01);
   const cur = draft.currentPoint;
+
+  if (draft.tool === "stairs" && stairPreview) {
+    const toPoints = (points: Point2D[]) => points.flatMap((point) => [point.x, point.y]);
+    const notice = stairPreview.warnings[0] ?? (stairPreview.wallSnap
+      ? `${stairPreview.wallSnap.side} wall · ${stairPreview.wallSnap.wallName}`
+      : "Free placement");
+    const labelColor = stairPreview.valid ? "#0F766E" : "#B91C1C";
+    return (
+      <Layer listening={false}>
+        {stairPreview.openingEnabled && stairPreview.openingFootprint.length >= 3 && (
+          <Line
+            points={toPoints(stairPreview.openingFootprint)}
+            closed
+            fill="#FDE68A"
+            opacity={0.2}
+            stroke="#D97706"
+            strokeWidth={1.5 / scale}
+            dash={[7 / scale, 4 / scale]}
+          />
+        )}
+        <Line
+          points={toPoints(stairPreview.footprint)}
+          closed
+          fill="#DBEAFE"
+          opacity={0.42}
+          stroke={stairPreview.valid ? "#2563EB" : "#DC2626"}
+          strokeWidth={1.8 / scale}
+        />
+        <Group x={stairPreview.x} y={stairPreview.y}>
+          <Rect x={-130} y={stairPreview.depth / 2 + 14 / scale} width={260} height={fontSize * 1.6} fill={labelColor} cornerRadius={4 / scale} />
+          <Text x={-126} y={stairPreview.depth / 2 + 17 / scale} width={252} align="center" text={notice} fontSize={fontSize * 0.85} fontStyle="600" fill="#FFFFFF" />
+        </Group>
+        <Text
+          x={stairPreview.x - stairPreview.width / 2}
+          y={stairPreview.y - fontSize - 4 / scale}
+          text={`${Math.round(stairPreview.width)} × ${Math.round(stairPreview.depth)} mm`}
+          fontSize={fontSize}
+          fontStyle="600"
+          fill={labelColor}
+        />
+      </Layer>
+    );
+  }
 
   // Stamp hover preview
   if (draft.points.length === 0) {
+    if (draft.tool === "furniture-asset" && furniturePreview) {
+      return (
+        <Layer listening={false}>
+          <Group
+            x={cur.x}
+            y={cur.y}
+            rotation={furniturePreview.rotation}
+            opacity={0.62}
+          >
+            <FurnitureNode obj={furniturePreview} scale={scale} isSelected />
+          </Group>
+        </Layer>
+      );
+    }
+
     const isOpening =
       draft.tool === "door" ||
       draft.tool === "window" ||
@@ -78,12 +142,6 @@ export function DrawingPreviewLayer({
     }
 
     if (
-      draft.tool === "sofa" ||
-      draft.tool === "bed" ||
-      draft.tool === "chair" ||
-      draft.tool === "table" ||
-      draft.tool === "wardrobe" ||
-      draft.tool === "kitchen" ||
       draft.tool === "column" ||
       draft.tool === "tree" ||
       draft.tool === "plant" ||
@@ -94,12 +152,6 @@ export function DrawingPreviewLayer({
       draft.tool === "electrical-symbol"
     ) {
       const sizeMap: Record<string, [number, number]> = {
-        sofa: [2100, 900],
-        bed: [1600, 2000],
-        chair: [650, 650],
-        table: [1500, 900],
-        wardrobe: [1800, 600],
-        kitchen: [2400, 650],
         column: [350, 350],
         tree: [1800, 1800],
         plant: [500, 500],

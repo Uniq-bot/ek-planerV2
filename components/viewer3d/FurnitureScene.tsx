@@ -1,7 +1,16 @@
 "use client";
 
+import { Component, Suspense, useMemo, type ReactNode } from "react";
+import { useGLTF } from "@react-three/drei";
+import { Box3, Mesh } from "three";
 import type { FurnitureObject } from "@/types/objects";
 import type { SceneFurniture } from "@/lib/3d/sceneModel";
+import { computeFurnitureModelFit } from "@/lib/3d/assets/furnitureModelFit";
+import { resolveFurnitureAsset } from "@/lib/3d/assets/furnitureAssetResolver";
+import type { FurnitureAsset } from "@/lib/3d/assets/furnitureAssetTypes";
+
+// Keep compressed GLTF decoding local so optimized assets do not depend on a CDN.
+useGLTF.setDecoderPath("/draco/");
 
 const FURNITURE_FINISH: Record<FurnitureObject["material"], { roughness: number; metalness: number }> = {
   fabric: { roughness: 0.96, metalness: 0 },
@@ -32,7 +41,7 @@ function BoxPart({
   );
 }
 
-function FurnitureItem({ item }: { item: SceneFurniture }) {
+function FurniturePlaceholder({ item }: { item: SceneFurniture }) {
   const width = Math.max(0.06, item.widthMm / 1000);
   const depth = Math.max(0.06, item.depthMm / 1000);
   const height = Math.max(0.06, item.heightMm / 1000);
@@ -113,19 +122,102 @@ function FurnitureItem({ item }: { item: SceneFurniture }) {
         </>
       )}
 
-      {!(["sofa", "bed", "chair", "table", "wardrobe", "kitchen"] as string[]).includes(item.type) && (
+      {!( ["sofa", "bed", "chair", "table", "wardrobe", "kitchen"] as string[]).includes(item.type) && (
         <BoxPart size={[width, height, depth]} position={[0, height / 2, 0]} color={baseColor} {...style} />
       )}
     </group>
   );
 }
 
+function LoadedFurnitureAsset({ item, asset }: { item: SceneFurniture; asset: FurnitureAsset }) {
+  const { scene } = useGLTF(asset.modelPath, "/draco/", true);
+  const { widthMm, heightMm, depthMm } = item;
+  const fitted = useMemo(() => {
+    const model = scene.clone(true);
+    const rotation = asset.defaultRotation ?? [0, 0, 0];
+    model.rotation.set(rotation[0], rotation[1], rotation[2]);
+    model.scale.set(asset.defaultScale[0], asset.defaultScale[1], asset.defaultScale[2]);
+    model.updateMatrixWorld(true);
+
+    const bounds = new Box3().setFromObject(model);
+    if (bounds.isEmpty()) throw new Error(`Furniture model "${asset.id}" has no renderable geometry.`);
+
+    const fit = computeFurnitureModelFit({ widthMm, heightMm, depthMm }, {
+      min: [bounds.min.x, bounds.min.y, bounds.min.z],
+      max: [bounds.max.x, bounds.max.y, bounds.max.z],
+    });
+
+    model.traverse((object) => {
+      if (object instanceof Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+
+    return { model, ...fit };
+  }, [asset, depthMm, heightMm, scene, widthMm]);
+
+  const base = (item.floorElevationMm + item.elevationMm) / 1000;
+  return (
+    <group
+      position={[item.xMm / 1000, base, -item.yMm / 1000]}
+      rotation={[0, item.rotationRad, 0]}
+      userData={{ planObjectId: item.id, furnitureAssetId: asset.id }}
+    >
+      <group position={fitted.position} scale={fitted.scale}>
+        {/* GLTFLoader caches the source scene; clones share its geometry/materials. */}
+        <primitive object={fitted.model} dispose={null} />
+      </group>
+    </group>
+  );
+}
+
+interface FurnitureAssetErrorBoundaryProps {
+  item: SceneFurniture;
+  children: ReactNode;
+}
+
+interface FurnitureAssetErrorBoundaryState {
+  hasError: boolean;
+}
+
+class FurnitureAssetErrorBoundary extends Component<
+  FurnitureAssetErrorBoundaryProps,
+  FurnitureAssetErrorBoundaryState
+> {
+  state: FurnitureAssetErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): FurnitureAssetErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn(`Furniture asset failed for "${this.props.item.name}"; using placeholder geometry.`, error);
+  }
+
+  render() {
+    return this.state.hasError ? <FurniturePlaceholder item={this.props.item} /> : this.props.children;
+  }
+}
+
+function FurnitureItem({ item }: { item: SceneFurniture }) {
+  const asset = resolveFurnitureAsset(item);
+  if (!asset) return <FurniturePlaceholder item={item} />;
+
+  const placeholder = <FurniturePlaceholder item={item} />;
+  return (
+    <FurnitureAssetErrorBoundary key={`${item.id}:${asset.id}`} item={item}>
+      <Suspense fallback={placeholder}>
+        <LoadedFurnitureAsset item={item} asset={asset} />
+      </Suspense>
+    </FurnitureAssetErrorBoundary>
+  );
+}
+
 export function FurnitureScene({ items }: { items: SceneFurniture[] }) {
   return (
     <group>
-      {items.map((item) => (
-        <FurnitureItem key={item.id} item={item} />
-      ))}
+      {items.map((item) => <FurnitureItem key={item.id} item={item} />)}
     </group>
   );
 }

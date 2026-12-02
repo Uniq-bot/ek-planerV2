@@ -1,4 +1,30 @@
 import { z } from "zod";
+import {
+  DEFAULT_CEILING_THICKNESS_MM,
+  DEFAULT_FLOOR_TO_FLOOR_HEIGHT_MM,
+  DEFAULT_FLOOR_SLAB_THICKNESS_MM,
+  DEFAULT_PROJECT_SETTINGS,
+  DEFAULT_SLAB_INSET_MM,
+} from "@/types/project";
+
+const WallMaterialAssignmentSchema = z.object({
+  materialId: z.string(),
+  textureAssetId: z.string().nullable(),
+  scaleX: z.number().min(0.05).max(100),
+  scaleY: z.number().min(0.05).max(100),
+  roughness: z.number().min(0).max(1),
+  materialType: z.enum([
+    "paint",
+    "concrete",
+    "brick",
+    "stone",
+    "wood",
+    "wallpaper",
+    "tiles",
+    "other",
+  ]),
+  colorTint: z.string().regex(/^#[\da-f]{6}$/i).optional(),
+});
 
 const Point2DSchema = z.object({
   x: z.number(),
@@ -18,7 +44,13 @@ const ProjectFloorSchema = z.object({
   id: z.string(),
   name: z.string(),
   elevationMm: z.number(),
-  defaultCeilingHeightMm: z.number(),
+  floorToFloorHeightMm: z.number().min(100).max(10000).default(DEFAULT_FLOOR_TO_FLOOR_HEIGHT_MM),
+  defaultCeilingHeightMm: z.number().default(2700),
+  slabThicknessMm: z.number().min(50).max(600).default(DEFAULT_FLOOR_SLAB_THICKNESS_MM),
+  ceilingThicknessMm: z.number().min(30).max(400).default(DEFAULT_CEILING_THICKNESS_MM),
+  slabInsetMm: z.number().min(0).max(500).default(DEFAULT_SLAB_INSET_MM),
+  parentFloorId: z.string().optional(),
+  slabSourceFloorId: z.string().optional(),
 });
 
 const RulerGuideSchema = z.object({
@@ -26,6 +58,16 @@ const RulerGuideSchema = z.object({
   orientation: z.enum(["horizontal", "vertical"]),
   positionMm: z.number(),
   locked: z.boolean(),
+});
+
+const PlanReferenceImageSchema = z.object({
+  dataUrl: z.string().max(12_000_000).regex(/^data:image\/(?:jpeg|png|webp);base64,/),
+  x: z.number(),
+  y: z.number(),
+  widthMm: z.number().min(100).max(100_000),
+  aspectRatio: z.number().min(0.01).max(100),
+  opacity: z.number().min(0).max(1),
+  visible: z.boolean(),
 });
 
 const ProjectSettingsSchema = z.object({
@@ -47,6 +89,9 @@ const ProjectSettingsSchema = z.object({
   snapGuides: z.boolean().default(true),
   defaultWallThicknessMm: z.number().positive(),
   defaultWallHeightMm: z.number().positive(),
+  defaultWallMaterial: WallMaterialAssignmentSchema.default(
+    DEFAULT_PROJECT_SETTINGS.defaultWallMaterial
+  ),
   canvasBackground: z.string(),
 });
 
@@ -73,6 +118,7 @@ const WallSchema = z.object({
   ...BaseObjectFields,
   type: z.literal("wall"),
   material: z.enum(["concrete", "brick", "drywall", "wood", "stone", "glass"]),
+  wallMaterial: WallMaterialAssignmentSchema.optional(),
   color: z.string().optional(),
   startPoint: Point2DSchema.optional(),
   endPoint: Point2DSchema.optional(),
@@ -103,6 +149,48 @@ const StructureSchema = z.object({
   columnShape: z.enum(["square", "round"]).optional(),
   stepCount: z.number().optional(),
   stairDirection: z.enum(["up", "down"]).optional(),
+  stairShape: z.enum([
+    "straight", "open-riser", "l-shaped", "u-shaped", "spiral", "helical", "floating", "ladder", "straight-landings", "elevator",
+  ]).optional(),
+  stepDepthMm: z.number().min(50).max(1000).optional(),
+  fromFloorId: z.string().optional(),
+  toFloorId: z.string().optional(),
+  landingCount: z.number().int().min(0).max(8).optional(),
+  stairFinish: WallMaterialAssignmentSchema.optional(),
+  spiralOuterRadiusMm: z.number().min(300).max(5000).optional(),
+  spiralInnerRadiusMm: z.number().min(20).max(1000).optional(),
+  spiralTurns: z.number().min(0.25).max(2).optional(),
+  clockwise: z.boolean().optional(),
+  treadThicknessMm: z.number().min(20).max(120).optional(),
+  centralPoleEnabled: z.boolean().optional(),
+  centralPoleRadiusMm: z.number().min(20).max(250).optional(),
+  centralPoleMaterial: z.enum(["steel", "concrete", "wood"]).optional(),
+  outerRailingEnabled: z.boolean().optional(),
+  leftRailingEnabled: z.boolean().optional(),
+  rightRailingEnabled: z.boolean().optional(),
+  innerRailingEnabled: z.boolean().optional(),
+  railingStyle: z.enum(["glass", "vertical-metal", "horizontal-bars", "cable", "solid", "wood-balusters"]).optional(),
+  railingMaterial: z.enum(["stainless", "black-steel", "wood", "glass", "concrete"]).optional(),
+  railingColor: z.string().optional(),
+  glassOpacity: z.number().min(0.1).max(0.8).optional(),
+  railingHeightMm: z.number().min(700).max(1200).optional(),
+  balusterSpacingMm: z.number().min(40).max(300).optional(),
+  handrailThicknessMm: z.number().min(25).max(100).optional(),
+  openingAuto: z.boolean().optional(),
+  openingClearanceMm: z.number().min(0).max(500).optional(),
+  stairOpeningShape: z.enum(["circle", "square"]).optional(),
+  wallAlignmentAuto: z.boolean().optional(),
+  manualPositionOverride: z.boolean().optional(),
+  wallAlignmentMode: z.enum(["auto", "left", "right", "center"]).optional(),
+  wallAlignmentWallId: z.string().optional(),
+  wallAlignmentWallName: z.string().optional(),
+  wallAlignmentSide: z.enum(["left", "right"]).optional(),
+  wallSnapDistanceMm: z.number().min(0).max(5000).optional(),
+  wallClearanceMm: z.number().min(0).max(1000).optional(),
+  headroomClearanceMm: z.number().min(0).max(5000).optional(),
+  openingOffsetXmm: z.number().min(-5000).max(5000).optional(),
+  openingOffsetYmm: z.number().min(-5000).max(5000).optional(),
+  openingRotationDeg: z.number().min(-360).max(360).optional(),
   strokeColor: z.string().optional(),
   fillColor: z.string().optional(),
 });
@@ -114,11 +202,51 @@ const OpeningSchema = z.object({
   offsetFromWallCenter: z.number(),
   sillHeight: z.number(),
   doorSwing: z.enum(["left-in", "left-out", "right-in", "right-out"]),
+  styleId: z.string().optional(),
+});
+
+const FloorOpeningSchema = z.object({
+  ...BaseObjectFields,
+  type: z.literal("floor-opening"),
+  openingType: z.enum(["staircase", "elevator-shaft", "general", "service-ventilation"]),
+  shape: z.enum(["rectangle", "polygon"]),
+  polygonPoints: z.array(Point2DSchema).min(3).optional(),
+  associatedElementId: z.string().optional(),
+  linkedStaircaseId: z.string().optional(),
+  clearanceMm: z.number().min(0).max(2000).optional(),
+  surface: z.enum(["floor", "ceiling"]).optional(),
+}).superRefine((opening, context) => {
+  if (opening.shape === "polygon" && (!opening.polygonPoints || opening.polygonPoints.length < 3)) {
+    context.addIssue({
+      code: "custom",
+      path: ["polygonPoints"],
+      message: "Polygon floor openings need at least three local points.",
+    });
+  }
 });
 
 const FurnitureSchema = z.object({
   ...BaseObjectFields,
-  type: z.enum(["sofa", "bed", "chair", "table", "wardrobe", "kitchen"]),
+  type: z.enum(["sofa", "bed", "chair", "table", "wardrobe", "kitchen", "lamp", "decor"]),
+  assetId: z.string().optional(),
+  category: z.enum([
+    "living",
+    "bedroom",
+    "kitchen",
+    "bathroom",
+    "dining",
+    "office",
+    "outdoor",
+    "storage",
+    "lighting",
+    "other",
+    "custom",
+  ]).optional(),
+  subcategory: z.string().optional(),
+  anchorPoint: z.enum(["center", "bottom-left", "bottom-right", "top-left", "top-right"]).optional(),
+  customProperties: z.record(z.string(), z.unknown()).optional(),
+  createdAt: z.string().optional(),
+  modifiedAt: z.string().optional(),
   shape: z.enum(["rectangle", "rounded", "circle", "l-shape"]),
   material: z.enum(["fabric", "leather", "wood", "metal", "laminate"]),
   color: z.string(),
@@ -185,6 +313,7 @@ export const PlanObjectSchema = z.union([
   RoomSchema,
   StructureSchema,
   OpeningSchema,
+  FloorOpeningSchema,
   FurnitureSchema,
   MeasurementSchema,
   LandscapeSchema,
@@ -203,5 +332,6 @@ export const ProjectDataSchema = z.object({
   layers: z.array(LayerSchema).min(1),
   objects: z.array(PlanObjectSchema),
   guides: z.array(RulerGuideSchema).optional(),
+  referenceImage: PlanReferenceImageSchema.optional(),
   settings: ProjectSettingsSchema,
 });

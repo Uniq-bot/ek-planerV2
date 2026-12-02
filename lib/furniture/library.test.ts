@@ -1,58 +1,115 @@
-// lib/furniture/library.test.ts
-// Basic tests for the furniture library and creation helper
+jest.mock("nanoid", () => ({ nanoid: () => "test-id-123" }));
 
-import { furnitureLibrary, createFurnitureFromLibrary } from "./library";
-import type { FurnitureObject, FurnitureCategory } from "@/types/objects";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  createFurnitureFromLibrary,
+  furnitureLibrary,
+  getFurnitureAssetById,
+  getFurnitureLibraryCategories,
+} from "./library";
+import { createStarterProject } from "@/lib/storage/sampleProject";
 
-describe("Furniture Library", () => {
-  test("all items have unique IDs and valid dimensions", () => {
-    const ids = new Set<string>();
-    for (const item of furnitureLibrary) {
-      expect(ids.has(item.id)).toBe(false);
-      ids.add(item.id);
-      // dimensions must be positive numbers
-      expect(item.defaultWidth).toBeGreaterThan(0);
-      expect(item.defaultDepth).toBeGreaterThan(0);
-      expect(item.defaultHeight).toBeGreaterThan(0);
-      // category must be a valid FurnitureCategory string
-      const validCategories: FurnitureCategory[] = [
-        "living",
-        "bedroom",
-        "kitchen",
-        "bathroom",
-        "dining",
-        "office",
-        "outdoor",
-        "storage",
-        "custom",
-      ];
-      expect(validCategories).toContain(item.category);
+describe("dynamic furniture library", () => {
+  test("exposes unique installed assets with valid placement metadata", () => {
+    const ids = new Set(furnitureLibrary.map((asset) => asset.id));
+    expect(ids.size).toBe(furnitureLibrary.length);
+    expect(furnitureLibrary.length).toBeGreaterThan(0);
+
+    for (const asset of furnitureLibrary) {
+      expect(asset.modelPath).toMatch(/^\/models\/furniture\/.+\.(gltf|glb)$/i);
+      expect(asset.defaultDimensionsMm.width).toBeGreaterThan(0);
+      expect(asset.defaultDimensionsMm.depth).toBeGreaterThan(0);
+      expect(asset.defaultDimensionsMm.height).toBeGreaterThan(0);
+      expect(asset.objectTypes.length).toBeGreaterThan(0);
+      expect(asset.thumbnail).toMatch(/^\/models\/furniture\/previews\/.+\.svg$/);
+      expect(asset.source.attribution).toBeTruthy();
     }
   });
 
-  test("createFurnitureFromLibrary produces a valid FurnitureObject", () => {
-    const item = furnitureLibrary[0];
-    const x = 1000;
-    const y = 2000;
-    const obj: FurnitureObject = createFurnitureFromLibrary(item, x, y);
+  test("discovers category filters from the installed asset metadata", () => {
+    expect(getFurnitureLibraryCategories()).toEqual(
+      Array.from(new Set(furnitureLibrary.map((asset) => asset.category)))
+    );
+  });
 
-    // basic fields
-    expect(obj.id).toMatch(/^furn-/);
-    expect(obj.type).toBeDefined();
-    expect(obj.name).toBe(item.name);
-    expect(obj.x).toBe(x);
-    expect(obj.y).toBe(y);
-    expect(obj.width).toBe(item.defaultWidth);
-    expect(obj.depth).toBe(item.defaultDepth);
-    expect(obj.height).toBe(item.defaultHeight);
-    expect(obj.rotation).toBe(0);
-    expect(obj.visible).toBe(true);
-    expect(obj.locked).toBe(false);
-    expect(obj.shape).toBe(item.shape);
-    expect(obj.material).toBeDefined();
-    expect(obj.color).toBeDefined();
-    expect(obj.category).toBe(item.category);
-    expect(typeof obj.createdAt).toBe("string");
-    expect(typeof obj.modifiedAt).toBe("string");
+  test("all model and preview files exist, including referenced glTF resources", () => {
+    for (const asset of furnitureLibrary) {
+      const modelPath = path.join(process.cwd(), "public", asset.modelPath.slice(1));
+      const thumbnailPath = path.join(process.cwd(), "public", asset.thumbnail.slice(1));
+      const licensePath = path.join(path.dirname(modelPath), "license.txt");
+      expect(existsSync(modelPath)).toBe(true);
+      expect(existsSync(thumbnailPath)).toBe(true);
+      expect(existsSync(licensePath)).toBe(true);
+
+      if (asset.modelPath.endsWith(".gltf")) {
+        const gltf = JSON.parse(readFileSync(modelPath, "utf8")) as {
+          buffers?: Array<{ uri?: string }>;
+          images?: Array<{ uri?: string }>;
+        };
+        const referencedFiles = [
+          ...(gltf.buffers ?? []).map((buffer) => buffer.uri),
+          ...(gltf.images ?? []).map((image) => image.uri),
+        ].filter((uri): uri is string => Boolean(uri) && !uri?.startsWith("data:"));
+
+        for (const uri of referencedFiles) {
+          expect(existsSync(path.resolve(path.dirname(modelPath), uri))).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("every local GLTF/GLB model folder has a library registry entry", () => {
+    const modelsRoot = path.join(process.cwd(), "public", "models", "furniture");
+    const discoveredModels: string[] = [];
+    const visit = (folder: string) => {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        const absolutePath = path.join(folder, entry.name);
+        if (entry.isDirectory()) visit(absolutePath);
+        else if (/\.(gltf|glb)$/i.test(entry.name)) {
+          discoveredModels.push(`/${path.relative(path.join(process.cwd(), "public"), absolutePath).split(path.sep).join("/")}`);
+        }
+      }
+    };
+    visit(modelsRoot);
+
+    expect(discoveredModels.sort()).toEqual(furnitureLibrary.map((asset) => asset.modelPath).sort());
+  });
+
+  test("ships the local Draco decoders used by the GLTF loader", () => {
+    for (const file of ["draco_decoder.js", "draco_decoder.wasm", "draco_wasm_wrapper.js"]) {
+      expect(existsSync(path.join(process.cwd(), "public", "draco", file))).toBe(true);
+    }
+  });
+
+  test("creates a persisted furniture instance from asset metadata", () => {
+    const item = getFurnitureAssetById("tube-light");
+    if (!item) throw new Error("Expected Tube Light asset to be registered.");
+
+    const instance = createFurnitureFromLibrary(item, 1350, 2400);
+    expect(instance).toMatchObject({
+      assetId: item.id,
+      type: "lamp",
+      name: item.name,
+      x: 1350,
+      y: 2400,
+      width: item.defaultDimensionsMm.width,
+      depth: item.defaultDimensionsMm.depth,
+      height: item.defaultDimensionsMm.height,
+      elevationMm: item.placementSettings?.elevationMm,
+      rotation: item.defaultPlanRotationDeg,
+      category: item.category,
+      subcategory: item.subcategory,
+      shape: item.shape,
+      layerId: "furniture",
+    });
+    expect(instance.id).toMatch(/^[\w-]+$/);
+    expect(instance.createdAt).toBe(instance.modifiedAt);
+  });
+
+  test("starts new sample plans without placeholder furniture instances", () => {
+    const starter = createStarterProject();
+    const furnitureTypes = new Set(["sofa", "bed", "chair", "table", "wardrobe", "kitchen", "lamp"]);
+    expect(starter.objects.filter((object) => furnitureTypes.has(object.type))).toHaveLength(0);
   });
 });

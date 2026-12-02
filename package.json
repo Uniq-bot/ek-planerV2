@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "test": "jest",
+    "predev": "node scripts/build-wall-texture-manifest.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/build-wall-texture-manifest.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
@@ -47,6 +49,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "jest": "^29",
+    "sharp": "^0.35.6",
     "tailwindcss": "4.3.3",
     "ts-jest": "^29",
     "typescript": "^5"

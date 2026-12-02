@@ -1,4 +1,4 @@
-import type { FurnitureObject, OpeningObject, WallObject } from "@/types/objects";
+import type { FloorOpeningObject, FurnitureObject, OpeningObject, RoomObject, WallObject } from "@/types/objects";
 import type { Layer, ProjectFloor } from "@/types/project";
 import { deriveSceneModel } from "./sceneModel";
 
@@ -25,7 +25,16 @@ jest.mock("three", () => {
 import { createWallGeometry } from "./wallMesh";
 
 const floors: ProjectFloor[] = [
-  { id: "ground", name: "Ground Floor", elevationMm: 0, defaultCeilingHeightMm: 2700 },
+  {
+    id: "ground",
+    name: "Ground Floor",
+    elevationMm: 0,
+    floorToFloorHeightMm: 3000,
+    defaultCeilingHeightMm: 2700,
+    slabThicknessMm: 150,
+    ceilingThicknessMm: 120,
+    slabInsetMm: 20,
+  },
 ];
 
 const layers: Layer[] = [
@@ -53,6 +62,38 @@ function wall(height: number): WallObject {
   };
 }
 
+function room(id: string, overrides: Partial<RoomObject> = {}): RoomObject {
+  return {
+    id,
+    type: "room",
+    name: id,
+    x: 0,
+    y: 0,
+    width: 4000,
+    depth: 3000,
+    height: 0,
+    elevationMm: 0,
+    rotation: 0,
+    layerId: "room-labels",
+    visible: true,
+    locked: false,
+    roomCategory: "custom",
+    floorMaterial: "wood",
+    fillColor: "#D6B98C",
+    showArea: true,
+    ...overrides,
+  };
+}
+
+function rectangleWalls(floorId?: string): WallObject[] {
+  return [
+    { ...wall(2700), id: "top", name: "Top", x: 0, y: -1000, width: 3000, rotation: 0, floorId },
+    { ...wall(2700), id: "bottom", name: "Bottom", x: 0, y: 1000, width: 3000, rotation: 0, floorId },
+    { ...wall(2700), id: "left", name: "Left", x: -1500, y: 0, width: 2000, rotation: 90, floorId },
+    { ...wall(2700), id: "right", name: "Right", x: 1500, y: 0, width: 2000, rotation: 90, floorId },
+  ];
+}
+
 const door: OpeningObject = {
   id: "door-1",
   type: "door",
@@ -75,6 +116,7 @@ const door: OpeningObject = {
 
 const furniture: FurnitureObject = {
   id: "sofa-1",
+  assetId: "sofa-single",
   type: "sofa",
   name: "Sofa",
   x: 800,
@@ -107,6 +149,7 @@ describe("deriveSceneModel vertical dimensions", () => {
     expect(scene.walls[0].heightMm).toBe(3500);
     expect(scene.walls[0].openings[0].heightMm).toBe(2100);
     expect(scene.furniture[0].heightMm).toBe(850);
+    expect(scene.furniture[0].assetId).toBe("sofa-single");
 
     const geometry = createWallGeometry(scene.walls[0]) as unknown as {
       attributes: { position: { array: number[] } };
@@ -136,5 +179,533 @@ describe("deriveSceneModel vertical dimensions", () => {
 
     expect(scene.walls[0].openings[0].heightMm).toBe(1800);
     expect(scene.walls[0].openings[0].sillFromWallBaseMm).toBe(900);
+  });
+
+  test.each(["door", "window", "sliding-door", "opening"] as const)(
+    "preserves %s openings in topology-driven wall geometry",
+    (type) => {
+      const sourceOpening: OpeningObject = { ...door, type };
+      const scene = deriveSceneModel({
+        objects: [wall(2700), sourceOpening],
+        layers,
+        floors,
+        activeFloorId: "ground",
+      });
+      const geometry = createWallGeometry(scene.walls[0]) as unknown as {
+        attributes: { position: { array: number[] } };
+      };
+      const triangles = geometry.attributes.position.array;
+      const openingInteriorTriangle = Array.from({ length: triangles.length / 9 }, (_, index) => {
+        const triangle = triangles.slice(index * 9, index * 9 + 9);
+        const centerX = (triangle[0] + triangle[3] + triangle[6]) / 3;
+        const centerY = (triangle[1] + triangle[4] + triangle[7]) / 3;
+        return Math.abs(centerX) < 0.1 && centerY > 0.1 && centerY < 2.0;
+      }).some(Boolean);
+
+      expect(scene.walls[0].openings[0].type).toBe(type);
+      expect(openingInteriorTriangle).toBe(false);
+    }
+  );
+
+  test("clips an opening near a wall endpoint and reports the project-data issue", () => {
+    const endpointDoor: OpeningObject = {
+      ...door,
+      offsetFromWallCenter: 1300,
+      width: 900,
+    };
+    const scene = deriveSceneModel({
+      objects: [wall(2700), endpointDoor],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.walls[0].openings[0].widthMm).toBe(650);
+    expect(scene.walls[0].openings[0].offsetFromWallCenterMm).toBe(1175);
+    expect(scene.diagnostics.some((diagnostic) => diagnostic.id === "opening-bounds:door-1")).toBe(true);
+  });
+
+  test("reports detached and invalid-host openings without blocking the scene", () => {
+    const detached = { ...door, id: "detached", hostWallId: null };
+    const invalidHost = { ...door, id: "missing-host", hostWallId: "missing" };
+    const scene = deriveSceneModel({
+      objects: [wall(2700), detached, invalidHost],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.walls).toHaveLength(1);
+    expect(scene.walls[0].openings).toHaveLength(0);
+    expect(scene.diagnostics.map((diagnostic) => diagnostic.id)).toEqual(
+      expect.arrayContaining(["opening-detached:detached", "opening-host:missing-host"])
+    );
+  });
+
+  test("creates rotated room floors and ceilings at the floor-specific elevation", () => {
+    const roomA = room("room-ground", { x: 1000, y: -500, rotation: 30, floorId: "ground" });
+    const floor2: ProjectFloor = {
+      id: "upper",
+      name: "Upper",
+      elevationMm: 3200,
+      floorToFloorHeightMm: 3000,
+      defaultCeilingHeightMm: 3000,
+      slabThicknessMm: 150,
+      ceilingThicknessMm: 120,
+      slabInsetMm: 20,
+      parentFloorId: "ground",
+    };
+    const roomB = room("room-upper", { floorId: "upper" });
+    const scene = deriveSceneModel({
+      objects: [roomA, roomB],
+      layers,
+      floors: [...floors, floor2],
+      activeFloorId: "ground",
+    });
+
+    expect(scene.rooms).toHaveLength(2);
+    expect(scene.rooms.find((item) => item.id === roomA.id)?.rotationRad).toBeCloseTo(Math.PI / 6);
+    expect(scene.rooms.find((item) => item.id === roomA.id)?.ceilingElevationMm).toBe(2700);
+    expect(scene.rooms.find((item) => item.id === roomB.id)?.ceilingElevationMm).toBe(6200);
+    expect(scene.rooms.find((item) => item.id === roomA.id)?.hasSlabAbove).toBe(true);
+    expect(scene.bounds.maxY).toBeGreaterThanOrEqual(6.2);
+  });
+
+  test("uses the enclosed wall faces for a room floor and ceiling, including hosted openings", () => {
+    const testRoom = room("test-room", { width: 3000, depth: 2000 });
+    const roomWalls = rectangleWalls();
+    const testDoor: OpeningObject = { ...door, id: "room-door", hostWallId: "top" };
+    const testWindow: OpeningObject = {
+      ...door,
+      id: "room-window",
+      type: "window",
+      hostWallId: "right",
+      width: 1200,
+      height: 1200,
+      sillHeight: 900,
+      elevationMm: 900,
+    };
+    const planObjects = [testRoom, ...roomWalls, testDoor, testWindow];
+    const originalPlanObjects = structuredClone(planObjects);
+    const scene = deriveSceneModel({
+      objects: planObjects,
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    const sceneRoom = scene.rooms[0];
+    expect(scene.walls).toHaveLength(4);
+    expect(sceneRoom.footprint).toHaveLength(4);
+    expect(scene.loopFloors).toHaveLength(0);
+    expect(Math.max(...sceneRoom.footprint!.map((point) => point.x)) -
+      Math.min(...sceneRoom.footprint!.map((point) => point.x))).toBeCloseTo(2850);
+    expect(Math.max(...sceneRoom.footprint!.map((point) => point.y)) -
+      Math.min(...sceneRoom.footprint!.map((point) => point.y))).toBeCloseTo(1850);
+    expect(scene.walls.find((item) => item.id === "top")?.openings[0].type).toBe("door");
+    expect(scene.walls.find((item) => item.id === "right")?.openings[0]).toMatchObject({
+      type: "window",
+      sillFromWallBaseMm: 900,
+      heightMm: 1200,
+    });
+    expect(sceneRoom.ceilingElevationMm).toBe(2700);
+    expect(scene.walls.every((item) => item.floorSlabEmbedMm === 150)).toBe(true);
+    expect(scene.walls.every((item) => item.ceilingSlabEmbedMm === 120)).toBe(true);
+    expect(planObjects).toEqual(originalPlanObjects);
+  });
+
+  test("keeps a small room rectangle when the only wall loop is a much larger perimeter", () => {
+    const smallRoom = room("small-room", { width: 1000, depth: 800 });
+    const scene = deriveSceneModel({
+      objects: [smallRoom, ...rectangleWalls()],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.rooms[0].footprint).toBeUndefined();
+    expect(scene.rooms[0].widthMm).toBe(1000);
+    expect(scene.rooms[0].depthMm).toBe(800);
+    expect(scene.loopFloors).toHaveLength(0);
+  });
+
+  test("creates a live slab-only level from the source footprint without adding rooms or walls", () => {
+    const slabFloor: ProjectFloor = {
+      ...floors[0],
+      id: "slab-only",
+      name: "Slab Level",
+      elevationMm: 3000,
+      parentFloorId: "ground",
+      slabSourceFloorId: "ground",
+    };
+    const sourceWalls = rectangleWalls("ground");
+    const scene = deriveSceneModel({
+      objects: [...sourceWalls, room("source-room", { width: 3000, depth: 2000, floorId: "ground" })],
+      layers,
+      floors: [floors[0], slabFloor],
+      activeFloorId: "slab-only",
+      visibleFloorIds: ["slab-only"],
+    });
+
+    expect(scene.walls).toHaveLength(0);
+    expect(scene.rooms).toHaveLength(0);
+    expect(scene.loopFloors).toHaveLength(0);
+    expect(scene.structuralSlabs.length).toBeGreaterThan(0);
+    expect(scene.structuralSlabs.every((slab) => slab.floorId === "slab-only")).toBe(true);
+    expect(scene.structuralSlabs.every((slab) => slab.floorElevationMm === 3000)).toBe(true);
+    expect(scene.structuralSlabs[0].points).toHaveLength(4);
+    expect(Math.max(...scene.structuralSlabs[0].points!.map((point) => point.x)) -
+      Math.min(...scene.structuralSlabs[0].points!.map((point) => point.x))).toBeCloseTo(2850);
+  });
+
+  test("uses the upper floor slab as the lower floor ceiling when both floors are visible", () => {
+    const upper: ProjectFloor = {
+      ...floors[0],
+      id: "upper",
+      name: "Upper",
+      elevationMm: 3000,
+      parentFloorId: "ground",
+    };
+    const scene = deriveSceneModel({
+      objects: [
+        room("ground-room", { floorId: "ground" }),
+        room("upper-room", { floorId: "upper" }),
+      ],
+      layers,
+      floors: [floors[0], upper],
+      activeFloorId: "ground",
+      visibleFloorIds: ["ground", "upper"],
+    });
+
+    expect(scene.rooms.find((item) => item.floorId === "ground")?.hasSlabAbove).toBe(true);
+    expect(scene.rooms.find((item) => item.floorId === "upper")?.hasSlabAbove).toBe(false);
+  });
+
+  test("extends full-height lower walls to meet the underside of the next floor slab", () => {
+    const upper: ProjectFloor = {
+      ...floors[0],
+      id: "upper",
+      name: "Upper",
+      elevationMm: 3000,
+      parentFloorId: "ground",
+    };
+    const scene = deriveSceneModel({
+      objects: [
+        ...rectangleWalls("ground"),
+        room("ground-room", { floorId: "ground" }),
+        ...rectangleWalls("upper"),
+        room("upper-room", { floorId: "upper" }),
+      ],
+      layers,
+      floors: [floors[0], upper],
+      activeFloorId: "ground",
+      visibleFloorIds: ["ground", "upper"],
+    });
+    const lowerWalls = scene.walls.filter((item) => item.floorId === "ground");
+
+    expect(lowerWalls).toHaveLength(4);
+    expect(lowerWalls.every((item) => item.ceilingSlabEmbedMm === 150)).toBe(true);
+    expect(lowerWalls.every((item) =>
+      item.floorElevationMm + item.elevationMm + item.heightMm + item.ceilingSlabEmbedMm ===
+      upper.elevationMm - upper.slabThicknessMm
+    )).toBe(true);
+  });
+
+  test("does not extend intentionally shorter walls up to an upper floor slab", () => {
+    const upper: ProjectFloor = {
+      ...floors[0],
+      id: "upper",
+      name: "Upper",
+      elevationMm: 3000,
+      parentFloorId: "ground",
+    };
+    const shortWall = { ...wall(1200), id: "short-wall", floorId: "ground" };
+    const scene = deriveSceneModel({
+      objects: [shortWall, room("ground-room", { floorId: "ground" }), room("upper-room", { floorId: "upper" })],
+      layers,
+      floors: [floors[0], upper],
+      activeFloorId: "ground",
+      visibleFloorIds: ["ground", "upper"],
+    });
+
+    expect(scene.walls.find((item) => item.id === shortWall.id)?.ceilingSlabEmbedMm).toBe(0);
+  });
+
+  test("keeps persisted floor openings scoped to their slab and links stair openings to the ceiling below", () => {
+    const upper: ProjectFloor = {
+      ...floors[0],
+      id: "upper",
+      name: "Upper",
+      elevationMm: 3000,
+      parentFloorId: "ground",
+    };
+    const stair: import("@/types/objects").StructureObject = {
+      id: "stair-up",
+      type: "stairs",
+      name: "Stair",
+      x: 0,
+      y: 0,
+      width: 1000,
+      depth: 1600,
+      height: 3000,
+      elevationMm: 0,
+      rotation: 0,
+      layerId: "walls",
+      visible: true,
+      locked: false,
+      floorId: "ground",
+      material: "concrete",
+    };
+    const opening: FloorOpeningObject = {
+      id: "stair-opening-upper",
+      type: "floor-opening",
+      name: "Stair opening",
+      x: 0,
+      y: 0,
+      width: 1200,
+      depth: 1800,
+      height: 0,
+      elevationMm: 3000,
+      rotation: 0,
+      layerId: "walls",
+      visible: true,
+      locked: true,
+      floorId: "upper",
+      openingType: "staircase",
+      shape: "rectangle",
+      linkedStaircaseId: stair.id,
+      associatedElementId: stair.id,
+    };
+    const scene = deriveSceneModel({
+      objects: [room("ground-room", { floorId: "ground" }), room("upper-room", { floorId: "upper" }), stair, opening],
+      layers,
+      floors: [floors[0], upper],
+      activeFloorId: "ground",
+    });
+
+    expect(scene.floorOpenings).toHaveLength(1);
+    expect(scene.floorOpenings[0]).toMatchObject({
+      floorId: "upper",
+      ceilingFloorId: "ground",
+      linkedStaircaseId: "stair-up",
+    });
+    expect(scene.floorOpenings[0].points).toHaveLength(4);
+  });
+
+  test("omits hidden floor openings from the 3D scene", () => {
+    const opening: FloorOpeningObject = {
+      id: "hidden-opening",
+      type: "floor-opening",
+      name: "Hidden opening",
+      x: 0,
+      y: 0,
+      width: 1000,
+      depth: 1000,
+      height: 0,
+      elevationMm: 0,
+      rotation: 0,
+      layerId: "walls",
+      visible: false,
+      locked: false,
+      floorId: "ground",
+      openingType: "general",
+      shape: "rectangle",
+    };
+    const scene = deriveSceneModel({
+      objects: [room("room"), opening],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.floorOpenings).toHaveLength(0);
+  });
+
+  test("omits floor openings when their layer is hidden", () => {
+    const opening: FloorOpeningObject = {
+      id: "layer-hidden-opening",
+      type: "floor-opening",
+      name: "Layer-hidden opening",
+      x: 0,
+      y: 0,
+      width: 1000,
+      depth: 1000,
+      height: 0,
+      elevationMm: 0,
+      rotation: 0,
+      layerId: "walls",
+      visible: true,
+      locked: false,
+      floorId: "ground",
+      openingType: "general",
+      shape: "rectangle",
+    };
+    const hiddenWallsLayer = layers.map((layer) =>
+      layer.id === "walls" ? { ...layer, visible: false } : layer
+    );
+    const scene = deriveSceneModel({
+      objects: [room("room"), opening],
+      layers: hiddenWallsLayer,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.floorOpenings).toHaveLength(0);
+  });
+
+  test("uses enclosed wall loops when no room object supplies the floor", () => {
+    const scene = deriveSceneModel({
+      objects: rectangleWalls(),
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.loopFloors.length).toBeGreaterThan(0);
+    expect(scene.loopFloors[0].floorElevationMm).toBe(0);
+    expect(scene.loopFloors[0].ceilingElevationMm).toBe(2700);
+  });
+
+  test("uses one wall-derived footprint for explicit rooms and suppresses duplicate room surfaces", () => {
+    const explicitRoom = room("room", { width: 3000, depth: 2000 });
+    const duplicateRoom = room("room-copy", { width: 3000, depth: 2000 });
+    const scene = deriveSceneModel({
+      objects: [...rectangleWalls(), explicitRoom, duplicateRoom],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.rooms).toHaveLength(1);
+    expect(scene.loopFloors).toHaveLength(0);
+    expect(scene.diagnostics.map((diagnostic) => diagnostic.id)).toEqual(
+      expect.arrayContaining(["duplicate-room-floor:room-copy"])
+    );
+    expect(scene.rooms[0].footprint).toHaveLength(4);
+  });
+
+  test("keeps ceiling height independent from wall height and diagnoses short walls", () => {
+    const shortWall = { ...wall(2200), height: 2200 };
+    const scene = deriveSceneModel({
+      objects: [shortWall, room("room")],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.walls[0].heightMm).toBe(2200);
+    expect(scene.rooms[0].ceilingElevationMm).toBe(2700);
+    expect(scene.diagnostics.some((diagnostic) => diagnostic.id === "wall-below-ceiling:wall-1")).toBe(true);
+  });
+
+  test("keeps vertical end caps where a shorter connected wall cannot cover a taller wall", () => {
+    const tallHorizontal = { ...wall(3500), id: "tall", width: 2000 };
+    const shortVertical: WallObject = {
+      ...wall(2500),
+      id: "short",
+      x: 1000,
+      y: 1000,
+      width: 2000,
+      rotation: 90,
+    };
+    const scene = deriveSceneModel({
+      objects: [tallHorizontal, shortVertical],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.walls.find((item) => item.id === "tall")?.endConnected).toBe(false);
+    expect(scene.walls.find((item) => item.id === "short")?.startConnected).toBe(true);
+  });
+
+  test("skips invalid room and wall dimensions and reports diagnostics", () => {
+    const invalidRoom = room("bad-room", { width: 0 });
+    const invalidWall = { ...wall(2700), id: "bad-wall", depth: -100 };
+    const scene = deriveSceneModel({
+      objects: [invalidRoom, invalidWall],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.walls).toHaveLength(0);
+    expect(scene.rooms).toHaveLength(0);
+    expect(scene.diagnostics.map((diagnostic) => diagnostic.id)).toEqual(
+      expect.arrayContaining(["wall-dimensions:bad-wall", "room-dimensions:bad-room"])
+    );
+  });
+
+  test("passes the same asset ID, position, rotation, and dimensions into the 3D scene", () => {
+    const placedFurniture: FurnitureObject = {
+      ...furniture,
+      id: "placed-sofa",
+      assetId: "sofa-single",
+      x: 1234,
+      y: 567,
+      width: 1550,
+      depth: 760,
+      height: 700,
+      rotation: 37,
+    };
+    const scene = deriveSceneModel({
+      objects: [placedFurniture],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.furniture[0]).toMatchObject({
+      assetId: "sofa-single",
+      xMm: 1234,
+      yMm: 567,
+      widthMm: 1550,
+      depthMm: 760,
+      heightMm: 700,
+    });
+    expect(scene.furniture[0].rotationRad).toBeCloseTo((37 * Math.PI) / 180);
+  });
+
+  test("passes each wall material assignment into the 3D scene", () => {
+    const texturedWall: WallObject = {
+      ...wall(2700),
+      wallMaterial: {
+        materialId: "finish-brick-1",
+        textureAssetId: "brick-wall-09",
+        scaleX: 2,
+        scaleY: 1,
+        roughness: 0.92,
+        materialType: "brick",
+      },
+    };
+    const scene = deriveSceneModel({
+      objects: [texturedWall],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+
+    expect(scene.walls[0].wallMaterial).toEqual(texturedWall.wallMaterial);
+  });
+
+  test("wall geometry UVs follow real wall width and height in metres", () => {
+    const wideWall = { ...wall(2700), x: 2000, width: 4000 };
+    const scene = deriveSceneModel({
+      objects: [wideWall],
+      layers,
+      floors,
+      activeFloorId: "ground",
+    });
+    const geometry = createWallGeometry(scene.walls[0]) as unknown as {
+      attributes: { position: { array: number[] }; uv: { array: number[] } };
+    };
+    const uValues = geometry.attributes.uv.array.filter((_, index) => index % 2 === 0);
+    const vValues = geometry.attributes.uv.array.filter((_, index) => index % 2 === 1);
+
+    expect(geometry.attributes.uv.array).toHaveLength(
+      (geometry.attributes.position.array.length / 3) * 2
+    );
+    expect(Math.max(...uValues) - Math.min(...uValues)).toBeCloseTo(4);
+    expect(Math.max(...vValues)).toBeCloseTo(2.7);
   });
 });

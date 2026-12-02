@@ -4,6 +4,7 @@ import type {
   DoorSwingDirection,
   PlanObject,
   Point2D,
+  StairDesignValues,
 } from "@/types/objects";
 import type { ToolId } from "@/types/tools";
 import type { SnapGuide, SnapKind } from "@/lib/snapping/snapEngine";
@@ -14,6 +15,7 @@ import {
   zoomAroundScreenPoint,
 } from "@/lib/geometry/viewport";
 import { useProjectStore } from "./projectStore";
+import { DEFAULT_FURNITURE_ASSET_ID } from "@/lib/furniture/library";
 
 export type InspectorTab = "layers" | "properties" | "history";
 
@@ -39,6 +41,10 @@ export interface ContextualTipState {
   shortcut?: string;
 }
 
+export interface StairPlacementConfig extends StairDesignValues {
+  configuredPlacement: boolean;
+}
+
 const SWING_CYCLE: DoorSwingDirection[] = [
   "left-in",
   "left-out",
@@ -48,7 +54,12 @@ const SWING_CYCLE: DoorSwingDirection[] = [
 
 interface EditorState {
   activeTool: ToolId;
+  selectedFurnitureAssetId: string | null;
+  selectedDoorStyleId: string;
+  selectedWindowStyleId: string;
+  stairPlacementConfig: StairPlacementConfig;
   selectedIds: string[];
+  selectedIdsByFloor: Record<string, string[]>;
   enteredGroupId: string | null;
   selectedGuideId: string | null;
   editingTextId: string | null;
@@ -84,8 +95,13 @@ interface EditorState {
   stageRef: Konva.Stage | null;
 
   setActiveTool: (tool: ToolId) => void;
+  setSelectedFurnitureAssetId: (assetId: string) => void;
+  setSelectedDoorStyleId: (styleId: string) => void;
+  setSelectedWindowStyleId: (styleId: string) => void;
+  setStairPlacementConfig: (config: StairPlacementConfig) => void;
   setSelectedIds: (ids: string[]) => void;
   toggleSelectionId: (id: string) => void;
+  activateFloorSelection: (floorId: string) => void;
   clearSelection: () => void;
   setEnteredGroupId: (groupId: string | null) => void;
   setSelectedGuideId: (guideId: string | null) => void;
@@ -131,7 +147,54 @@ interface EditorState {
 
 export const useEditorStore = create<EditorState>((set, get) => ({
   activeTool: "select",
+  selectedFurnitureAssetId: DEFAULT_FURNITURE_ASSET_ID,
+  selectedDoorStyleId: "door-classic-model",
+  selectedWindowStyleId: "window-single-light",
+  stairPlacementConfig: {
+    stairShape: "straight",
+    stepCount: 15,
+    stepDepthMm: 240,
+    landingCount: 1,
+    widthMm: 3600,
+    depthMm: 1000,
+    fromFloorId: "floor-ground",
+    toFloorId: "",
+    spiralOuterRadiusMm: 1100,
+    spiralInnerRadiusMm: 115,
+    spiralTurns: 1,
+    clockwise: true,
+    treadThicknessMm: 50,
+    centralPoleEnabled: true,
+    centralPoleRadiusMm: 80,
+    centralPoleMaterial: "steel",
+    outerRailingEnabled: true,
+    leftRailingEnabled: true,
+    rightRailingEnabled: true,
+    innerRailingEnabled: false,
+    railingStyle: "vertical-metal",
+    railingMaterial: "stainless",
+    railingColor: "#475569",
+    glassOpacity: 0.34,
+    railingHeightMm: 900,
+    balusterSpacingMm: 110,
+    handrailThicknessMm: 45,
+    openingAuto: true,
+    openingClearanceMm: 100,
+    stairOpeningShape: "circle",
+    wallAlignmentAuto: true,
+    manualPositionOverride: false,
+    wallAlignmentMode: "auto",
+    wallSnapDistanceMm: 700,
+    wallClearanceMm: 80,
+    headroomClearanceMm: 2100,
+    openingOffsetXmm: 0,
+    openingOffsetYmm: 0,
+    openingRotationDeg: 0,
+    rotationDeg: 0,
+    configuredPlacement: false,
+  },
   selectedIds: [],
+  selectedIdsByFloor: {},
   enteredGroupId: null,
   selectedGuideId: null,
   editingTextId: null,
@@ -176,24 +239,37 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       openingPlacementRotationOffset: 0,
     }),
 
+  setSelectedFurnitureAssetId: (assetId) => set({ selectedFurnitureAssetId: assetId }),
+  setSelectedDoorStyleId: (styleId) => set({ selectedDoorStyleId: styleId }),
+  setSelectedWindowStyleId: (styleId) => set({ selectedWindowStyleId: styleId }),
+  setStairPlacementConfig: (config) => set({ stairPlacementConfig: config }),
+
   setSelectedIds: (ids) =>
-    set((state) => ({
-      selectedIds: ids,
-      selectedGuideId: ids.length > 0 ? null : state.selectedGuideId,
-      rightInspectorTab:
-        ids.length > 0 && state.rightInspectorTab === "layers"
-          ? "properties"
-          : state.rightInspectorTab,
-    })),
+    set((state) => {
+      const project = useProjectStore.getState().project;
+      const selectionKey = `${project.id}:${project.activeFloorId}`;
+      return {
+        selectedIds: ids,
+        selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: ids },
+        selectedGuideId: ids.length > 0 ? null : state.selectedGuideId,
+        rightInspectorTab:
+          ids.length > 0 && state.rightInspectorTab === "layers"
+            ? "properties"
+            : state.rightInspectorTab,
+      };
+    }),
 
   toggleSelectionId: (id) =>
     set((state) => {
+      const project = useProjectStore.getState().project;
+      const selectionKey = `${project.id}:${project.activeFloorId}`;
       const exists = state.selectedIds.includes(id);
       const next = exists
         ? state.selectedIds.filter((item) => item !== id)
         : [...state.selectedIds, id];
       return {
         selectedIds: next,
+        selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: next },
         selectedGuideId: next.length > 0 ? null : state.selectedGuideId,
         rightInspectorTab:
           next.length > 0 && state.rightInspectorTab === "layers"
@@ -202,19 +278,47 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       };
     }),
 
+  activateFloorSelection: (floorId) =>
+    set((state) => {
+      const project = useProjectStore.getState().project;
+      const selectionKey = `${project.id}:${floorId}`;
+      const validObjectIds = new Set(
+        project.objects
+          .filter((object) => (object.floorId ?? project.activeFloorId) === floorId)
+          .map((object) => object.id)
+      );
+      return {
+        selectedIds: (state.selectedIdsByFloor[selectionKey] ?? []).filter((id) => validObjectIds.has(id)),
+        enteredGroupId: null,
+        selectedGuideId: null,
+        editingTextId: null,
+      };
+    }),
+
   clearSelection: () =>
-    set({
-      selectedIds: [],
-      enteredGroupId: null,
-      selectedGuideId: null,
-      editingTextId: null,
+    set((state) => {
+      const project = useProjectStore.getState().project;
+      const selectionKey = `${project.id}:${project.activeFloorId}`;
+      return {
+        selectedIds: [],
+        selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: [] },
+        enteredGroupId: null,
+        selectedGuideId: null,
+        editingTextId: null,
+      };
     }),
 
   setEnteredGroupId: (groupId) => set({ enteredGroupId: groupId }),
   setSelectedGuideId: (guideId) =>
-    set({
-      selectedGuideId: guideId,
-      selectedIds: guideId ? [] : get().selectedIds,
+    set((state) => {
+      const project = useProjectStore.getState().project;
+      const selectionKey = `${project.id}:${project.activeFloorId}`;
+      const selectedIds = guideId ? [] : state.selectedIds;
+      return {
+        selectedGuideId: guideId,
+        selectedIds,
+        ...(guideId ? { selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: [] } } : {}),
+      };
     }),
   setEditingTextId: (id) => set({ editingTextId: id }),
 
@@ -249,9 +353,31 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   fitToScreen: () => {
     const { viewportSize } = get();
-    const objects = useProjectStore
-      .getState()
-      .project.objects.filter((o) => o.visible);
+    const project = useProjectStore.getState().project;
+    const objects: PlanObject[] = project.objects.filter((o) => o.visible);
+    const reference = project.referenceImage;
+    if (reference?.visible) {
+      const heightMm = reference.widthMm / reference.aspectRatio;
+      objects.push({
+        id: "reference-image-fit-bounds",
+        type: "room",
+        name: "Plan reference image",
+        x: reference.x + reference.widthMm / 2,
+        y: reference.y + heightMm / 2,
+        width: reference.widthMm,
+        depth: heightMm,
+        height: 0,
+        elevationMm: 0,
+        rotation: 0,
+        layerId: "reference-image",
+        visible: true,
+        locked: true,
+        roomCategory: "custom",
+        floorMaterial: "concrete",
+        fillColor: "#FFFFFF",
+        showArea: false,
+      });
+    }
     const bounds = getCombinedBoundingBox(objects);
     const next = fitBoundsToViewport(
       bounds,

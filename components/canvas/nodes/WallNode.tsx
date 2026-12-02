@@ -52,8 +52,10 @@ export function WallNode({
   const strokeW = (isSelected ? 1.9 : 1.35) / scale;
   const halfW = obj.width / 2;
   const halfD = obj.depth / 2;
-  const fontSize = Math.max(11 / scale, 80);
-  const fillColor = isSelected ? "#BFDBFE" : obj.color ?? style.fill;
+  const fontSize = 11 / Math.max(scale, 0.01);
+  const fillColor = isSelected
+    ? "#BFDBFE"
+    : obj.color ?? obj.wallMaterial?.colorTint ?? style.fill;
 
   const segments: WallSubSegmentGeometry[] =
     renderGeometry && renderGeometry.subSegments.length > 0
@@ -78,6 +80,8 @@ export function WallNode({
             ],
             startConnected: false,
             endConnected: false,
+            startJunction: false,
+            endJunction: false,
             leftLengthMm: obj.width,
             rightLengthMm: obj.width,
           },

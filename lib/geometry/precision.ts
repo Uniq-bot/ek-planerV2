@@ -25,7 +25,7 @@ export interface NudgeConfig {
 export const DEFAULT_NUDGE_CONFIG: NudgeConfig = {
   smallNudgeMm: 1,
   largeNudgeMm: 10,
-  precisionNudgeMm: 50,
+  precisionNudgeMm: 0.01,
 };
 
 export function roundMm(value: number, precisionMm = 1): number {
@@ -49,7 +49,7 @@ export function resolveNudgeStepMm(
   config: NudgeConfig = DEFAULT_NUDGE_CONFIG
 ): number {
   if (modifiers.ctrlOrMetaKey) {
-    return Math.max(0.1, config.precisionNudgeMm);
+    return Math.max(0.01, config.precisionNudgeMm);
   }
   if (modifiers.shiftKey) {
     return Math.max(1, config.largeNudgeMm);
@@ -67,8 +67,8 @@ export function applyNudgeDelta(
   dyMm: number,
   settings: Pick<ProjectSettings, "unit" | "snapEnabled" | "snapGrid" | "gridSizeMm">
 ): Point2D {
-  const nextX = roundMm(origin.x + dxMm, 0.5);
-  const nextY = roundMm(origin.y + dyMm, 0.5);
+  const nextX = roundMm(origin.x + dxMm, 0.01);
+  const nextY = roundMm(origin.y + dyMm, 0.01);
   // Respect unit display precision while keeping sub-cm mm accuracy
   if (
     settings.snapEnabled &&

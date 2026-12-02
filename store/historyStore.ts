@@ -14,6 +14,7 @@ export interface HistoryCommand {
   label: string;
   timestamp?: number;
   category?: HistoryCategory;
+  coalesceKey?: string;
   execute: () => void;
   undo: () => void;
 }
@@ -55,6 +56,17 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
     };
     stamped.execute();
     set((state) => {
+      const previous = state.past[state.past.length - 1];
+      if (
+        stamped.coalesceKey &&
+        previous?.coalesceKey === stamped.coalesceKey &&
+        stamped.timestamp! - (previous.timestamp ?? 0) < 1000
+      ) {
+        return {
+          past: [...state.past.slice(0, -1), { ...stamped, undo: previous.undo }],
+          future: [],
+        };
+      }
       const nextPast = [...state.past, stamped];
       if (nextPast.length > MAX_HISTORY_ENTRIES) {
         nextPast.shift();

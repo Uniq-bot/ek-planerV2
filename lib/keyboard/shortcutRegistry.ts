@@ -260,11 +260,11 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   {
     id: "tool-furniture",
     action: "Furniture tool",
-    description: "Place furniture (Sofa)",
+    description: "Place the selected item from the furniture library",
     category: "Tools",
     defaultBinding: "f",
     customizable: true,
-    toolId: "sofa",
+    toolId: "furniture-asset",
   },
   {
     id: "tool-measurement",

@@ -1,0 +1,8 @@
+Model Information:
+* title:	modern door
+* source:	https://sketchfab.com/3d-models/modern-door-2fb8d02419b84d628cf9a4ac85360cec
+* author:	Ahmed sayed (https://sketchfab.com/Ahmed_sayed)
+
+Model License:
+* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
+* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works

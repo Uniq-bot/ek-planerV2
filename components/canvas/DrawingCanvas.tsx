@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type Konva from "konva";
-import { Layer, Stage } from "react-konva";
+import { Group, Layer, Stage } from "react-konva";
 import { toast } from "sonner";
 import {
   isRoomObject,
   isWallObject,
+  type FurnitureObject,
   type PlanObject,
   type Point2D,
 } from "@/types/objects";
@@ -36,12 +37,16 @@ import {
   createWallFromEndpoints,
 } from "@/lib/geometry/objectFactory";
 import { unitToMm } from "@/lib/measurements/units";
+import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
+import { getOpeningStyleById } from "@/lib/openings/styles";
 import { computeSnap } from "@/lib/snapping/snapEngine";
+import { getFloorSlabFootprints, resolveStairPlacement, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
 import { createAddObjectsCommand } from "@/lib/commands/historyCommands";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
 import { Grid } from "./Grid";
+import { ReferenceImageLayer } from "./ReferenceImageLayer";
 import { SnapGuides } from "./SnapGuides";
 import { PlanObjectNode } from "./nodes/PlanObjectNode";
 import { SelectionLayer, type MarqueeRect } from "./SelectionLayer";
@@ -74,6 +79,7 @@ export function DrawingCanvas() {
 
   const [draft, setDraft] = useState<DrawingDraftState | null>(null);
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const [stairPreview, setStairPreview] = useState<StairPlacementPreview | null>(null);
 
   const project = useProjectStore((s) => s.project);
   const hydrated = useProjectStore((s) => s.hydrated);
@@ -87,9 +93,25 @@ export function DrawingCanvas() {
   const isAltPressed = useEditorStore((s) => s.isAltPressed);
   const isPanning = useEditorStore((s) => s.isPanning);
   const isAltZooming = useEditorStore((s) => s.isAltZooming);
+  const selectedFurnitureAssetId = useEditorStore((s) => s.selectedFurnitureAssetId);
+  const stairPlacementConfig = useEditorStore((s) => s.stairPlacementConfig);
 
   const effectiveScale = getEffectiveScale(zoom);
   const toolDef = getToolDefinition(activeTool);
+  const selectedFurnitureAsset = useMemo(
+    () => getFurnitureAssetById(selectedFurnitureAssetId),
+    [selectedFurnitureAssetId]
+  );
+  const furniturePreview = useMemo<FurnitureObject | null>(
+    () => selectedFurnitureAsset
+      ? createFurnitureFromLibrary(selectedFurnitureAsset, 0, 0)
+      : null,
+    [selectedFurnitureAsset]
+  );
+  const stairSlabFootprints = useMemo(
+    () => getFloorSlabFootprints(project.objects, project.floors, project.activeFloorId),
+    [project.objects, project.floors, project.activeFloorId]
+  );
 
   // Sync Stage instance into store for PNG export
   useEffect(() => {
@@ -298,6 +320,7 @@ export function DrawingCanvas() {
     const sel = new Set(selectedIds);
     return [...project.objects]
       .filter((obj) => {
+        if ((obj.floorId ?? project.activeFloorId) !== project.activeFloorId) return false;
         if (!obj.visible) return false;
         const layer = layerMap.get(obj.layerId);
         return layer ? layer.visible : true;
@@ -310,7 +333,30 @@ export function DrawingCanvas() {
         if (orderA !== orderB) return orderA - orderB;
         return Number(sel.has(a.id)) - Number(sel.has(b.id));
       });
-  }, [project.objects, layerMap, selectedIds]);
+  }, [project.objects, project.activeFloorId, layerMap, selectedIds]);
+
+  // Show the closest lower floor as a drafting reference while working upstairs.
+  const referenceFloor = useMemo(() => {
+    const activeFloor = project.floors.find((floor) => floor.id === project.activeFloorId);
+    if (!activeFloor) return null;
+    return project.floors
+      .filter((floor) => floor.elevationMm < activeFloor.elevationMm)
+      .sort((a, b) => b.elevationMm - a.elevationMm)[0] ?? null;
+  }, [project.floors, project.activeFloorId]);
+
+  const referenceObjects = useMemo(() => {
+    if (!referenceFloor) return [];
+    return project.objects.filter((obj) => {
+      if ((obj.floorId ?? project.activeFloorId) !== referenceFloor.id || !obj.visible) return false;
+      const layer = layerMap.get(obj.layerId);
+      return layer ? layer.visible : true;
+    });
+  }, [project.objects, project.activeFloorId, referenceFloor, layerMap]);
+
+  const referenceWallTopology = useMemo(
+    () => computeWallTopology(referenceObjects.filter(isWallObject)),
+    [referenceObjects]
+  );
 
   const selectedObjects = useMemo(() => {
     const sel = new Set(selectedIds);
@@ -331,6 +377,17 @@ export function DrawingCanvas() {
     () => computeWallTopology(visibleWalls),
     [visibleWalls]
   );
+
+  const resolveStairPreview = useCallback((point: Point2D, config: typeof stairPlacementConfig) =>
+    resolveStairPlacement(
+      point,
+      config,
+      project.objects.filter(isWallObject),
+      project.objects,
+      project.floors,
+      project.activeFloorId,
+      stairSlabFootprints
+    ), [project.objects, project.floors, project.activeFloorId, stairSlabFootprints]);
 
   const getPointerScreenAndWorld = (): {
     screen: Point2D;
@@ -428,16 +485,18 @@ export function DrawingCanvas() {
       activeTool === "sliding-door" ||
       activeTool === "opening";
 
-    const snap = computeSnap({
-      rawPoint: coords.rawWorld,
-      objects: project.objects,
-      settings: project.settings,
-      effectiveScale,
-      preferWallHosting: isOpeningTool,
-      extraPoints: activeDraft?.points ?? [],
-    });
+    const snap = activeTool === "furniture-asset"
+      ? null
+      : computeSnap({
+          rawPoint: coords.rawWorld,
+          objects: visibleObjects,
+          settings: project.settings,
+          effectiveScale,
+          preferWallHosting: isOpeningTool,
+          extraPoints: activeDraft?.points ?? [],
+        });
 
-    let targetPt = snap.point;
+    let targetPt = snap?.point ?? coords.rawWorld;
     if (
       e.evt.shiftKey &&
       activeDraft &&
@@ -449,19 +508,37 @@ export function DrawingCanvas() {
 
     // Stamp placement (single click)
     if (toolDef.interaction === "stamp") {
-      const newObj = createStampObject(
-        activeTool,
-        targetPt,
-        project.settings,
-        snap.hostWall
-          ? {
-              wallId: snap.hostWall.wall.id,
-              offsetFromWallCenter: snap.hostWall.offsetFromWallCenter,
-              rotation: snap.hostWall.rotation,
-              depth: snap.hostWall.depth,
-            }
-          : undefined
-      );
+      let newObj: PlanObject | null = null;
+      if (activeTool === "furniture-asset") {
+        const selectedAsset = getFurnitureAssetById(
+          useEditorStore.getState().selectedFurnitureAssetId
+        );
+        if (!selectedAsset) {
+          toast.error("Choose a furniture model from the library first.");
+          return;
+        }
+        newObj = createFurnitureFromLibrary(selectedAsset, targetPt.x, targetPt.y);
+      } else {
+        const selectedStyleId = activeTool === "door"
+          ? useEditorStore.getState().selectedDoorStyleId
+          : activeTool === "window"
+            ? useEditorStore.getState().selectedWindowStyleId
+            : undefined;
+        newObj = createStampObject(
+          activeTool,
+          targetPt,
+          project.settings,
+          snap?.hostWall
+            ? {
+                wallId: snap.hostWall.wall.id,
+                offsetFromWallCenter: snap.hostWall.offsetFromWallCenter,
+                rotation: snap.hostWall.rotation,
+                depth: snap.hostWall.depth,
+              }
+            : undefined,
+          getOpeningStyleById(selectedStyleId)
+        );
+      }
       if (newObj) {
         useHistoryStore
           .getState()
@@ -536,6 +613,47 @@ export function DrawingCanvas() {
       return;
     }
 
+    // Configured stairs use their exact footprint and place with one click.
+    if (activeTool === "stairs" && stairPlacementConfig.configuredPlacement) {
+      const placement = resolveStairPreview(targetPt, stairPlacementConfig);
+      if (!placement.valid) {
+        toast.error(placement.warnings[0] ?? "Move the stair inside the connected floor slab.");
+        setStairPreview(placement);
+        return;
+      }
+      const halfWidth = stairPlacementConfig.widthMm / 2;
+      const halfDepth = stairPlacementConfig.depthMm / 2;
+      const corners = [
+        { x: placement.x - halfWidth, y: placement.y - halfDepth },
+        { x: placement.x + halfWidth, y: placement.y + halfDepth },
+      ] as const;
+      const sourceFloor = project.floors.find((floor) => floor.id === stairPlacementConfig.fromFloorId) ??
+        project.floors.find((floor) => floor.id === project.activeFloorId) ?? project.floors[0];
+      const targetFloor = project.floors.find((floor) => floor.id === stairPlacementConfig.toFloorId);
+      const riseMm = targetFloor && sourceFloor
+        ? Math.abs(targetFloor.elevationMm - sourceFloor.elevationMm)
+        : sourceFloor?.floorToFloorHeightMm ?? 2700;
+      const created = createStructureBox("stairs", corners[0], corners[1], stairPlacementConfig);
+      created.x = placement.x;
+      created.y = placement.y;
+      created.rotation = placement.rotation;
+      created.wallAlignmentWallId = placement.wallSnap?.wallId;
+      created.wallAlignmentWallName = placement.wallSnap?.wallName;
+      created.wallAlignmentSide = placement.wallSnap?.side;
+      if (sourceFloor) {
+        created.floorId = targetFloor && targetFloor.elevationMm < sourceFloor.elevationMm
+          ? targetFloor.id
+          : sourceFloor.id;
+        created.elevationMm = 0;
+        created.height = Math.max(1, riseMm);
+        created.stairDirection = targetFloor && targetFloor.elevationMm < sourceFloor.elevationMm ? "down" : "up";
+      }
+      useHistoryStore.getState().executeCommand(createAddObjectsCommand([created], `Add ${created.name}`));
+      useEditorStore.getState().setSelectedIds([created.id]);
+      setStairPreview(null);
+      return;
+    }
+
     // Box tools (Room, Rectangle, Stairs)
     if (toolDef.interaction === "box") {
       if (!activeDraft || activeDraft.points.length === 0) {
@@ -569,7 +687,55 @@ export function DrawingCanvas() {
             );
           useEditorStore.getState().setSelectedIds([created[0].id]);
         } else if (activeTool === "rectangle" || activeTool === "stairs") {
-          const created = createStructureBox(activeTool, start, targetPt);
+          const activeFloor = project.floors.find((floor) => floor.id === project.activeFloorId) ?? project.floors[0];
+          const configuredFromMatchesActive = stairPlacementConfig.fromFloorId === project.activeFloorId;
+          const nextFloor = project.floors.filter((floor) => floor.elevationMm > (activeFloor?.elevationMm ?? 0))
+            .sort((a, b) => a.elevationMm - b.elevationMm)[0];
+          const stairConfig = activeTool === "stairs"
+            ? {
+                ...stairPlacementConfig,
+                fromFloorId: activeFloor?.id ?? project.activeFloorId,
+                toFloorId: configuredFromMatchesActive && stairPlacementConfig.toFloorId
+                  ? stairPlacementConfig.toFloorId
+                  : nextFloor?.id ?? "",
+              }
+            : undefined;
+          const created = createStructureBox(
+            activeTool,
+            start,
+            targetPt,
+            stairConfig
+          );
+          if (activeTool === "stairs") {
+            const sourceFloor = activeFloor;
+            const targetFloor = project.floors.find((floor) => floor.id === stairConfig?.toFloorId);
+            const resolvedConfig = {
+              ...stairConfig!,
+              widthMm: created.width,
+              depthMm: created.depth,
+              rotationDeg: created.rotation,
+            };
+            const placement = resolveStairPreview({ x: created.x, y: created.y }, resolvedConfig);
+            if (!placement.valid) {
+              toast.error(placement.warnings[0] ?? "Move the stair inside the connected floor slab.");
+              setStairPreview(placement);
+              return;
+            }
+            created.x = placement.x;
+            created.y = placement.y;
+            created.rotation = placement.rotation;
+            created.wallAlignmentWallId = placement.wallSnap?.wallId;
+            created.wallAlignmentWallName = placement.wallSnap?.wallName;
+            created.wallAlignmentSide = placement.wallSnap?.side;
+            const riseMm = targetFloor && sourceFloor
+              ? Math.abs(targetFloor.elevationMm - sourceFloor.elevationMm)
+              : sourceFloor?.floorToFloorHeightMm ?? created.height;
+            created.floorId = targetFloor && sourceFloor && targetFloor.elevationMm < sourceFloor.elevationMm
+              ? targetFloor.id
+              : sourceFloor?.id;
+            created.height = Math.max(1, riseMm);
+            created.stairDirection = targetFloor && sourceFloor && targetFloor.elevationMm < sourceFloor.elevationMm ? "down" : "up";
+          }
           useHistoryStore
             .getState()
             .executeCommand(
@@ -651,16 +817,18 @@ export function DrawingCanvas() {
         activeTool === "sliding-door" ||
         activeTool === "opening";
 
-      const snap = computeSnap({
-        rawPoint: coords.rawWorld,
-        objects: project.objects,
-        settings: project.settings,
-        effectiveScale,
-        preferWallHosting: isOpeningTool,
-        extraPoints: activeDraft?.points ?? [],
-      });
+      const snap = activeTool === "furniture-asset"
+        ? null
+        : computeSnap({
+            rawPoint: coords.rawWorld,
+            objects: visibleObjects,
+            settings: project.settings,
+            effectiveScale,
+            preferWallHosting: isOpeningTool,
+            extraPoints: activeDraft?.points ?? [],
+          });
 
-      let targetPt = snap.point;
+      let targetPt = snap?.point ?? coords.rawWorld;
       if (
         e.evt.shiftKey &&
         activeDraft &&
@@ -672,13 +840,43 @@ export function DrawingCanvas() {
 
       useEditorStore
         .getState()
-        .setSnapVisuals(snap.guides, snap.endpointHighlight ?? null, snap.kinds);
+        .setSnapVisuals(snap?.guides ?? [], snap?.endpointHighlight ?? null, snap?.kinds ?? []);
+
+      if (activeTool === "stairs") {
+        let previewConfig: typeof stairPlacementConfig | null = null;
+        let previewPoint = targetPt;
+        if (stairPlacementConfig.configuredPlacement) {
+          previewConfig = stairPlacementConfig;
+        } else if (activeDraft?.points.length) {
+          const start = activeDraft.points[0];
+          const widthMm = Math.abs(targetPt.x - start.x);
+          const depthMm = Math.abs(targetPt.y - start.y);
+          if (widthMm >= 200 && depthMm >= 200) {
+            const sourceFloor = project.floors.find((floor) => floor.id === project.activeFloorId) ?? project.floors[0];
+            const nextFloor = project.floors.filter((floor) => floor.elevationMm > (sourceFloor?.elevationMm ?? 0))
+              .sort((a, b) => a.elevationMm - b.elevationMm)[0];
+            previewConfig = {
+              ...stairPlacementConfig,
+              widthMm,
+              depthMm,
+              fromFloorId: sourceFloor?.id ?? project.activeFloorId,
+              toFloorId: stairPlacementConfig.fromFloorId === project.activeFloorId && stairPlacementConfig.toFloorId
+                ? stairPlacementConfig.toFloorId
+                : nextFloor?.id ?? "",
+            };
+            previewPoint = { x: (start.x + targetPt.x) / 2, y: (start.y + targetPt.y) / 2 };
+          }
+        }
+        setStairPreview(previewConfig ? resolveStairPreview(previewPoint, previewConfig) : null);
+      } else {
+        setStairPreview(null);
+      }
 
       setDraft((prev) => ({
         tool: activeTool,
         points: prev?.tool === activeTool ? prev.points : [],
         currentPoint: targetPt,
-        hostPreview: snap.hostWall
+        hostPreview: snap?.hostWall
           ? {
               x: snap.point.x,
               y: snap.point.y,
@@ -779,6 +977,7 @@ export function DrawingCanvas() {
         onMouseLeave={() => {
           useEditorStore.getState().setCursorWorldMm(null);
           useEditorStore.getState().setSnapVisuals([], null, []);
+          setStairPreview(null);
         }}
       >
         <Grid
@@ -790,11 +989,36 @@ export function DrawingCanvas() {
           viewportHeight={viewportSize.height}
         />
 
+        <ReferenceImageLayer image={project.referenceImage} />
+
         <AutoLoopsFloorLayer
           loops={wallTopology.loops}
           rooms={visibleRooms}
           roomsLayerVisible={layerMap.get("room-labels")?.visible ?? true}
         />
+
+        {referenceFloor && referenceObjects.length > 0 && (
+          <Layer listening={false}>
+            <Group opacity={0.24} listening={false}>
+              {referenceObjects.map((obj) => (
+                <PlanObjectNode
+                  key={`reference-${obj.id}`}
+                  obj={obj}
+                  scale={effectiveScale}
+                  settings={project.settings}
+                  isSelected={false}
+                  isLayerLocked
+                  canSelectAndDrag={false}
+                  wallRenderGeometry={
+                    isWallObject(obj)
+                      ? referenceWallTopology.renderByWallId.get(obj.id)
+                      : undefined
+                  }
+                />
+              ))}
+            </Group>
+          </Layer>
+        )}
 
         <Layer ref={objectsLayerRef}>
           {visibleObjects.map((obj) => (
@@ -835,6 +1059,8 @@ export function DrawingCanvas() {
           draft={activeDraft}
           zoom={zoom}
           settings={project.settings}
+          furniturePreview={furniturePreview}
+          stairPreview={stairPreview}
         />
 
         <SelectionLayer

@@ -140,6 +140,9 @@ export function createUpdateObjectsCommand(
   return {
     id: nanoid(8),
     label,
+    coalesceKey: updates.length === 1
+      ? `object:${updates[0].id}:${Object.keys(updates[0].after).sort().join(",")}`
+      : undefined,
     execute: () => {
       useProjectStore
         .getState()

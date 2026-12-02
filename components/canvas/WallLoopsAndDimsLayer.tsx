@@ -108,9 +108,11 @@ export function WallLoopsAndDimsLayer({
   roomsLayerVisible: boolean;
   dimensionsLayerVisible: boolean;
 }) {
-  const fontSize = Math.max(11 / scale, 92);
-  const labelFontSize = Math.max(12 / scale, 120);
-  const areaFontSize = Math.max(11.5 / scale, 110);
+  // Keep annotation text at a stable screen size. A large world-space minimum
+  // made labels several times larger than intended at the sample plan's zoom.
+  const fontSize = 11 / Math.max(scale, 0.01);
+  const labelFontSize = 12 / Math.max(scale, 0.01);
+  const areaFontSize = 11 / Math.max(scale, 0.01);
   const strokeW = 1 / scale;
   const tickLen = 5.5 / scale;
 
@@ -136,7 +138,8 @@ export function WallLoopsAndDimsLayer({
       );
 
       for (const edge of loop.wallInteriorSides) {
-        if (edge.lengthMm < 100) continue;
+        // Short junction fragments cannot carry a readable dimension label.
+        if (edge.lengthMm < 550) continue;
         const subKey = `${edge.subId}:${edge.side}`;
         if (annotatedSubKeys.has(subKey)) continue;
 
@@ -174,7 +177,7 @@ export function WallLoopsAndDimsLayer({
           const leftAnnotated = annotatedSubKeys.has(`${seg.subId}:left`);
           const rightAnnotated = annotatedSubKeys.has(`${seg.subId}:right`);
           if (leftAnnotated || rightAnnotated) continue;
-          if (seg.leftLengthMm < 120) continue;
+          if (seg.leftLengthMm < 550) continue;
 
           const p1 = seg.polyPoints[0];
           const p2 = seg.polyPoints[1];
@@ -193,7 +196,7 @@ export function WallLoopsAndDimsLayer({
             offsetMm: Math.max(165, 16 / scale),
           });
         }
-      } else if (!annotatedParentWalls.has(wall.id) && wall.width >= 120) {
+      } else if (!annotatedParentWalls.has(wall.id) && wall.width >= 550) {
         const { start, end } = getWallEndpoints(wall);
         const dx = end.x - start.x;
         const dy = end.y - start.y;

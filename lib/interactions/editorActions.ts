@@ -62,8 +62,9 @@ export function actionRedo(): void {
 }
 
 export function actionSelectAll(): void {
-  const { objects, layers } = useProjectStore.getState().project;
-  const ids = getSelectAllIds(objects, layers);
+  const { objects, layers, activeFloorId } = useProjectStore.getState().project;
+  const floorObjects = objects.filter((object) => (object.floorId ?? activeFloorId) === activeFloorId);
+  const ids = getSelectAllIds(floorObjects, layers);
   useEditorStore.getState().setSelectedIds(ids);
   if (ids.length > 0) {
     toast.message(`Selected ${ids.length} object(s)`);

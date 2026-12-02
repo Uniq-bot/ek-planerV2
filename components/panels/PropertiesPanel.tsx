@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { nanoid } from "nanoid";
-import { Copy, Eye, EyeOff, Lock, Scan, Trash2, Unlock } from "lucide-react";
+import { toast } from "sonner";
+import { Copy, Eye, EyeOff, Lock, PencilRuler, Scan, Trash2, Unlock } from "lucide-react";
 import {
   isElectricalObject,
   isFurnitureObject,
@@ -16,11 +17,17 @@ import {
   type DoorSwingDirection,
   type FurnitureShape,
   type PlanObject,
+  type StairDesignValues,
   type WallMaterial,
+  type WallMaterialAssignment,
+  type WallMaterialType,
 } from "@/types/objects";
 import type { MeasurementUnit } from "@/types/project";
-import { getUnitStepInput, mmToUnit, unitToMm } from "@/lib/measurements/units";
+import { mmToUnit, unitToMm } from "@/lib/measurements/units";
 import { computeOpeningWorldPose } from "@/lib/geometry/wall";
+import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
+import { doorStyles, getOpeningStyleById, windowStyles } from "@/lib/openings/styles";
+import { getLegacyWallMaterial, makeWallMaterialAssignment } from "@/lib/wallTextures/assignment";
 import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
 import { useHistoryStore } from "@/store/historyStore";
@@ -31,6 +38,8 @@ import {
   createUpdateObjectsCommand,
 } from "@/lib/commands/historyCommands";
 import { Button } from "@/components/ui/button";
+import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
+import { StairDesignerDialog } from "@/components/tools/StairDesignerDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -41,6 +50,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+
+const STAIR_OPENING_GEOMETRY_KEYS = new Set([
+  "x", "y", "width", "depth", "height", "elevationMm", "rotation", "floorId",
+  "stairShape", "stepCount", "stepDepthMm", "landingCount", "spiralOuterRadiusMm",
+  "centralPoleEnabled", "centralPoleRadiusMm", "fromFloorId", "toFloorId",
+  "openingAuto", "openingClearanceMm", "stairOpeningShape", "openingOffsetXmm", "openingOffsetYmm",
+  "openingRotationDeg",
+]);
 
 function CommittedNumberField({
   label,
@@ -60,6 +77,7 @@ function CommittedNumberField({
   onCommitValue: (parsed: number) => void;
 }) {
   const [editingText, setEditingText] = useState<string | null>(null);
+  const initialValueRef = useRef(displayValue);
   const shownValue = editingText !== null ? editingText : String(displayValue);
 
   const commit = () => {
@@ -85,14 +103,26 @@ function CommittedNumberField({
         min={min}
         max={max}
         value={shownValue}
-        onFocus={() => setEditingText(String(displayValue))}
-        onChange={(e) => setEditingText(e.target.value)}
+        onFocus={() => {
+          initialValueRef.current = displayValue;
+          setEditingText(String(displayValue));
+        }}
+        onChange={(e) => {
+          const next = e.target.value;
+          setEditingText(next);
+          if (next.trim() !== "" && Number.isFinite(Number(next))) {
+            onCommitValue(Number(next));
+          }
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             commit();
             (e.target as HTMLInputElement).blur();
           } else if (e.key === "Escape") {
+            if (editingText !== null && Number.isFinite(Number(editingText))) {
+              onCommitValue(initialValueRef.current);
+            }
             setEditingText(null);
             (e.target as HTMLInputElement).blur();
           }
@@ -100,6 +130,35 @@ function CommittedNumberField({
         className="font-mono tabular-nums"
       />
     </div>
+  );
+}
+
+function LiveTextField({
+  value,
+  onChangeValue,
+}: {
+  value: string;
+  onChangeValue: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<{ baseValue: string; text: string } | null>(null);
+  const text = draft?.baseValue === value ? draft.text : value;
+  return (
+    <Input
+      value={text}
+      onChange={(event) => {
+        const next = event.target.value;
+        setDraft({ baseValue: value, text: next });
+        if (next.trim() !== "" && next !== value) onChangeValue(next);
+      }}
+      onBlur={() => {
+        const trimmed = text.trim();
+        if (trimmed && trimmed !== value) onChangeValue(trimmed);
+        else if (!trimmed) setDraft(null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+      }}
+    />
   );
 }
 
@@ -123,14 +182,14 @@ function DimensionField({
   onCommitMm: (mm: number) => void;
 }) {
   const displayVal = Number(
-    mmToUnit(valueMm, unit).toFixed(unit === "m" ? 3 : 1)
+    mmToUnit(valueMm, unit).toFixed(unit === "m" ? 5 : unit === "cm" ? 3 : 2)
   );
   return (
     <CommittedNumberField
       label={label}
       suffix={unit}
       displayValue={displayVal}
-      step={stepInput ?? getUnitStepInput(unit)}
+      step={stepInput ?? (unit === "mm" ? 0.01 : unit === "cm" ? 0.001 : 0.00001)}
       min={mmToUnit(minMm, unit)}
       max={maxMm === undefined ? undefined : mmToUnit(maxMm, unit)}
       onCommitValue={(num) => {
@@ -141,14 +200,14 @@ function DimensionField({
         ) {
           return;
         }
-        const roundedMm = Math.round(rawMm);
+        const roundedMm = Math.round(rawMm * 100) / 100;
         if (rejectInvalid && (roundedMm < minMm || (maxMm !== undefined && roundedMm > maxMm))) {
           return;
         }
         const mm = maxMm === undefined
           ? Math.max(minMm, roundedMm)
           : Math.max(minMm, Math.min(maxMm, roundedMm));
-        if (mm !== Math.round(valueMm)) {
+        if (mm !== valueMm) {
           onCommitMm(mm);
         }
       }}
@@ -172,6 +231,7 @@ function RawNumberField({
   onCommit: (val: number) => void;
 }) {
   return (
+    <div className="space-y-1">
     <CommittedNumberField
       label={label}
       suffix={suffix}
@@ -184,10 +244,48 @@ function RawNumberField({
         }
       }}
     />
+    {label === "Rotation" && (
+      <input
+        aria-label="Rotation slider"
+        type="range"
+        min={0}
+        max={360}
+        step={0.01}
+        value={((value % 360) + 360) % 360}
+        onChange={(event) => onCommit(Number(event.target.value))}
+        className="h-4 w-full accent-blue-600"
+      />
+    )}
+    </div>
   );
 }
 
 const MAX_OBJECT_HEIGHT_MM = 20_000;
+
+function wallMaterialTypeForLegacyMaterial(material: WallMaterial): WallMaterialType {
+  if (material === "drywall") return "paint";
+  if (material === "glass") return "other";
+  return material;
+}
+
+function wallMaterialForEditor(wall: Extract<PlanObject, { type: "wall" }>): WallMaterialAssignment {
+  if (wall.wallMaterial) return wall.wallMaterial;
+  return makeWallMaterialAssignment(
+    `legacy-${wall.id}`,
+    null,
+    wallMaterialTypeForLegacyMaterial(wall.material),
+    { scaleX: 2, scaleY: 2, roughness: wall.material === "glass" ? 0.18 : 0.9 }
+  );
+}
+
+function stairFinishForEditor(stair: { id: string; stairFinish?: WallMaterialAssignment }): WallMaterialAssignment {
+  return stair.stairFinish ?? makeWallMaterialAssignment(
+    `stair-${stair.id}`,
+    null,
+    "wood",
+    { scaleX: 0.5, scaleY: 0.5, roughness: 0.74 }
+  );
+}
 
 function getHeightLimits(
   obj: PlanObject,
@@ -205,14 +303,14 @@ function getHeightLimits(
     return { minMm: Math.min(100, maxMm), maxMm };
   }
 
-  if (isFurnitureObject(obj)) return { minMm: 50, maxMm: 10_000 };
+  if (isFurnitureObject(obj)) return { minMm: 60, maxMm: 10_000 };
   if (isStructureObject(obj)) {
     return obj.type === "line" ? null : { minMm: 50, maxMm: MAX_OBJECT_HEIGHT_MM };
   }
   if (isLandscapeObject(obj)) {
     return obj.type === "path"
-      ? { minMm: 5, maxMm: 1_000 }
-      : { minMm: 50, maxMm: MAX_OBJECT_HEIGHT_MM };
+      ? { minMm: 25, maxMm: 1_000 }
+      : { minMm: 120, maxMm: MAX_OBJECT_HEIGHT_MM };
   }
   return null;
 }
@@ -350,6 +448,14 @@ function CanvasSettingsPanel() {
             onCommitMm={(mm) => updateSettings({ defaultWallThicknessMm: mm })}
           />
         </div>
+        <WallMaterialPicker
+          heading="Default wall finish"
+          assignment={settings.defaultWallMaterial}
+          onChange={(defaultWallMaterial) => updateSettings({ defaultWallMaterial })}
+        />
+        <p className="-mt-1 text-[10px] text-slate-400">
+          Used for walls created from now on.
+        </p>
 
         <div className="space-y-1">
           <Label>Canvas Tone</Label>
@@ -380,7 +486,9 @@ function CanvasSettingsPanel() {
 }
 
 export function PropertiesPanel() {
+  const [stairDesignerOpen, setStairDesignerOpen] = useState(false);
   const project = useProjectStore((s) => s.project);
+  const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
   const selectedIds = useEditorStore((s) => s.selectedIds);
   const setSelectedIds = useEditorStore((s) => s.setSelectedIds);
   const zoomToSelected = useEditorStore((s) => s.zoomToSelected);
@@ -401,6 +509,9 @@ export function PropertiesPanel() {
       name: `${o.name} Copy`,
       x: o.x + 250,
       y: o.y + 250,
+      ...(isWallObject(o) && o.wallMaterial
+        ? { wallMaterial: { ...o.wallMaterial, materialId: nanoid(10) } }
+        : {}),
       ...(isOpeningObject(o) ? { hostWallId: null } : {}),
     })) as PlanObject[];
     executeCommand(createAddObjectsCommand(clones, "Duplicate objects"));
@@ -481,6 +592,9 @@ export function PropertiesPanel() {
 
   const obj = selectedObjects[0];
   const { unit } = project.settings;
+  const openingStyles = isOpeningObject(obj)
+    ? obj.type === "window" ? windowStyles : doorStyles
+    : [];
   const heightLimits = getHeightLimits(obj, project.objects);
   const roomFloor = isRoomObject(obj)
     ? project.floors.find((floor) => floor.id === obj.floorId) ??
@@ -488,7 +602,27 @@ export function PropertiesPanel() {
       project.floors[0]
     : undefined;
 
-  const commitPatch = (patch: Partial<PlanObject>, label = `Edit ${obj.name}`) => {
+  const commitPatch = (patch: Partial<PlanObject>, label = `Edit ${obj.name}`): boolean => {
+    if (
+      obj.type === "stairs" &&
+      Object.keys(patch).some((key) => STAIR_OPENING_GEOMETRY_KEYS.has(key))
+    ) {
+      const candidate = { ...obj, ...patch } as typeof obj;
+      if (candidate.openingAuto !== false) {
+        const placement = resolveExistingStairPlacement(
+          candidate,
+          project.objects,
+          project.floors,
+          project.activeFloorId,
+          project.layers
+        );
+        if (!placement.openingWithinSlab) {
+          toast.error(placement.warnings.find((warning) => warning.includes("Opening extends beyond")) ??
+            "Keep the stair opening inside the connected floor slab.");
+          return false;
+        }
+      }
+    }
     const before: Partial<PlanObject> = {};
     for (const key of Object.keys(patch) as Array<keyof PlanObject>) {
       (before as Record<string, unknown>)[key] = obj[key];
@@ -496,6 +630,7 @@ export function PropertiesPanel() {
     executeCommand(
       createUpdateObjectsCommand([{ id: obj.id, before, after: patch }], label)
     );
+    return true;
   };
 
   return (
@@ -509,6 +644,7 @@ export function PropertiesPanel() {
           <h3 className="mt-1 truncate font-semibold text-slate-900">
             {obj.name}
           </h3>
+          <div className="mt-0.5 truncate font-mono text-[9px] text-slate-400">ID · {obj.id}</div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <Button
@@ -559,17 +695,7 @@ export function PropertiesPanel() {
       <div className="space-y-2.5">
         <div className="space-y-1">
           <Label>Name</Label>
-          <Input
-            key={obj.id + obj.name}
-            defaultValue={obj.name}
-            onBlur={(e) => {
-              const v = e.target.value.trim();
-              if (v && v !== obj.name) commitPatch({ name: v });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-          />
+          <LiveTextField value={obj.name} onChangeValue={(name) => commitPatch({ name })} />
         </div>
 
         <div className="space-y-1">
@@ -659,12 +785,57 @@ export function PropertiesPanel() {
               </Select>
             </div>
           </div>
+          <WallMaterialPicker
+            assignment={wallMaterialForEditor(obj)}
+            onChange={(wallMaterial) => commitPatch({
+              wallMaterial,
+              material: wallMaterial.textureAssetId
+                ? getLegacyWallMaterial(wallMaterial.materialType)
+                : obj.material,
+            }, "Change wall finish")}
+          />
         </div>
       )}
 
       {/* Opening Properties (Door, Window, Sliding Door, Opening) */}
       {isOpeningObject(obj) && (
         <div className="space-y-2.5 border-t border-slate-100 pt-3">
+          <div className="space-y-1">
+            <Label>Style</Label>
+            <Select
+              value={obj.styleId ?? "custom"}
+              onValueChange={(styleId) => {
+                const style = getOpeningStyleById(styleId);
+                if (!style) return;
+                const patch: Partial<PlanObject> = {
+                  styleId,
+                  type: style.objectType,
+                  name: style.name,
+                  width: style.widthMm,
+                  height: style.heightMm,
+                  sillHeight: style.sillMm,
+                  elevationMm: style.sillMm,
+                };
+                if (obj.hostWallId) {
+                  const host = project.objects.find((candidate) => candidate.id === obj.hostWallId);
+                  if (host && isWallObject(host)) {
+                    const pose = computeOpeningWorldPose(host, obj.offsetFromWallCenter, style.widthMm);
+                    patch.x = pose.x;
+                    patch.y = pose.y;
+                    patch.offsetFromWallCenter = pose.clampedOffset;
+                    patch.depth = host.depth;
+                  }
+                }
+                commitPatch(patch, "Change opening style");
+              }}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="custom">Custom dimensions</SelectItem>
+                {openingStyles.map((style) => <SelectItem key={style.id} value={style.id}>{style.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Width"
@@ -914,17 +1085,7 @@ export function PropertiesPanel() {
         <div className="space-y-2.5 border-t border-slate-100 pt-3">
           <div className="space-y-1">
             <Label>Label Text</Label>
-            <Input
-              key={obj.id + obj.text}
-              defaultValue={obj.text}
-              onBlur={(e) => {
-                const v = e.target.value;
-                if (v !== obj.text) commitPatch({ text: v });
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              }}
-            />
+            <LiveTextField value={obj.text} onChangeValue={(text) => commitPatch({ text })} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
@@ -963,14 +1124,24 @@ export function PropertiesPanel() {
               valueMm={obj.width}
               unit={unit}
               minMm={20}
-              onCommitMm={(width) => commitPatch({ width })}
+              onCommitMm={(width) => commitPatch({
+                width,
+                ...(obj.type === "stairs" && obj.stairShape === "spiral"
+                  ? { spiralOuterRadiusMm: Math.min(width, obj.depth) / 2 }
+                  : {}),
+              })}
             />
             <DimensionField
               label="Depth"
               valueMm={obj.depth}
               unit={unit}
               minMm={10}
-              onCommitMm={(depth) => commitPatch({ depth })}
+              onCommitMm={(depth) => commitPatch({
+                depth,
+                ...(obj.type === "stairs" && obj.stairShape === "spiral"
+                  ? { spiralOuterRadiusMm: Math.min(obj.width, depth) / 2 }
+                  : {}),
+              })}
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -1007,15 +1178,163 @@ export function PropertiesPanel() {
               />
             )}
           </div>
-          {isStructureObject(obj) && obj.type === "stairs" && (
-            <RawNumberField
-              label="Step Count"
-              value={obj.stepCount ?? 12}
-              step={1}
-              allowNegative={false}
-              onCommit={(stepCount) => commitPatch({ stepCount })}
-            />
-          )}
+          {isStructureObject(obj) && obj.type === "stairs" && (() => {
+            const fromFloorId = obj.fromFloorId ?? obj.floorId ?? project.activeFloorId;
+            const fromFloor = project.floors.find((floor) => floor.id === fromFloorId) ?? project.floors[0];
+            const nextFloor = project.floors.filter((floor) => floor.id !== fromFloor?.id).sort((a, b) =>
+              Math.abs(a.elevationMm - (fromFloor?.elevationMm ?? 0)) - Math.abs(b.elevationMm - (fromFloor?.elevationMm ?? 0))
+            )[0];
+            const toFloor = project.floors.find((floor) => floor.id === obj.toFloorId) ?? nextFloor;
+            const stairRiseMm = fromFloor && toFloor
+              ? Math.abs(toFloor.elevationMm - fromFloor.elevationMm)
+              : fromFloor?.floorToFloorHeightMm ?? obj.height;
+            const values: StairDesignValues = {
+              stairShape: obj.stairShape ?? "straight",
+              stepCount: obj.stepCount ?? 15,
+              stepDepthMm: obj.stepDepthMm ?? 240,
+              landingCount: obj.landingCount ?? 1,
+              widthMm: obj.width,
+              depthMm: obj.depth,
+              fromFloorId,
+              toFloorId: obj.toFloorId ?? nextFloor?.id ?? "",
+              spiralOuterRadiusMm: obj.spiralOuterRadiusMm ?? Math.min(obj.width, obj.depth) / 2 - 100,
+              spiralInnerRadiusMm: obj.spiralInnerRadiusMm ?? (obj.centralPoleRadiusMm ?? 80) + 35,
+              spiralTurns: obj.spiralTurns ?? 1,
+              clockwise: obj.clockwise ?? true,
+              treadThicknessMm: obj.treadThicknessMm ?? 50,
+              centralPoleEnabled: obj.centralPoleEnabled ?? true,
+              centralPoleRadiusMm: obj.centralPoleRadiusMm ?? 80,
+              centralPoleMaterial: obj.centralPoleMaterial ?? "steel",
+              outerRailingEnabled: obj.outerRailingEnabled ?? true,
+              leftRailingEnabled: obj.leftRailingEnabled ?? true,
+              rightRailingEnabled: obj.rightRailingEnabled ?? true,
+              innerRailingEnabled: obj.innerRailingEnabled ?? false,
+              railingStyle: obj.railingStyle ?? "vertical-metal",
+              railingMaterial: obj.railingMaterial ?? "stainless",
+              railingColor: obj.railingColor ?? "#475569",
+              glassOpacity: obj.glassOpacity ?? 0.34,
+              railingHeightMm: obj.railingHeightMm ?? 900,
+              balusterSpacingMm: obj.balusterSpacingMm ?? 110,
+              handrailThicknessMm: obj.handrailThicknessMm ?? 45,
+              openingAuto: obj.openingAuto ?? true,
+              openingClearanceMm: obj.openingClearanceMm ?? 100,
+              stairOpeningShape: obj.stairOpeningShape ?? "circle",
+              wallAlignmentAuto: obj.wallAlignmentAuto ?? true,
+              manualPositionOverride: obj.manualPositionOverride ?? false,
+              wallAlignmentMode: obj.wallAlignmentMode ?? "auto",
+              wallSnapDistanceMm: obj.wallSnapDistanceMm ?? 700,
+              wallClearanceMm: obj.wallClearanceMm ?? 80,
+              headroomClearanceMm: obj.headroomClearanceMm ?? 2100,
+              openingOffsetXmm: obj.openingOffsetXmm ?? 0,
+              openingOffsetYmm: obj.openingOffsetYmm ?? 0,
+              openingRotationDeg: obj.openingRotationDeg ?? 0,
+              rotationDeg: obj.rotation,
+            };
+            const applyStair = (next: StairDesignValues) => {
+              const from = project.floors.find((floor) => floor.id === next.fromFloorId);
+              const to = project.floors.find((floor) => floor.id === next.toFloorId);
+              if (!from) return;
+              const baseFloor = to && to.elevationMm < from.elevationMm ? to : from;
+              const riseMm = to ? Math.abs(to.elevationMm - from.elevationMm) : from.floorToFloorHeightMm;
+              const slabFootprints = getFloorSlabFootprints(project.objects, project.floors, project.activeFloorId);
+              const placement = resolveStairPlacement(
+                { x: obj.x, y: obj.y },
+                { ...next, rotationDeg: next.rotationDeg ?? obj.rotation },
+                project.objects.filter(isWallObject),
+                project.objects.filter((candidate) => candidate.id !== obj.id),
+                project.floors,
+                project.activeFloorId,
+                slabFootprints
+              );
+              const useWallSnap = placement.wallSnap && placement.valid && next.wallAlignmentAuto !== false && !next.manualPositionOverride;
+              const committed = commitPatch({
+                stairShape: next.stairShape,
+                stepCount: next.stepCount,
+                stepDepthMm: next.stepDepthMm,
+                landingCount: next.landingCount,
+                width: next.widthMm,
+                depth: next.depthMm,
+                fromFloorId: next.fromFloorId,
+                toFloorId: next.toFloorId,
+                spiralOuterRadiusMm: next.spiralOuterRadiusMm,
+                spiralInnerRadiusMm: next.spiralInnerRadiusMm,
+                spiralTurns: next.spiralTurns,
+                clockwise: next.clockwise,
+                treadThicknessMm: next.treadThicknessMm,
+                centralPoleEnabled: next.centralPoleEnabled,
+                centralPoleRadiusMm: next.centralPoleRadiusMm,
+                centralPoleMaterial: next.centralPoleMaterial,
+                outerRailingEnabled: next.outerRailingEnabled,
+                leftRailingEnabled: next.leftRailingEnabled,
+                rightRailingEnabled: next.rightRailingEnabled,
+                innerRailingEnabled: next.innerRailingEnabled,
+                railingStyle: next.railingStyle,
+                railingMaterial: next.railingMaterial,
+                railingColor: next.railingColor,
+                glassOpacity: next.glassOpacity,
+                railingHeightMm: next.railingHeightMm,
+                balusterSpacingMm: next.balusterSpacingMm,
+                handrailThicknessMm: next.handrailThicknessMm,
+                openingAuto: next.openingAuto,
+                openingClearanceMm: next.openingClearanceMm,
+                stairOpeningShape: next.stairOpeningShape,
+                wallAlignmentAuto: next.wallAlignmentAuto,
+                manualPositionOverride: next.manualPositionOverride,
+                wallAlignmentMode: next.wallAlignmentMode,
+                wallSnapDistanceMm: next.wallSnapDistanceMm,
+                wallClearanceMm: next.wallClearanceMm,
+                headroomClearanceMm: next.headroomClearanceMm,
+                openingOffsetXmm: next.openingOffsetXmm,
+                openingOffsetYmm: next.openingOffsetYmm,
+                openingRotationDeg: next.openingRotationDeg,
+                x: useWallSnap ? placement.x : obj.x,
+                y: useWallSnap ? placement.y : obj.y,
+                rotation: useWallSnap ? placement.rotation : next.rotationDeg ?? obj.rotation,
+                wallAlignmentWallId: useWallSnap ? placement.wallSnap?.wallId : undefined,
+                wallAlignmentWallName: useWallSnap ? placement.wallSnap?.wallName : undefined,
+                wallAlignmentSide: useWallSnap ? placement.wallSnap?.side : undefined,
+                floorId: baseFloor.id,
+                height: Math.max(1, riseMm),
+                elevationMm: 0,
+                stairDirection: to && to.elevationMm < from.elevationMm ? "down" : "up",
+              }, "Design stair");
+              if (!committed) return;
+              if (project.activeFloorId !== baseFloor.id) setActiveFloor(baseFloor.id);
+              setStairDesignerOpen(false);
+            };
+
+            return (
+              <div className="space-y-2">
+                <div className="rounded-md bg-slate-50 px-2 py-1.5 text-[10px] text-slate-600">
+                  <span className="font-medium">{fromFloor?.name ?? "Start level"}</span>
+                  <span className="px-1">→</span>
+                  <span className="font-medium">{toFloor?.name ?? "Default story height"}</span>
+                  <span className="float-right">{Math.round(stairRiseMm)} mm rise</span>
+                </div>
+                <div className="rounded-md border border-slate-100 px-2 py-1.5 text-[10px] text-slate-600">
+                  <span className="font-medium">Detected wall</span>
+                  <span className="float-right">{obj.wallAlignmentWallId && project.objects.some((candidate) => candidate.id === obj.wallAlignmentWallId) ? obj.wallAlignmentWallName ?? "Aligned wall" : "No wall snap"}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <RawNumberField label="Risers" value={obj.stepCount ?? 15} step={1} allowNegative={false} onCommit={(stepCount) => commitPatch({ stepCount: Math.max(1, Math.round(stepCount)) })} />
+                  <DimensionField label="Going" valueMm={obj.stepDepthMm ?? 240} unit={unit} minMm={50} maxMm={1000} onCommitMm={(stepDepthMm) => commitPatch({ stepDepthMm })} />
+                </div>
+                <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setStairDesignerOpen(true)}>
+                  <PencilRuler className="h-3.5 w-3.5" /> Edit stair design
+                </Button>
+                {stairDesignerOpen && <StairDesignerDialog key={obj.id} open={stairDesignerOpen} onOpenChange={setStairDesignerOpen} floors={project.floors} initialValues={values} onApply={applyStair} />}
+                <WallMaterialPicker
+                  heading="Stair texture"
+                  surfaceLabel="Tread finish"
+                  assignment={stairFinishForEditor(obj)}
+                  onChange={(stairFinish) => commitPatch({
+                    stairFinish,
+                    material: stairFinish.textureAssetId ? getLegacyWallMaterial(stairFinish.materialType) : obj.material,
+                  }, "Change stair texture")}
+                />
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type Konva from "konva";
 import { Circle, Layer, Rect, Transformer } from "react-konva";
+import { toast } from "sonner";
 import {
   isWallObject,
   type PlanObject,
@@ -10,7 +11,7 @@ import {
   type WallObject,
 } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
-import { distanceBetween } from "@/lib/geometry/math";
+import { distanceBetween, normalizeAngleDeg } from "@/lib/geometry/math";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import {
   buildHostedOpeningUpdates,
@@ -18,7 +19,8 @@ import {
   wallGeometryFromEndpoints,
 } from "@/lib/geometry/wall";
 import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
-import { computeSnap } from "@/lib/snapping/snapEngine";
+import { computeSnap, DRAG_SNAP_GRID_MM } from "@/lib/snapping/snapEngine";
+import { resolveExistingStairPlacement } from "@/lib/floors/stairPlacement";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
@@ -226,6 +228,7 @@ export function SelectionLayer({
       objects: allObjects,
       settings,
       effectiveScale: scale,
+      gridSizeMm: DRAG_SNAP_GRID_MM,
       excludeIds: info.excludeIds,
       extraPoints: info.connected.map((c) => c.fixedAnchor),
     });
@@ -283,6 +286,89 @@ export function SelectionLayer({
       );
   };
 
+  const handleSelectionTransformEnd = () => {
+    const nodes = trRef.current?.nodes() ?? [];
+    const currentObjects = useProjectStore.getState().project.objects;
+    const updates: ObjectUpdateEntry[] = [];
+    const precise = (value: number) => Math.round(value * 100) / 100;
+    for (const node of nodes) {
+      const obj = currentObjects.find((candidate) => candidate.id === node.id());
+      if (!obj) continue;
+      const scaleX = node.scaleX();
+      const scaleY = node.scaleY();
+      node.scaleX(1);
+      node.scaleY(1);
+      updates.push({
+        id: obj.id,
+        before: {
+          x: obj.x,
+          y: obj.y,
+          width: obj.width,
+          depth: obj.depth,
+          rotation: obj.rotation,
+          ...(obj.type === "stairs" && obj.stairShape === "spiral"
+            ? { spiralOuterRadiusMm: obj.spiralOuterRadiusMm ?? Math.min(obj.width, obj.depth) / 2 }
+            : {}),
+        },
+        after: {
+          x: precise(node.x()),
+          y: precise(node.y()),
+          width: Math.max(40, precise(obj.width * scaleX)),
+          depth: Math.max(20, precise(obj.depth * scaleY)),
+          rotation: precise(normalizeAngleDeg(node.rotation())),
+          ...(obj.type === "stairs" && obj.stairShape === "spiral"
+            ? {
+                spiralOuterRadiusMm: precise((obj.spiralOuterRadiusMm ?? Math.min(obj.width, obj.depth) / 2) * Math.min(Math.abs(scaleX), Math.abs(scaleY))),
+                spiralInnerRadiusMm: precise((obj.spiralInnerRadiusMm ?? 115) * Math.min(Math.abs(scaleX), Math.abs(scaleY))),
+                centralPoleRadiusMm: precise((obj.centralPoleRadiusMm ?? 80) * Math.min(Math.abs(scaleX), Math.abs(scaleY))),
+              }
+            : {}),
+        },
+      });
+    }
+    if (updates.length > 0) {
+      const project = useProjectStore.getState().project;
+      const invalidStair = updates.flatMap((update) => {
+        const original = currentObjects.find((candidate) => candidate.id === update.id);
+        if (original?.type !== "stairs") return [];
+        const stair = { ...original, ...update.after } as typeof original;
+        if (stair.openingAuto === false) return [];
+        const placement = resolveExistingStairPlacement(
+          stair,
+          currentObjects,
+          project.floors,
+          project.activeFloorId,
+          project.layers
+        );
+        return placement.openingWithinSlab ? [] : [{
+          id: stair.id,
+          message: placement.warnings.find((warning) => warning.includes("Opening extends beyond")) ??
+            "Keep the stair opening inside the connected floor slab.",
+        }];
+      })[0];
+
+      if (invalidStair) {
+        for (const node of nodes) {
+          const original = currentObjects.find((candidate) => candidate.id === node.id());
+          if (original) {
+            node.x(original.x);
+            node.y(original.y);
+            node.rotation(original.rotation);
+          }
+          node.scaleX(1);
+          node.scaleY(1);
+        }
+        trRef.current?.getLayer()?.batchDraw();
+        toast.error(invalidStair.message);
+        return;
+      }
+
+      useHistoryStore.getState().executeCommand(
+        createUpdateObjectsCommand(updates, updates.length > 1 ? "Transform selection" : "Transform object")
+      );
+    }
+  };
+
   const wallEndpoints = singleWall ? getWallEndpoints(singleWall) : null;
   const handleRadius = 5.5 / scale;
   const diamondSize = 8 / scale;
@@ -300,6 +386,7 @@ export function SelectionLayer({
         anchorFill="#FFFFFF"
         rotationSnaps={[0, 45, 90, 135, 180, -45, -90, -135]}
         rotationSnapTolerance={5}
+        onTransformEnd={handleSelectionTransformEnd}
       />
 
       {singleWall && wallEndpoints && (

@@ -257,7 +257,7 @@ export function FurnitureNode({ obj, scale, isSelected }: FurnitureNodeProps) {
   }
 
   // Default Table / L-Shape
-  const fontSize = Math.max(10 / scale, 85);
+  const fontSize = 10 / Math.max(scale, 0.01);
   return (
     <Group>
       <Rect

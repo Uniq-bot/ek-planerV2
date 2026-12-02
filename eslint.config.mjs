@@ -11,6 +11,8 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    // Vendored Draco decoders are generated third-party browser builds.
+    "public/draco/**",
     "next-env.d.ts",
   ]),
 ]);

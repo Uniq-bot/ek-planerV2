@@ -6,6 +6,9 @@ import { findNearestHostWall, getWallEndpoints } from "@/lib/geometry/wall";
 
 export type SnapKind = "endpoint" | "wall" | "alignment" | "grid";
 
+/** Dragging uses millimetre steps (0.001 m) even when the drawing grid is larger. */
+export const DRAG_SNAP_GRID_MM = 1;
+
 export interface SnapGuide {
   orientation: "vertical" | "horizontal";
   positionMm: number;
@@ -32,6 +35,7 @@ export interface SnapOptions {
   objects: PlanObject[];
   settings: ProjectSettings;
   effectiveScale: number;
+  gridSizeMm?: number;
   excludeIds?: Set<string>;
   preferWallHosting?: boolean;
   extraPoints?: Point2D[];
@@ -43,6 +47,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
     objects,
     settings,
     effectiveScale,
+    gridSizeMm = settings.gridSizeMm,
     excludeIds,
     preferWallHosting = false,
     extraPoints = [],
@@ -197,8 +202,8 @@ export function computeSnap(options: SnapOptions): SnapResult {
   }
 
   // 5. Grid snapping on any remaining unsnapped axis
-  if (settings.snapGrid && settings.gridSizeMm > 0) {
-    const step = settings.gridSizeMm;
+  if (settings.snapGrid && gridSizeMm > 0) {
+    const step = gridSizeMm;
     if (!snappedX) {
       x = Math.round(rawPoint.x / step) * step;
       snappedX = true;

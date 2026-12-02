@@ -1,0 +1,90 @@
+import type { PlanObject, StairDesignValues, WallObject } from "@/types/objects";
+import type { ProjectFloor } from "@/types/project";
+import { getFloorSlabFootprints, resolveStairPlacement, type StairPlacementSettings } from "./stairPlacement";
+
+const floors: ProjectFloor[] = [
+  { id: "ground", name: "Ground", elevationMm: 0, floorToFloorHeightMm: 3000, defaultCeilingHeightMm: 2700, slabThicknessMm: 150, ceilingThicknessMm: 120, slabInsetMm: 0 },
+  { id: "first", name: "First", elevationMm: 3000, floorToFloorHeightMm: 3000, defaultCeilingHeightMm: 2700, slabThicknessMm: 150, ceilingThicknessMm: 120, slabInsetMm: 0 },
+];
+
+function room(id: string, floorId: string): PlanObject {
+  return {
+    id, type: "room", name: id, x: 0, y: 0, width: 10000, depth: 10000,
+    height: 2700, elevationMm: 0, rotation: 0, layerId: "room-labels",
+    visible: true, locked: false, floorId, roomCategory: "hall",
+    floorMaterial: "concrete", fillColor: "#ccc", showArea: true,
+  };
+}
+
+function wall(): WallObject {
+  return {
+    id: "wall-near", type: "wall", name: "North wall", x: 0, y: 0,
+    width: 5000, depth: 200, height: 2700, elevationMm: 0, rotation: 0,
+    layerId: "walls", visible: true, locked: false, floorId: "ground", material: "concrete",
+  };
+}
+
+function config(overrides: Partial<StairPlacementSettings> = {}): StairPlacementSettings {
+  const values: StairDesignValues = {
+    stairShape: "straight", stepCount: 12, stepDepthMm: 240, landingCount: 0,
+    widthMm: 2000, depthMm: 1000, fromFloorId: "ground", toFloorId: "first",
+    openingAuto: true, openingClearanceMm: 100,
+  };
+  return {
+    ...values, wallAlignmentAuto: true, wallAlignmentMode: "auto",
+    wallSnapDistanceMm: 700, wallClearanceMm: 80, ...overrides,
+  };
+}
+
+function place(point: { x: number; y: number }, settings: StairPlacementSettings, objects: PlanObject[]) {
+  const slabFootprints = getFloorSlabFootprints(objects, floors, "ground");
+  return resolveStairPlacement(
+    point, settings, objects.filter((object): object is WallObject => object.type === "wall"),
+    objects, floors, "ground", slabFootprints
+  );
+}
+
+describe("intelligent stair placement", () => {
+  test("snaps to the nearest left wall while preserving the requested clearance", () => {
+    const objects = [room("ground-room", "ground"), room("first-room", "first"), wall()];
+    const result = place({ x: 0, y: 600 }, config(), objects);
+    expect(result.wallSnap).toMatchObject({ wallId: "wall-near", side: "left" });
+    expect(result.x).toBe(0);
+    expect(result.y).toBe(680);
+    expect(result.valid).toBe(true);
+  });
+
+  test("snaps to the right when the cursor is on that side of the wall", () => {
+    const objects = [room("ground-room", "ground"), room("first-room", "first"), wall()];
+    const result = place({ x: 0, y: -600 }, config(), objects);
+    expect(result.wallSnap).toMatchObject({ wallId: "wall-near", side: "right" });
+    expect(result.y).toBe(-680);
+  });
+
+  test("keeps free placement when there is no suitable wall in snap range", () => {
+    const objects = [room("ground-room", "ground"), room("first-room", "first"), wall()];
+    const result = place({ x: 0, y: 2500 }, config({ wallSnapDistanceMm: 100 }), objects);
+    expect(result.wallSnap).toBeNull();
+    expect(result.y).toBe(2500);
+    expect(result.valid).toBe(true);
+  });
+
+  test("rejects a footprint or opening that falls outside the connected slab", () => {
+    const objects = [room("ground-room", "ground"), room("first-room", "first")];
+    const result = place({ x: 4600, y: 0 }, config({ wallAlignmentAuto: false }), objects);
+    expect(result.valid).toBe(false);
+    expect(result.warnings.some((warning) => warning.includes("boundary"))).toBe(true);
+  });
+
+  test("reports a headroom and structural opening conflict in the preview", () => {
+    const beam: PlanObject = {
+      id: "beam-first", type: "beam", name: "Ceiling beam", x: 0, y: 0,
+      width: 500, depth: 200, height: 250, elevationMm: 2600, rotation: 0,
+      layerId: "walls", visible: true, locked: false, floorId: "first", material: "steel",
+    };
+    const objects = [room("ground-room", "ground"), room("first-room", "first"), beam];
+    const result = place({ x: 0, y: 0 }, config({ wallAlignmentAuto: false, headroomClearanceMm: 3500 }), objects);
+    expect(result.warnings.some((warning) => warning.includes("headroom"))).toBe(true);
+    expect(result.warnings.some((warning) => warning.includes("Opening clearance"))).toBe(true);
+  });
+});

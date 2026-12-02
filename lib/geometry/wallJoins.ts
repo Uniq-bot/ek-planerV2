@@ -16,6 +16,8 @@ export interface WallSubSegmentGeometry {
   fillPolygon: Point2D[];
   startConnected: boolean;
   endConnected: boolean;
+  startJunction: boolean;
+  endJunction: boolean;
   leftLengthMm: number;
   rightLengthMm: number;
 }
@@ -358,6 +360,8 @@ export function computeWallTopology(walls: WallObject[]): ComputedWallTopology {
       fillPolygon: [...polyPoints],
       startConnected: false,
       endConnected: false,
+      startJunction: false,
+      endJunction: false,
       leftLengthMm: len,
       rightLengthMm: len,
     });
@@ -408,6 +412,8 @@ export function computeWallTopology(walls: WallObject[]): ComputedWallTopology {
     const ep = segEndpoints.get(seg.subId)!;
     const startDegree = clusters[ep.startCluster].incidents.length;
     const endDegree = clusters[ep.endCluster].incidents.length;
+    geom.startJunction = startDegree >= 3;
+    geom.endJunction = endDegree >= 3;
 
     geom.leftLengthMm = distanceBetween(geom.polyPoints[0], geom.polyPoints[1]);
     geom.rightLengthMm = distanceBetween(geom.polyPoints[3], geom.polyPoints[2]);

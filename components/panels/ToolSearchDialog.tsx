@@ -48,6 +48,7 @@ type SearchResultEntry = ToolResultEntry | QuickActionEntry;
 
 function getCategoryLabel(tool: ToolDefinition): string {
   if (!tool.category) return "Core";
+  if (tool.category === "furniture") return "Furniture";
   return (
     TOOL_CATEGORIES.find((c) => c.id === tool.category)?.label ?? "Tools"
   );

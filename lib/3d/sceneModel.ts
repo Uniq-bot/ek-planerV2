@@ -1,23 +1,39 @@
 import {
   isFurnitureObject,
+  isFloorOpeningObject,
   isLandscapeObject,
   isOpeningObject,
   isRoomObject,
   isStructureObject,
   isWallObject,
   type FurnitureObject,
+  type FloorOpeningObject,
   type LandscapeObject,
   type OpeningObject,
   type PlanObject,
   type Point2D,
   type RoomObject,
   type StructureObject,
+  type StairRailingMaterial,
+  type StairRailingStyle,
   type WallMaterial,
+  type WallMaterialAssignment,
   type WallObject,
 } from "@/types/objects";
 import type { Layer, ProjectFloor } from "@/types/project";
-import { computeWallTopology, isPointInsidePolygon } from "@/lib/geometry/wallJoins";
+import { computeWallTopology } from "@/lib/geometry/wallJoins";
 import { degToRad } from "@/lib/geometry/math";
+import {
+  floorOpeningPolygon,
+  isPolygonContained,
+  polygonsOverlap,
+  rectanglePolygon,
+  signedPolygonArea,
+} from "@/lib/geometry/floorOpening";
+import { insetPolygon } from "@/lib/geometry/insetPolygon";
+
+export const FLOOR_SLAB_THICKNESS_MM = 150;
+export const CEILING_SLAB_THICKNESS_MM = 150;
 
 export interface SceneOpening {
   id: string;
@@ -29,11 +45,13 @@ export interface SceneOpening {
   sillFromWallBaseMm: number;
   offsetFromWallCenterMm: number;
   doorSwing: OpeningObject["doorSwing"];
+  styleId?: string;
   wallDepthMm: number;
 }
 
 export interface SceneWall {
   id: string;
+  floorId: string;
   name: string;
   xMm: number;
   yMm: number;
@@ -42,41 +60,118 @@ export interface SceneWall {
   widthMm: number;
   depthMm: number;
   heightMm: number;
+  /** Render-only wall extension that covers the lower edge of an embedded floor slab. */
+  floorSlabEmbedMm: number;
+  /** Render-only wall extension that covers the upper edge of an embedded ceiling slab. */
+  ceilingSlabEmbedMm: number;
   rotationRad: number;
   material: WallMaterial;
+  wallMaterial?: WallMaterialAssignment;
   color?: string;
   startConnected: boolean;
   endConnected: boolean;
+  renderSegments: SceneWallSegment[];
   openings: SceneOpening[];
+}
+
+export interface SceneWallSegment {
+  sourceStartMm: number;
+  sourceEndMm: number;
+  /** start-left, end-left, end-right, start-right in project millimetres */
+  points: [Point2D, Point2D, Point2D, Point2D];
+  startCenter: Point2D;
+  endCenter: Point2D;
+  startConnected: boolean;
+  endConnected: boolean;
+  startJunction: boolean;
+  endJunction: boolean;
 }
 
 export interface SceneRoom {
   id: string;
+  floorId: string;
   name: string;
   xMm: number;
   yMm: number;
   floorElevationMm: number;
+  ceilingElevationMm: number;
   elevationMm: number;
   widthMm: number;
   depthMm: number;
   rotationRad: number;
+  /** Interior wall-face perimeter when the room matches a closed wall loop. */
+  footprint?: Point2D[];
   floorMaterial: RoomObject["floorMaterial"];
   fillColor: string;
+  slabThicknessMm: number;
+  ceilingThicknessMm: number;
+  slabInsetMm: number;
+  hasSlabAbove: boolean;
 }
 
 export interface SceneLoopFloor {
   id: string;
+  floorId: string;
+  name: string;
+  centerXMm: number;
+  centerYMm: number;
   floorElevationMm: number;
+  ceilingElevationMm: number;
   points: Point2D[];
+  slabThicknessMm: number;
+  ceilingThicknessMm: number;
+  slabInsetMm: number;
+  hasSlabAbove: boolean;
+}
+
+export interface SceneStructuralSlab {
+  id: string;
+  floorId: string;
+  floorElevationMm: number;
+  thicknessMm: number;
+  insetMm: number;
+  xMm?: number;
+  yMm?: number;
+  widthMm?: number;
+  depthMm?: number;
+  rotationRad?: number;
+  points?: Point2D[];
+}
+
+export interface SceneFloorOpening {
+  id: string;
+  floorId: string;
+  openingType: FloorOpeningObject["openingType"];
+  shape: FloorOpeningObject["shape"];
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  depthMm: number;
+  rotationRad: number;
+  points: Point2D[];
+  associatedElementId?: string;
+  linkedStaircaseId?: string;
+  surface: "floor" | "ceiling";
+  /** Parent floor whose separate ceiling plane is crossed by this stair opening. */
+  ceilingFloorId?: string;
+}
+
+export interface SceneDiagnostic {
+  id: string;
+  message: string;
 }
 
 export interface SceneFurniture {
   id: string;
+  floorId: string;
+  assetId?: string;
   name: string;
   type: FurnitureObject["type"];
   shape: FurnitureObject["shape"];
   material: FurnitureObject["material"];
   color: string;
+  category?: FurnitureObject["category"];
+  subcategory?: string;
   xMm: number;
   yMm: number;
   floorElevationMm: number;
@@ -89,6 +184,7 @@ export interface SceneFurniture {
 
 export interface SceneStructure {
   id: string;
+  floorId: string;
   type: StructureObject["type"];
   material: StructureObject["material"];
   fillColor?: string;
@@ -103,10 +199,39 @@ export interface SceneStructure {
   columnShape?: StructureObject["columnShape"];
   stepCount?: number;
   stairDirection?: StructureObject["stairDirection"];
+  stairShape?: StructureObject["stairShape"];
+  stepDepthMm?: StructureObject["stepDepthMm"];
+  landingCount?: StructureObject["landingCount"];
+  fromFloorId?: StructureObject["fromFloorId"];
+  toFloorId?: StructureObject["toFloorId"];
+  stairFinish?: StructureObject["stairFinish"];
+  spiralOuterRadiusMm?: number;
+  spiralInnerRadiusMm?: number;
+  spiralTurns?: number;
+  clockwise?: boolean;
+  treadThicknessMm?: number;
+  centralPoleEnabled?: boolean;
+  centralPoleRadiusMm?: number;
+  centralPoleMaterial?: "steel" | "concrete" | "wood";
+  outerRailingEnabled?: boolean;
+  leftRailingEnabled?: boolean;
+  rightRailingEnabled?: boolean;
+  innerRailingEnabled?: boolean;
+  railingStyle?: StairRailingStyle;
+  railingMaterial?: StairRailingMaterial;
+  railingColor?: string;
+  glassOpacity?: number;
+  railingHeightMm?: number;
+  balusterSpacingMm?: number;
+  handrailThicknessMm?: number;
+  openingAuto?: boolean;
+  openingClearanceMm?: number;
+  stairOpeningShape?: StructureObject["stairOpeningShape"];
 }
 
 export interface SceneLandscape {
   id: string;
+  floorId: string;
   name: string;
   type: LandscapeObject["type"];
   shape: LandscapeObject["shape"];
@@ -138,9 +263,12 @@ export interface SceneModel {
   walls: SceneWall[];
   rooms: SceneRoom[];
   loopFloors: SceneLoopFloor[];
+  structuralSlabs: SceneStructuralSlab[];
+  floorOpenings: SceneFloorOpening[];
   furniture: SceneFurniture[];
   structures: SceneStructure[];
   landscape: SceneLandscape[];
+  diagnostics: SceneDiagnostic[];
   bounds: SceneBounds;
 }
 
@@ -162,6 +290,10 @@ function objectLayerIsVisible(obj: PlanObject, layerById: Map<string, Layer>): b
 }
 
 function openingForWall(opening: OpeningObject, wall: WallObject): SceneOpening | null {
+  if (
+    ![opening.width, opening.height, opening.offsetFromWallCenter, opening.sillHeight].every(Number.isFinite) ||
+    opening.width <= 0 || opening.height <= 0
+  ) return null;
   const left = Math.max(-wall.width / 2, opening.offsetFromWallCenter - opening.width / 2);
   const right = Math.min(wall.width / 2, opening.offsetFromWallCenter + opening.width / 2);
   const sillFromFloorMm = Math.max(0, opening.sillHeight);
@@ -180,8 +312,108 @@ function openingForWall(opening: OpeningObject, wall: WallObject): SceneOpening 
     sillFromWallBaseMm,
     offsetFromWallCenterMm: (left + right) / 2,
     doorSwing: opening.doorSwing,
+    styleId: opening.styleId,
     wallDepthMm: wall.depth,
   };
+}
+
+function isValidWall(wall: WallObject): boolean {
+  return [wall.x, wall.y, wall.width, wall.depth, wall.height, wall.elevationMm, wall.rotation].every(Number.isFinite) &&
+    wall.width > 0 && wall.depth > 0 && wall.height > 0;
+}
+
+function isValidRoom(room: RoomObject): boolean {
+  return [room.x, room.y, room.width, room.depth, room.elevationMm, room.rotation].every(Number.isFinite) &&
+    room.width > 0 && room.depth > 0;
+}
+
+function pointInsideRoom(point: Point2D, room: RoomObject): boolean {
+  const rotation = degToRad(room.rotation);
+  const dx = point.x - room.x;
+  const dy = point.y - room.y;
+  const localX = dx * Math.cos(rotation) + dy * Math.sin(rotation);
+  const localY = -dx * Math.sin(rotation) + dy * Math.cos(rotation);
+  return Math.abs(localX) <= room.width / 2 + 1 && Math.abs(localY) <= room.depth / 2 + 1;
+}
+
+function roomCorners(room: RoomObject): Point2D[] {
+  const rotation = degToRad(room.rotation);
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  return [
+    [-room.width / 2, -room.depth / 2],
+    [room.width / 2, -room.depth / 2],
+    [room.width / 2, room.depth / 2],
+    [-room.width / 2, room.depth / 2],
+  ].map(([x, y]) => ({
+    x: room.x + x * cos - y * sin,
+    y: room.y + x * sin + y * cos,
+  }));
+}
+
+function roomLoopMatchScore(room: RoomObject, loopPoints: Point2D[]): number | null {
+  const roomPolygon = roomCorners(room);
+  const roomArea = Math.abs(signedPolygonArea(roomPolygon));
+  const loopArea = Math.abs(signedPolygonArea(loopPoints));
+  if (roomArea <= 0 || loopArea <= 0 || loopPoints.length < 3) return null;
+
+  const loopToRoomAreaRatio = loopArea / roomArea;
+  const loopInsideRoom = isPolygonContained(loopPoints, roomPolygon);
+  const roomInsideLoop = isPolygonContained(roomPolygon, loopPoints);
+  const centerDistance = Math.hypot(room.x - loopPoints.reduce((sum, point) => sum + point.x, 0) / loopPoints.length,
+    room.y - loopPoints.reduce((sum, point) => sum + point.y, 0) / loopPoints.length);
+  const centerTolerance = Math.max(room.width, room.depth) * 0.2;
+  const similarArea = loopToRoomAreaRatio >= 0.7 && loopToRoomAreaRatio <= 1.3;
+  const nearSameFootprint = similarArea && centerDistance <= centerTolerance;
+
+  // Prefer a wall-face loop contained by the room's 2D rectangle. If the room
+  // rectangle sits inside a much larger perimeter, it is likely an individual
+  // room in a larger plan and must retain its own rectangle instead.
+  const wallRoomPerimeter = loopInsideRoom && loopToRoomAreaRatio >= 0.2;
+  if (!wallRoomPerimeter && !(roomInsideLoop && loopToRoomAreaRatio <= 1.5) && !nearSameFootprint) {
+    return null;
+  }
+
+  return Math.abs(Math.log(loopToRoomAreaRatio)) + centerDistance / Math.max(room.width, room.depth, 1) * 0.5;
+}
+
+function assignWallLoopFootprints(
+  rooms: RoomObject[],
+  loops: Point2D[][]
+): Map<string, { loopIndex: number; points: Point2D[] }> {
+  const candidates = rooms.flatMap((room) => loops.flatMap((points, loopIndex) => {
+    const score = roomLoopMatchScore(room, points);
+    return score === null ? [] : [{ roomId: room.id, loopIndex, score }];
+  })).sort((a, b) => a.score - b.score);
+  const roomIds = new Set<string>();
+  const loopIndexes = new Set<number>();
+  const assigned = new Map<string, { loopIndex: number; points: Point2D[] }>();
+
+  for (const candidate of candidates) {
+    if (roomIds.has(candidate.roomId) || loopIndexes.has(candidate.loopIndex)) continue;
+    roomIds.add(candidate.roomId);
+    loopIndexes.add(candidate.loopIndex);
+    assigned.set(candidate.roomId, {
+      loopIndex: candidate.loopIndex,
+      points: loops[candidate.loopIndex].map((point) => ({ ...point })),
+    });
+  }
+  return assigned;
+}
+
+function sameRoomFootprint(a: RoomObject, b: RoomObject): boolean {
+  if (Math.abs(a.elevationMm - b.elevationMm) > 1) return false;
+  return roomCorners(a).every((point) => pointInsideRoom(point, b)) &&
+    roomCorners(b).every((point) => pointInsideRoom(point, a));
+}
+
+function roomFootprintsOverlap(a: RoomObject, b: RoomObject): boolean {
+  return polygonsOverlap(roomCorners(a), roomCorners(b));
+}
+
+function roomCoversLoop(room: RoomObject, polygon: Point2D[]): boolean {
+  if (Math.abs(room.elevationMm) > 1 || polygon.length < 3) return false;
+  return polygon.every((point) => pointInsideRoom(point, room));
 }
 
 function addRotatedRectBounds(
@@ -267,13 +499,20 @@ export function deriveSceneModel({
   layers,
   floors,
   activeFloorId,
+  visibleFloorIds,
 }: {
   objects: PlanObject[];
   layers: Layer[];
   floors: ProjectFloor[];
   activeFloorId: string;
+  visibleFloorIds?: string[];
 }): SceneModel {
   const activeFloor = floors.find((candidate) => candidate.id === activeFloorId) ?? floors[0];
+  const visibleFloorSet = visibleFloorIds ? new Set(visibleFloorIds) : null;
+  const includedFloors = visibleFloorSet
+    ? floors.filter((floor) => visibleFloorSet.has(floor.id))
+    : floors;
+  const includedFloorIds = new Set(includedFloors.map((floor) => floor.id));
   const layerById = new Map(layers.map((layer) => [layer.id, layer] as const));
   const floorIds = new Set(floors.map((floor) => floor.id));
   const wallFloorById = new Map(
@@ -285,20 +524,153 @@ export function deriveSceneModel({
   const visibleObjects = objects.filter(
     (obj) => obj.visible && objectLayerIsVisible(obj, layerById)
   );
+  const objectById = new Map(objects.map((object) => [object.id, object]));
+  const sceneFloorOpenings: SceneFloorOpening[] = visibleObjects
+    .filter(isFloorOpeningObject)
+    .filter((opening) =>
+      [opening.x, opening.y, opening.width, opening.depth, opening.rotation].every(Number.isFinite) &&
+      opening.width > 0 && opening.depth > 0 &&
+      (opening.shape !== "polygon" || (opening.polygonPoints?.length ?? 0) >= 3)
+    )
+    .map((opening) => {
+      const floorId = opening.floorId && floorIds.has(opening.floorId)
+        ? opening.floorId
+        : activeFloor.id;
+      const targetFloor = floors.find((floor) => floor.id === floorId);
+      const parentFloor = targetFloor?.parentFloorId
+        ? floors.find((floor) => floor.id === targetFloor.parentFloorId)
+        : undefined;
+      const linkedStair = opening.linkedStaircaseId
+        ? objectById.get(opening.linkedStaircaseId)
+        : undefined;
+      const linkedStairStructure = linkedStair && isStructureObject(linkedStair) && linkedStair.type === "stairs"
+        ? linkedStair
+        : undefined;
+      const stairFloorId = linkedStair
+        ? getObjectFloorId(linkedStair, floorIds, activeFloor.id, wallFloorById)
+        : undefined;
+      const stairFloor = stairFloorId
+        ? floors.find((floor) => floor.id === stairFloorId)
+        : undefined;
+      const linkedStairFromFloor = linkedStairStructure?.fromFloorId
+        ? floors.find((floor) => floor.id === linkedStairStructure.fromFloorId)
+        : undefined;
+      const linkedStairToFloor = linkedStairStructure?.toFloorId
+        ? floors.find((floor) => floor.id === linkedStairStructure.toFloorId)
+        : undefined;
+      const linkedStairBottomMm = linkedStairFromFloor && linkedStairToFloor && linkedStairStructure
+        ? Math.min(linkedStairFromFloor.elevationMm, linkedStairToFloor.elevationMm) + linkedStairStructure.elevationMm
+        : stairFloor && linkedStairStructure
+          ? stairFloor.elevationMm + linkedStairStructure.elevationMm
+          : undefined;
+      const linkedStairTopMm = linkedStairFromFloor && linkedStairToFloor
+        ? Math.max(linkedStairFromFloor.elevationMm, linkedStairToFloor.elevationMm) + (linkedStairStructure?.elevationMm ?? 0)
+        : linkedStairBottomMm !== undefined && linkedStairStructure
+          ? linkedStairBottomMm + (linkedStairFromFloor?.floorToFloorHeightMm ?? stairFloor?.floorToFloorHeightMm ?? linkedStairStructure.height)
+          : undefined;
+      const parentCeilingMm = parentFloor
+        ? parentFloor.elevationMm + parentFloor.defaultCeilingHeightMm
+        : undefined;
+      const crossesParentCeiling = opening.openingType === "staircase" && parentFloor &&
+        linkedStairBottomMm !== undefined && linkedStairTopMm !== undefined &&
+        linkedStairStructure &&
+        parentCeilingMm! > linkedStairBottomMm && parentCeilingMm! < linkedStairTopMm;
+      const points = floorOpeningPolygon(opening);
+      return {
+        id: opening.id,
+        floorId,
+        openingType: opening.openingType,
+        shape: opening.shape,
+        xMm: opening.x,
+        yMm: opening.y,
+        widthMm: opening.width,
+        depthMm: opening.depth,
+        rotationRad: degToRad(opening.rotation),
+        points,
+        associatedElementId: opening.associatedElementId,
+        linkedStaircaseId: opening.linkedStaircaseId,
+        surface: opening.surface ?? "floor",
+        ceilingFloorId: opening.surface === "ceiling"
+          ? floorId
+          : crossesParentCeiling ? parentFloor.id : undefined,
+      };
+    });
+  const hasLayoutFootprint = (floorId: string, visited = new Set<string>()): boolean => {
+    if (visited.has(floorId)) return false;
+    visited.add(floorId);
+    const floorObjects = visibleObjects.filter(
+      (obj) => getObjectFloorId(obj, floorIds, activeFloor.id, wallFloorById) === floorId
+    );
+    if (floorObjects.some(isRoomObject)) return true;
+    const walls = floorObjects.filter(isWallObject).filter(isValidWall);
+    if (computeWallTopology(walls).loops.length > 0) return true;
+    const floor = floors.find((candidate) => candidate.id === floorId);
+    return floor?.slabSourceFloorId
+      ? hasLayoutFootprint(floor.slabSourceFloorId, visited)
+      : false;
+  };
+  const floorSlabAboveBottomMm = new Map<string, number>();
+  for (const upperFloor of floors) {
+    if (!includedFloorIds.has(upperFloor.id) || !upperFloor.parentFloorId || !hasLayoutFootprint(upperFloor.id)) {
+      continue;
+    }
+    const slabBottomMm = upperFloor.elevationMm - upperFloor.slabThicknessMm;
+    const currentBottomMm = floorSlabAboveBottomMm.get(upperFloor.parentFloorId);
+    if (currentBottomMm === undefined || slabBottomMm < currentBottomMm) {
+      floorSlabAboveBottomMm.set(upperFloor.parentFloorId, slabBottomMm);
+    }
+  }
+  const floorsWithVisibleSlabAbove = new Set(floorSlabAboveBottomMm.keys());
   const sceneWalls: SceneWall[] = [];
   const sceneRooms: SceneRoom[] = [];
   const loopFloors: SceneLoopFloor[] = [];
+  const structuralSlabs: SceneStructuralSlab[] = [];
   const sceneFurniture: SceneFurniture[] = [];
   const sceneStructures: SceneStructure[] = [];
   const sceneLandscape: SceneLandscape[] = [];
+  const diagnostics: SceneDiagnostic[] = [];
 
   for (const floor of floors) {
+    const floorDiagnosticStart = diagnostics.length;
     const floorElevationMm = floor.elevationMm;
+    const ceilingHeightMm = Number.isFinite(floor.defaultCeilingHeightMm) && floor.defaultCeilingHeightMm > 0
+      ? floor.defaultCeilingHeightMm
+      : 0;
+    if (ceilingHeightMm === 0) {
+      diagnostics.push({
+        id: `floor-ceiling:${floor.id}`,
+        message: `Floor “${floor.name}” has an invalid default ceiling height; no ceiling surface was generated.`,
+      });
+    }
     const floorObjects = visibleObjects.filter(
       (obj) => getObjectFloorId(obj, floorIds, activeFloor.id, wallFloorById) === floor.id
     );
-    const walls = floorObjects.filter(isWallObject);
-    const rooms = floorObjects.filter(isRoomObject);
+    const sourceWalls = floorObjects.filter(isWallObject);
+    const walls = sourceWalls.filter((wall) => {
+      if (isValidWall(wall)) return true;
+      diagnostics.push({
+        id: `wall-dimensions:${wall.id}`,
+        message: `Wall “${wall.name}” has invalid thickness, height, length, position, or rotation and was skipped in the 3D view.`,
+      });
+      return false;
+    });
+    const sourceRooms = floorObjects.filter(isRoomObject);
+    const rooms: RoomObject[] = [];
+    for (const room of sourceRooms) {
+      if (!isValidRoom(room)) {
+        diagnostics.push({
+          id: `room-dimensions:${room.id}`,
+          message: `Room “${room.name}” has invalid dimensions and was skipped in the 3D view.`,
+        });
+      } else if (rooms.some((existing) => sameRoomFootprint(existing, room) || roomFootprintsOverlap(existing, room))) {
+        diagnostics.push({
+          id: `duplicate-room-floor:${room.id}`,
+          message: `Room “${room.name}” overlaps another explicit room; its duplicate floor and ceiling surfaces were skipped.`,
+        });
+      } else {
+        rooms.push(room);
+      }
+    }
     const openings = floorObjects.filter(isOpeningObject);
     const furnitureObjects = floorObjects.filter(isFurnitureObject);
     const structureObjects = floorObjects.filter(isStructureObject);
@@ -307,23 +679,124 @@ export function deriveSceneModel({
     const wallById = new Map(walls.map((wall) => [wall.id, wall]));
     const openingsByWall = new Map<string, SceneOpening[]>();
     for (const opening of openings) {
-      if (!opening.hostWallId) continue;
+      if (!opening.hostWallId) {
+        diagnostics.push({
+          id: `opening-detached:${opening.id}`,
+          message: `${opening.type} “${opening.name}” is detached from a wall and was not cut into the 3D wall geometry.`,
+        });
+        continue;
+      }
       const host = wallById.get(opening.hostWallId);
-      if (!host) continue;
+      if (!host) {
+        diagnostics.push({
+          id: `opening-host:${opening.id}`,
+          message: `${opening.type} “${opening.name}” references an unavailable or invalid host wall and was omitted from the 3D view.`,
+        });
+        continue;
+      }
+      const openingStart = opening.offsetFromWallCenter - opening.width / 2;
+      const openingEnd = opening.offsetFromWallCenter + opening.width / 2;
+      if (
+        ![opening.width, opening.height, opening.offsetFromWallCenter, opening.sillHeight].every(Number.isFinite) ||
+        openingStart < -host.width / 2 || openingEnd > host.width / 2 ||
+        opening.sillHeight + opening.height > host.elevationMm + host.height
+      ) {
+        diagnostics.push({
+          id: `opening-bounds:${opening.id}`,
+          message: `${opening.type} “${opening.name}” exceeds the valid bounds of its host wall; the rendered opening was clipped safely.`,
+        });
+      }
       const sceneOpening = openingForWall(opening, host);
-      if (!sceneOpening) continue;
+      if (!sceneOpening) {
+        diagnostics.push({
+          id: `opening-invalid:${opening.id}`,
+          message: `${opening.type} “${opening.name}” has invalid dimensions and was omitted from the 3D view.`,
+        });
+        continue;
+      }
       const group = openingsByWall.get(host.id) ?? [];
       group.push(sceneOpening);
       openingsByWall.set(host.id, group);
     }
 
     const wallTopology = computeWallTopology(walls);
+    const hasFloorSurface = rooms.length > 0 || wallTopology.loops.length > 0;
+    const roomLoopAssignments = assignWallLoopFootprints(
+      rooms,
+      wallTopology.loops.map((loop) => loop.innerPolygon)
+    );
+    const matchedWallLoopIndexes = new Set(
+      [...roomLoopAssignments.values()].map((assignment) => assignment.loopIndex)
+    );
+    const allTopologySegments = [...wallTopology.renderByWallId.values()].flatMap((render) => render.subSegments);
+    const endpointKey = (point: Point2D) => `${point.x}:${point.y}`;
+    const segmentsByEndpoint = new Map<string, typeof allTopologySegments>();
+    for (const segment of allTopologySegments) {
+      for (const point of [segment.start, segment.end]) {
+        const key = endpointKey(point);
+        const matches = segmentsByEndpoint.get(key) ?? [];
+        matches.push(segment);
+        segmentsByEndpoint.set(key, matches);
+      }
+    }
+    const endpointIsFullyJoined = (
+      wall: WallObject,
+      segmentId: string,
+      endpoint: Point2D,
+      connected: boolean
+    ) => {
+      if (!connected) return false;
+      const base = floorElevationMm + wall.elevationMm;
+      const top = base + wall.height;
+      return (segmentsByEndpoint.get(endpointKey(endpoint)) ?? []).some((candidate) => {
+        if (candidate.subId === segmentId) return false;
+        const candidateWall = wallById.get(candidate.parentWallId);
+        if (!candidateWall) return false;
+        const candidateBase = floorElevationMm + candidateWall.elevationMm;
+        const candidateTop = candidateBase + candidateWall.height;
+        return candidateBase <= base + 1 && candidateTop >= top - 1;
+      });
+    };
     sceneWalls.push(...walls.map((wall) => {
-      const connectedSegments = wallTopology.renderByWallId.get(wall.id)?.subSegments ?? [];
+      const topologySegments = wallTopology.renderByWallId.get(wall.id)?.subSegments ?? [];
+      const segmentsAreValid = topologySegments.every((segment) => {
+        const points = segment.polyPoints;
+        const coordinatesValid = points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+        const startThickness = Math.hypot(points[0].x - points[3].x, points[0].y - points[3].y);
+        const endThickness = Math.hypot(points[1].x - points[2].x, points[1].y - points[2].y);
+        return coordinatesValid && segment.leftLengthMm >= 8 && segment.rightLengthMm >= 8 &&
+          startThickness >= 1 && endThickness >= 1;
+      });
+      const connectedSegments = segmentsAreValid ? topologySegments : [];
       const firstSegment = connectedSegments[0];
       const lastSegment = connectedSegments[connectedSegments.length - 1];
+      if (connectedSegments.length === 0) {
+        diagnostics.push({
+          id: `wall-topology:${wall.id}`,
+          message: `Wall “${wall.name}” has a degenerate or invalid wall intersection; a straight panel fallback was used.`,
+        });
+      }
+      if (rooms.length > 0 && wall.height < ceilingHeightMm) {
+        diagnostics.push({
+          id: `wall-below-ceiling:${wall.id}`,
+          message: `Wall “${wall.name}” is ${Math.round(ceilingHeightMm - wall.height)} mm shorter than the floor ceiling height. Wall and ceiling heights remain independent.`,
+        });
+      }
+      const direction = degToRad(wall.rotation);
+      const floorSlabEmbedMm = hasFloorSurface && Math.abs(wall.elevationMm) <= 1
+        ? floor.slabThicknessMm
+        : 0;
+      const wallTopMm = wall.elevationMm + wall.height;
+      const wallReachesRoomCeiling = Math.abs(wallTopMm - ceilingHeightMm) <= 1;
+      const upperSlabBottomMm = floorSlabAboveBottomMm.get(floor.id);
+      const ceilingSlabEmbedMm = hasFloorSurface && wallReachesRoomCeiling
+        ? upperSlabBottomMm === undefined
+          ? floor.ceilingThicknessMm
+          : Math.max(0, upperSlabBottomMm - wallTopMm)
+        : 0;
       return {
         id: wall.id,
+        floorId: floor.id,
         name: wall.name,
         xMm: wall.x,
         yMm: wall.y,
@@ -332,44 +805,99 @@ export function deriveSceneModel({
         widthMm: wall.width,
         depthMm: wall.depth,
         heightMm: wall.height,
+        floorSlabEmbedMm,
+        ceilingSlabEmbedMm,
         rotationRad: degToRad(wall.rotation),
         material: wall.material,
+        wallMaterial: wall.wallMaterial ? { ...wall.wallMaterial } : undefined,
         color: wall.color,
-        startConnected: firstSegment?.startConnected ?? false,
-        endConnected: lastSegment?.endConnected ?? false,
+        startConnected: firstSegment
+          ? endpointIsFullyJoined(wall, firstSegment.subId, firstSegment.start, firstSegment.startConnected)
+          : false,
+        endConnected: lastSegment
+          ? endpointIsFullyJoined(wall, lastSegment.subId, lastSegment.end, lastSegment.endConnected)
+          : false,
+        renderSegments: connectedSegments.map((segment) => ({
+          sourceStartMm:
+            (segment.start.x - wall.x) * Math.cos(direction) +
+            (segment.start.y - wall.y) * Math.sin(direction),
+          sourceEndMm:
+            (segment.end.x - wall.x) * Math.cos(direction) +
+            (segment.end.y - wall.y) * Math.sin(direction),
+          points: segment.polyPoints.map((point) => ({ ...point })) as SceneWallSegment["points"],
+          startCenter: { ...segment.start },
+          endCenter: { ...segment.end },
+          startConnected: endpointIsFullyJoined(wall, segment.subId, segment.start, segment.startConnected),
+          endConnected: endpointIsFullyJoined(wall, segment.subId, segment.end, segment.endConnected),
+          startJunction: segment.startJunction,
+          endJunction: segment.endJunction,
+        })),
         openings: openingsByWall.get(wall.id) ?? [],
       };
     }));
 
     sceneRooms.push(...rooms.map((room) => ({
       id: room.id,
+      floorId: floor.id,
       name: room.name,
       xMm: room.x,
       yMm: room.y,
       floorElevationMm,
+      ceilingElevationMm: floorElevationMm + ceilingHeightMm,
       elevationMm: room.elevationMm,
       widthMm: room.width,
       depthMm: room.depth,
       rotationRad: degToRad(room.rotation),
+      footprint: roomLoopAssignments.get(room.id)?.points,
       floorMaterial: room.floorMaterial,
       fillColor: room.fillColor,
+      slabThicknessMm: floor.slabThicknessMm,
+      ceilingThicknessMm: floor.ceilingThicknessMm,
+      slabInsetMm: floor.slabInsetMm,
+      hasSlabAbove: floorsWithVisibleSlabAbove.has(floor.id),
     })));
 
     loopFloors.push(...wallTopology.loops
-      .filter((loop) => !rooms.some((room) => isPointInsidePolygon({ x: room.x, y: room.y }, loop.innerPolygon)))
+      .filter((loop, loopIndex) => {
+        if (matchedWallLoopIndexes.has(loopIndex)) return false;
+        const overlappingRoom = rooms.find((room) =>
+          roomCoversLoop(room, loop.innerPolygon) ||
+          polygonsOverlap(roomCorners(room), loop.innerPolygon)
+        );
+        if (overlappingRoom) {
+          diagnostics.push({
+            id: `duplicate-loop-floor:${floor.id}:${loop.id}`,
+            message: `An enclosed wall loop on “${floor.name}” overlaps room “${overlappingRoom.name}”; its duplicate floor and ceiling surfaces were skipped.`,
+          });
+        }
+        return !overlappingRoom;
+      })
       .map((loop) => ({
         id: `${floor.id}:${loop.id}`,
+        floorId: floor.id,
+        name: "",
+        centerXMm: loop.centroid.x,
+        centerYMm: loop.centroid.y,
         floorElevationMm,
+        ceilingElevationMm: floorElevationMm + ceilingHeightMm,
         points: loop.innerPolygon.map((point) => ({ ...point })),
+        slabThicknessMm: floor.slabThicknessMm,
+        ceilingThicknessMm: floor.ceilingThicknessMm,
+        slabInsetMm: floor.slabInsetMm,
+        hasSlabAbove: floorsWithVisibleSlabAbove.has(floor.id),
       })));
 
     sceneFurniture.push(...furnitureObjects.map((obj) => ({
       id: obj.id,
+      floorId: floor.id,
+      assetId: obj.assetId,
       name: obj.name,
       type: obj.type,
       shape: obj.shape,
       material: obj.material,
       color: obj.color,
+      category: obj.category,
+      subcategory: obj.subcategory,
       xMm: obj.x,
       yMm: obj.y,
       floorElevationMm,
@@ -382,8 +910,22 @@ export function deriveSceneModel({
 
     sceneStructures.push(...structureObjects
       .filter((obj) => obj.type !== "line")
-      .map((obj) => ({
+      .map((obj) => {
+        const fromFloor = obj.type === "stairs" && obj.fromFloorId
+          ? floors.find((candidate) => candidate.id === obj.fromFloorId)
+          : undefined;
+        const toFloor = obj.type === "stairs" && obj.toFloorId
+          ? floors.find((candidate) => candidate.id === obj.toFloorId)
+          : undefined;
+        const stairSourceFloor = fromFloor ?? floor;
+        const stairHeightMm = obj.type === "stairs"
+          ? (toFloor
+            ? Math.abs(toFloor.elevationMm - stairSourceFloor.elevationMm)
+            : stairSourceFloor.floorToFloorHeightMm ?? obj.height)
+          : obj.height;
+        return ({
         id: obj.id,
+        floorId: floor.id,
         type: obj.type,
         material: obj.material,
         fillColor: obj.fillColor,
@@ -393,15 +935,45 @@ export function deriveSceneModel({
         elevationMm: obj.elevationMm,
         widthMm: obj.width,
         depthMm: obj.depth,
-        heightMm: obj.height,
+        heightMm: stairHeightMm,
         rotationRad: degToRad(obj.rotation),
         columnShape: obj.columnShape,
         stepCount: obj.stepCount,
         stairDirection: obj.stairDirection,
-      })));
+        stairShape: obj.stairShape,
+        stepDepthMm: obj.stepDepthMm,
+        landingCount: obj.landingCount,
+        fromFloorId: obj.fromFloorId,
+        toFloorId: obj.toFloorId,
+        stairFinish: obj.type === "stairs" ? obj.stairFinish : undefined,
+        spiralOuterRadiusMm: obj.type === "stairs" ? obj.spiralOuterRadiusMm : undefined,
+        spiralInnerRadiusMm: obj.type === "stairs" ? obj.spiralInnerRadiusMm : undefined,
+        spiralTurns: obj.type === "stairs" ? obj.spiralTurns : undefined,
+        clockwise: obj.type === "stairs" ? obj.clockwise : undefined,
+        treadThicknessMm: obj.type === "stairs" ? obj.treadThicknessMm : undefined,
+        centralPoleEnabled: obj.type === "stairs" ? obj.centralPoleEnabled : undefined,
+        centralPoleRadiusMm: obj.type === "stairs" ? obj.centralPoleRadiusMm : undefined,
+        centralPoleMaterial: obj.type === "stairs" ? obj.centralPoleMaterial : undefined,
+        outerRailingEnabled: obj.type === "stairs" ? obj.outerRailingEnabled : undefined,
+        leftRailingEnabled: obj.type === "stairs" ? obj.leftRailingEnabled : undefined,
+        rightRailingEnabled: obj.type === "stairs" ? obj.rightRailingEnabled : undefined,
+        innerRailingEnabled: obj.type === "stairs" ? obj.innerRailingEnabled : undefined,
+        railingStyle: obj.type === "stairs" ? obj.railingStyle : undefined,
+        railingMaterial: obj.type === "stairs" ? obj.railingMaterial : undefined,
+        railingColor: obj.type === "stairs" ? obj.railingColor : undefined,
+        glassOpacity: obj.type === "stairs" ? obj.glassOpacity : undefined,
+        railingHeightMm: obj.type === "stairs" ? obj.railingHeightMm : undefined,
+        balusterSpacingMm: obj.type === "stairs" ? obj.balusterSpacingMm : undefined,
+        handrailThicknessMm: obj.type === "stairs" ? obj.handrailThicknessMm : undefined,
+        openingAuto: obj.type === "stairs" ? obj.openingAuto : undefined,
+        openingClearanceMm: obj.type === "stairs" ? obj.openingClearanceMm : undefined,
+        stairOpeningShape: obj.type === "stairs" ? obj.stairOpeningShape : undefined,
+      });
+      }));
 
     sceneLandscape.push(...landscapeObjects.map((obj) => ({
       id: obj.id,
+      floorId: floor.id,
       name: obj.name,
       type: obj.type,
       shape: obj.shape,
@@ -416,38 +988,199 @@ export function deriveSceneModel({
       rotationRad: degToRad(obj.rotation),
       points: obj.points?.map((point) => ({ ...point })),
     })));
+    if (!includedFloorIds.has(floor.id)) diagnostics.length = floorDiagnosticStart;
   }
 
+  for (const targetFloor of includedFloors) {
+    if (!targetFloor.slabSourceFloorId) continue;
+    let sourceFloorId = targetFloor.slabSourceFloorId;
+    const visited = new Set<string>([targetFloor.id]);
+    while (!visited.has(sourceFloorId)) {
+      visited.add(sourceFloorId);
+      const sourceFloor = floors.find((floor) => floor.id === sourceFloorId);
+      if (!sourceFloor?.slabSourceFloorId) break;
+      sourceFloorId = sourceFloor.slabSourceFloorId;
+    }
+    const sourceRooms = sceneRooms.filter((room) => room.floorId === sourceFloorId);
+    const sourceLoops = loopFloors.filter((loop) => loop.floorId === sourceFloorId);
+    for (const room of sourceRooms) {
+      structuralSlabs.push({
+        id: `${targetFloor.id}:slab:${room.id}`,
+        floorId: targetFloor.id,
+        floorElevationMm: targetFloor.elevationMm,
+        thicknessMm: targetFloor.slabThicknessMm,
+        insetMm: targetFloor.slabInsetMm,
+        ...(room.footprint
+          ? { points: room.footprint.map((point) => ({ ...point })) }
+          : {
+              xMm: room.xMm,
+              yMm: room.yMm,
+              widthMm: room.widthMm,
+              depthMm: room.depthMm,
+              rotationRad: room.rotationRad,
+            }),
+      });
+    }
+    for (const loop of sourceLoops) {
+      structuralSlabs.push({
+        id: `${targetFloor.id}:slab:${loop.id}`,
+        floorId: targetFloor.id,
+        floorElevationMm: targetFloor.elevationMm,
+        thicknessMm: targetFloor.slabThicknessMm,
+        insetMm: targetFloor.slabInsetMm,
+        points: loop.points.map((point) => ({ ...point })),
+      });
+    }
+  }
+
+  const slabFootprintsByFloor = new Map<string, Point2D[][]>();
+  const addSlabFootprint = (floorId: string, points: Point2D[], insetMm: number) => {
+    const perimeter = insetMm > 0 ? insetPolygon(points, insetMm) : points;
+    if (perimeter.length < 3 || !perimeter.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))) {
+      return;
+    }
+    const footprints = slabFootprintsByFloor.get(floorId) ?? [];
+    footprints.push(perimeter);
+    slabFootprintsByFloor.set(floorId, footprints);
+  };
+  for (const room of sceneRooms) {
+    addSlabFootprint(
+      room.floorId,
+      room.footprint ?? rectanglePolygon(room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad * 180 / Math.PI),
+      room.slabInsetMm
+    );
+  }
+  for (const loop of loopFloors) addSlabFootprint(loop.floorId, loop.points, loop.slabInsetMm);
+  for (const slab of structuralSlabs) {
+    const points = slab.xMm !== undefined && slab.yMm !== undefined &&
+      slab.widthMm !== undefined && slab.depthMm !== undefined
+      ? rectanglePolygon(slab.xMm, slab.yMm, slab.widthMm, slab.depthMm, (slab.rotationRad ?? 0) * 180 / Math.PI)
+      : slab.points ?? [];
+    addSlabFootprint(slab.floorId, points, slab.insetMm);
+  }
+  for (const opening of sceneFloorOpenings) {
+    if (!includedFloorIds.has(opening.floorId)) continue;
+    const candidateFootprints = slabFootprintsByFloor.get(opening.floorId) ?? [];
+    if (!candidateFootprints.some((footprint) => isPolygonContained(opening.points, footprint))) {
+      diagnostics.push({
+        id: `floor-opening-footprint:${opening.id}`,
+        message: `Floor opening “${opening.id}” is not fully inside a slab perimeter on its floor; it remains saved, and no slab area was removed.`,
+      });
+    }
+  }
+
+  const visibleWalls = sceneWalls.filter((wall) => includedFloorIds.has(wall.floorId));
+  const visibleRooms = sceneRooms.filter((room) => includedFloorIds.has(room.floorId));
+  const visibleLoopFloors = loopFloors.filter((loop) => includedFloorIds.has(loop.floorId));
+  const visibleStructuralSlabs = structuralSlabs.filter((slab) => includedFloorIds.has(slab.floorId));
+  const visibleFurniture = sceneFurniture.filter((item) => includedFloorIds.has(item.floorId));
+  const visibleStructures = sceneStructures.filter((item) => includedFloorIds.has(item.floorId));
+  const visibleLandscape = sceneLandscape.filter((item) => includedFloorIds.has(item.floorId));
+
+  const namedRooms = visibleRooms.map((room, index) => ({
+    ...room,
+    name: /^Room(?:\s+\d+)?$/i.test(room.name.trim()) ? `Room ${index + 1}` : room.name,
+  }));
+  const namedLoopFloors = visibleLoopFloors.map((loop, index) => ({
+    ...loop,
+    name: `Room ${namedRooms.length + index + 1}`,
+  }));
+
   const bounds = createBounds();
-  for (const wall of sceneWalls) {
+  for (const wall of visibleWalls) {
     addRotatedRectBounds(bounds, wall.xMm, wall.yMm, wall.floorElevationMm + wall.elevationMm, 0, wall.widthMm, wall.depthMm, wall.heightMm, wall.rotationRad);
   }
-  for (const room of sceneRooms) {
-    addRotatedRectBounds(bounds, room.xMm, room.yMm, room.floorElevationMm, room.elevationMm, room.widthMm, room.depthMm, 0, room.rotationRad);
+  for (const room of namedRooms) {
+    if (room.footprint?.length) {
+      const floorBottom = room.floorElevationMm + room.elevationMm - room.slabThicknessMm;
+      for (const point of room.footprint) {
+        addPointBounds(bounds, point, floorBottom);
+        addPointBounds(bounds, point, room.floorElevationMm + room.elevationMm);
+        if (!room.hasSlabAbove) {
+          addPointBounds(bounds, point, room.ceilingElevationMm + room.ceilingThicknessMm);
+        }
+      }
+    } else {
+      addRotatedRectBounds(
+        bounds,
+        room.xMm,
+        room.yMm,
+        room.floorElevationMm,
+        room.elevationMm,
+        room.widthMm,
+        room.depthMm,
+        Math.max(0, room.ceilingElevationMm - room.floorElevationMm - room.elevationMm),
+        room.rotationRad
+      );
+      bounds.minY = Math.min(
+        bounds.minY,
+        (room.floorElevationMm + room.elevationMm - room.slabThicknessMm) / 1000
+      );
+      if (!room.hasSlabAbove) {
+        bounds.maxY = Math.max(bounds.maxY, (room.ceilingElevationMm + room.ceilingThicknessMm) / 1000);
+      }
+    }
   }
-  for (const item of sceneFurniture) {
+  for (const item of visibleFurniture) {
     addRotatedRectBounds(bounds, item.xMm, item.yMm, item.floorElevationMm, item.elevationMm, item.widthMm, item.depthMm, item.heightMm, item.rotationRad);
   }
-  for (const item of sceneStructures) {
+  for (const item of visibleStructures) {
     addRotatedRectBounds(bounds, item.xMm, item.yMm, item.floorElevationMm, item.elevationMm, item.widthMm, item.depthMm, item.heightMm, item.rotationRad);
   }
-  for (const item of sceneLandscape) {
+  for (const item of visibleLandscape) {
     addRotatedRectBounds(bounds, item.xMm, item.yMm, item.floorElevationMm, item.elevationMm, item.widthMm, item.depthMm, item.heightMm, item.rotationRad);
   }
-  for (const loop of loopFloors) {
-    for (const point of loop.points) addPointBounds(bounds, point, loop.floorElevationMm);
+  for (const loop of namedLoopFloors) {
+    for (const point of loop.points) {
+      addPointBounds(bounds, point, loop.floorElevationMm - loop.slabThicknessMm);
+      if (!loop.hasSlabAbove) {
+        addPointBounds(bounds, point, loop.ceilingElevationMm + loop.ceilingThicknessMm);
+      }
+    }
+  }
+  for (const slab of visibleStructuralSlabs) {
+    if (
+      slab.xMm !== undefined && slab.yMm !== undefined && slab.widthMm !== undefined &&
+      slab.depthMm !== undefined
+    ) {
+      addRotatedRectBounds(
+        bounds,
+        slab.xMm,
+        slab.yMm,
+        slab.floorElevationMm - slab.thicknessMm,
+        0,
+        slab.widthMm,
+        slab.depthMm,
+        slab.thicknessMm,
+        slab.rotationRad ?? 0
+      );
+    } else {
+      for (const point of slab.points ?? []) {
+        addPointBounds(bounds, point, slab.floorElevationMm - slab.thicknessMm);
+        addPointBounds(bounds, point, slab.floorElevationMm);
+      }
+    }
   }
 
   return {
     floorId: activeFloor.id,
-    floorName: floors.length > 1 ? "All floors" : activeFloor.name,
+    floorName: includedFloors.length === 0
+      ? "No floors"
+      : includedFloors.length === floors.length
+        ? (floors.length > 1 ? "All floors" : activeFloor.name)
+        : includedFloors.length === 1
+          ? includedFloors[0].name
+          : `${includedFloors.length} floors`,
     floorElevationMm: activeFloor.elevationMm,
-    walls: sceneWalls,
-    rooms: sceneRooms,
-    loopFloors,
-    furniture: sceneFurniture,
-    structures: sceneStructures,
-    landscape: sceneLandscape,
-    bounds: finalizeBounds(bounds, activeFloor.elevationMm),
+    walls: visibleWalls,
+    rooms: namedRooms,
+    loopFloors: namedLoopFloors,
+    structuralSlabs: visibleStructuralSlabs,
+    floorOpenings: sceneFloorOpenings,
+    furniture: visibleFurniture,
+    structures: visibleStructures,
+    landscape: visibleLandscape,
+    diagnostics,
+    bounds: finalizeBounds(bounds, includedFloors[0]?.elevationMm ?? activeFloor.elevationMm),
   };
 }

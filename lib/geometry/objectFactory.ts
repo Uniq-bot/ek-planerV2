@@ -1,21 +1,24 @@
 import { nanoid } from "nanoid";
 import type {
   ElectricalObject,
-  FurnitureObject,
   LandscapeObject,
   MeasurementObject,
   OpeningObject,
   PlanObject,
   Point2D,
   RoomObject,
+  StairDesignValues,
   StructureObject,
   TextObject,
   WallObject,
 } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
+import { DEFAULT_PROJECT_SETTINGS } from "@/types/project";
 import type { ToolId } from "@/types/tools";
 import { distanceBetween, midpoint, polygonCentroid, radToDeg } from "./math";
 import { getWallEndpoints, wallGeometryFromEndpoints } from "./wall";
+import { getLegacyWallMaterial } from "@/lib/wallTextures/assignment";
+import type { OpeningStyleDefinition } from "@/lib/openings/styles";
 
 const LAYER_BY_TYPE: Record<PlanObject["type"], string> = {
   wall: "walls",
@@ -29,12 +32,14 @@ const LAYER_BY_TYPE: Record<PlanObject["type"], string> = {
   window: "openings",
   "sliding-door": "openings",
   opening: "openings",
+  "floor-opening": "walls",
   sofa: "furniture",
   bed: "furniture",
   chair: "furniture",
   table: "furniture",
   wardrobe: "furniture",
   kitchen: "furniture",
+  lamp: "furniture",
   "linear-dimension": "dimensions",
   "aligned-dimension": "dimensions",
   "area-measurement": "dimensions",
@@ -61,6 +66,10 @@ export function createWallFromEndpoints(
   name = "Wall"
 ): WallObject {
   const geom = wallGeometryFromEndpoints(start, end);
+  const wallMaterial = {
+    ...(settings.defaultWallMaterial ?? DEFAULT_PROJECT_SETTINGS.defaultWallMaterial),
+    materialId: nanoid(10),
+  };
   const wall: WallObject = {
     id: nanoid(10),
     type: "wall",
@@ -75,7 +84,8 @@ export function createWallFromEndpoints(
     layerId: "walls",
     visible: true,
     locked: false,
-    material: "concrete",
+    material: getLegacyWallMaterial(wallMaterial.materialType),
+    wallMaterial,
   };
   const endpoints = getWallEndpoints(wall);
   wall.startPoint = endpoints.start;
@@ -164,7 +174,8 @@ export function createStructureTwoPoint(
 export function createStructureBox(
   tool: "rectangle" | "stairs",
   cornerA: Point2D,
-  cornerB: Point2D
+  cornerB: Point2D,
+  stairConfig?: StairDesignValues
 ): StructureObject {
   const minX = Math.min(cornerA.x, cornerB.x);
   const minY = Math.min(cornerA.y, cornerB.y);
@@ -181,13 +192,49 @@ export function createStructureBox(
     depth,
     height: tool === "stairs" ? 2700 : 100,
     elevationMm: 0,
-    rotation: 0,
+    rotation: tool === "stairs" ? stairConfig?.rotationDeg ?? 0 : 0,
     layerId: "walls",
     visible: true,
     locked: false,
     material: "concrete",
-    stepCount: tool === "stairs" ? Math.max(4, Math.round(width / 260)) : undefined,
+    stepCount: tool === "stairs" ? stairConfig?.stepCount ?? Math.max(4, Math.round(width / 260)) : undefined,
     stairDirection: tool === "stairs" ? "up" : undefined,
+    stairShape: tool === "stairs" ? stairConfig?.stairShape ?? "straight" : undefined,
+    stepDepthMm: tool === "stairs" ? stairConfig?.stepDepthMm ?? 240 : undefined,
+    fromFloorId: tool === "stairs" ? stairConfig?.fromFloorId : undefined,
+    toFloorId: tool === "stairs" ? stairConfig?.toFloorId : undefined,
+    landingCount: tool === "stairs" ? stairConfig?.landingCount ?? 0 : undefined,
+    spiralOuterRadiusMm: tool === "stairs" ? stairConfig?.spiralOuterRadiusMm : undefined,
+    spiralInnerRadiusMm: tool === "stairs" ? stairConfig?.spiralInnerRadiusMm : undefined,
+    spiralTurns: tool === "stairs" ? stairConfig?.spiralTurns : undefined,
+    clockwise: tool === "stairs" ? stairConfig?.clockwise : undefined,
+    treadThicknessMm: tool === "stairs" ? stairConfig?.treadThicknessMm : undefined,
+    centralPoleEnabled: tool === "stairs" ? stairConfig?.centralPoleEnabled : undefined,
+    centralPoleRadiusMm: tool === "stairs" ? stairConfig?.centralPoleRadiusMm : undefined,
+    centralPoleMaterial: tool === "stairs" ? stairConfig?.centralPoleMaterial : undefined,
+    outerRailingEnabled: tool === "stairs" ? stairConfig?.outerRailingEnabled : undefined,
+    leftRailingEnabled: tool === "stairs" ? stairConfig?.leftRailingEnabled : undefined,
+    rightRailingEnabled: tool === "stairs" ? stairConfig?.rightRailingEnabled : undefined,
+    innerRailingEnabled: tool === "stairs" ? stairConfig?.innerRailingEnabled : undefined,
+    railingStyle: tool === "stairs" ? stairConfig?.railingStyle : undefined,
+    railingMaterial: tool === "stairs" ? stairConfig?.railingMaterial : undefined,
+    railingColor: tool === "stairs" ? stairConfig?.railingColor : undefined,
+    glassOpacity: tool === "stairs" ? stairConfig?.glassOpacity : undefined,
+    railingHeightMm: tool === "stairs" ? stairConfig?.railingHeightMm : undefined,
+    balusterSpacingMm: tool === "stairs" ? stairConfig?.balusterSpacingMm : undefined,
+    handrailThicknessMm: tool === "stairs" ? stairConfig?.handrailThicknessMm : undefined,
+    openingAuto: tool === "stairs" ? stairConfig?.openingAuto : undefined,
+    openingClearanceMm: tool === "stairs" ? stairConfig?.openingClearanceMm : undefined,
+    stairOpeningShape: tool === "stairs" ? stairConfig?.stairOpeningShape : undefined,
+    wallAlignmentAuto: tool === "stairs" ? stairConfig?.wallAlignmentAuto : undefined,
+    manualPositionOverride: tool === "stairs" ? stairConfig?.manualPositionOverride : undefined,
+    wallAlignmentMode: tool === "stairs" ? stairConfig?.wallAlignmentMode : undefined,
+    wallSnapDistanceMm: tool === "stairs" ? stairConfig?.wallSnapDistanceMm : undefined,
+    wallClearanceMm: tool === "stairs" ? stairConfig?.wallClearanceMm : undefined,
+    headroomClearanceMm: tool === "stairs" ? stairConfig?.headroomClearanceMm : undefined,
+    openingOffsetXmm: tool === "stairs" ? stairConfig?.openingOffsetXmm : undefined,
+    openingOffsetYmm: tool === "stairs" ? stairConfig?.openingOffsetYmm : undefined,
+    openingRotationDeg: tool === "stairs" ? stairConfig?.openingRotationDeg : undefined,
     strokeColor: "#475569",
     fillColor: tool === "stairs" ? "#F8FAFC" : "#E2E8F0",
   };
@@ -197,7 +244,8 @@ export function createStampObject(
   tool: ToolId,
   point: Point2D,
   settings: ProjectSettings,
-  host?: { wallId: string; offsetFromWallCenter: number; rotation: number; depth: number }
+  host?: { wallId: string; offsetFromWallCenter: number; rotation: number; depth: number },
+  openingStyle?: OpeningStyleDefinition
 ): PlanObject | null {
   switch (tool) {
     case "column": {
@@ -236,10 +284,17 @@ export function createStampObject(
         "sliding-door": { name: "Sliding Door", width: 1800, height: 2100, sill: 0 },
         opening: { name: "Pass-through Opening", width: 1000, height: 2100, sill: 0 },
       };
-      const cfg = defaults[tool];
+      const cfg = openingStyle
+        ? {
+            name: openingStyle.name,
+            width: openingStyle.widthMm,
+            height: openingStyle.heightMm,
+            sill: openingStyle.sillMm,
+          }
+        : defaults[tool];
       const obj: OpeningObject = {
         id: nanoid(10),
-        type: tool,
+        type: openingStyle?.objectType ?? tool,
         name: cfg.name,
         x: point.x,
         y: point.y,
@@ -255,101 +310,7 @@ export function createStampObject(
         offsetFromWallCenter: host?.offsetFromWallCenter ?? 0,
         sillHeight: cfg.sill,
         doorSwing: "left-in",
-      };
-      return obj;
-    }
-
-    case "sofa":
-    case "bed":
-    case "chair":
-    case "table":
-    case "wardrobe":
-    case "kitchen": {
-      const presets: Record<
-        FurnitureObject["type"],
-        {
-          name: string;
-          width: number;
-          depth: number;
-          height: number;
-          shape: FurnitureObject["shape"];
-          material: FurnitureObject["material"];
-          color: string;
-        }
-      > = {
-        sofa: {
-          name: "Sofa",
-          width: 2100,
-          depth: 900,
-          height: 820,
-          shape: "rounded",
-          material: "fabric",
-          color: "#E2E8F0",
-        },
-        bed: {
-          name: "Double Bed",
-          width: 1600,
-          depth: 2000,
-          height: 550,
-          shape: "rectangle",
-          material: "fabric",
-          color: "#F8FAFC",
-        },
-        chair: {
-          name: "Armchair",
-          width: 650,
-          depth: 650,
-          height: 850,
-          shape: "rounded",
-          material: "fabric",
-          color: "#E2E8F0",
-        },
-        table: {
-          name: "Dining Table",
-          width: 1500,
-          depth: 900,
-          height: 750,
-          shape: "rectangle",
-          material: "wood",
-          color: "#F1F5F9",
-        },
-        wardrobe: {
-          name: "Wardrobe",
-          width: 1800,
-          depth: 600,
-          height: 2200,
-          shape: "rectangle",
-          material: "wood",
-          color: "#F8FAFC",
-        },
-        kitchen: {
-          name: "Kitchen Unit",
-          width: 2400,
-          depth: 650,
-          height: 900,
-          shape: "rectangle",
-          material: "laminate",
-          color: "#F1F5F9",
-        },
-      };
-      const p = presets[tool];
-      const obj: FurnitureObject = {
-        id: nanoid(10),
-        type: tool,
-        name: p.name,
-        x: point.x,
-        y: point.y,
-        width: p.width,
-        depth: p.depth,
-        height: p.height,
-        elevationMm: 0,
-        rotation: 0,
-        layerId: "furniture",
-        visible: true,
-        locked: false,
-        shape: p.shape,
-        material: p.material,
-        color: p.color,
+        styleId: openingStyle?.id,
       };
       return obj;
     }

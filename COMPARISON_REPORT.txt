@@ -1,0 +1,70 @@
+EK PLANNER COMPARISON REPORT
+Compared: SpacePlanner Editor (spaceplanner.co/editor) vs local EK Planner (localhost:3000)
+Date: 2026-12-01
+Scope: Read-only review of the live editor controls and the local sample plan. This is a feature and usability review, not a full interaction or compatibility test.
+
+SUMMARY
+EK Planner already supports substantial 2D drafting and has a working 3D architectural viewer. The largest gaps against the visible SpacePlanner workflow are imported plan/photo references, broad furnishing and kitchen design, render-oriented views, and presentation polish. The clearest observed defect is annotation crowding in the local sample plan. The local app's 3D view loaded successfully after a short initial loading state.
+
+FEATURES VISIBLE IN BOTH
+- 2D floor plan drawing with walls, rooms, doors, windows, stairs, dimensions, and labels.
+- Metric units, zoom, fit-to-view, undo/redo, project/floor controls, and export.
+- Furniture placement and a 3D view.
+- SpacePlanner also exposes a more extensive set of tools and presentation workflows.
+
+FEATURES VISIBLE IN SPACEPLANNER BUT NOT FOUND IN THE LOCAL EDITOR
+- Import a floor-plan image or photo as a drawing reference.
+- Start from a template.
+- Elevation and section views, plus section-line tools.
+- A 3D kitchen builder with configurable cabinet sizes and a workflow to add the result to the plan.
+- Render-camera placement and render controls for producing room views.
+- Dedicated room-focused 3D views and a room-oriented presentation workflow.
+- More complete furnishing categories in the visible library: living, bedroom, kitchen, and bath. EK Planner's visible library has five models across living, bedroom, dining, lighting, and storage.
+- Outdoor planning tools surfaced directly in the reference editor include lot boundary, plants, garden, pool, and patio.
+- A reference-image layer and photo layer are visible in SpacePlanner's layer list.
+
+These are gaps in the editor controls observed during this review. A hidden or unvisited menu could contain additional functionality.
+
+OBSERVED LOCAL GLITCHES / VISUAL ISSUES
+1. Annotation collisions in the sample floor plan
+   Room names and area labels are crowded in the hall. Several dimension labels overlap or nearly touch around the hall and bathroom wall junctions. This makes measurements harder to scan and obscures parts of the plan.
+   Severity: High for plan readability; visible in the loaded sample at approximately 58% zoom.
+
+2. Orange cross markers on furniture in the sample plan
+   Orange circled-cross symbols are visible over the bed and coffee-table area. Their purpose is not clear from the editor view. If these are intended lighting or placement markers, they need a legend or clearer styling; if not, they are a rendering defect.
+   Severity: Medium; the meaning is ambiguous.
+
+3. 3D loading placeholder is initially visible
+   The editor first showed “Initializing 3D viewer...” and later rendered the 3D scene without further input. This review did not confirm a persistent loading failure. If users see the placeholder for longer, the app should expose progress or a useful recovery message.
+
+3D interior appearance
+The local 3D view does model walls, openings, floors, and furniture. It is a real 3D view, not a flat preview. In the default “Full walls” mode, the exterior walls hide some interior furniture from the current camera angle. “Cutaway” and “Low” wall modes are available and should be easier to discover or selected by default when users enter 3D.
+
+WHY THE LOCAL EDITOR FEELS LESS EFFICIENT
+- The left tool panel and right properties panel remain wide while the drawing canvas sits between them. At a 1280 px viewport the sample plan is readable, but the side panels constrain the available canvas and annotations compete for space.
+- Many tools are grouped in expandable categories, while object-specific editing is in a separate inspector. This adds navigation and selection steps.
+- The furniture library has only five visible models, so users often cannot represent the intended room without improvising.
+- The tool labels emphasize CAD primitives. The visible SpacePlanner flow is more task-oriented: room setup, furnish by room type, then review in 3D or render.
+- There is no visible start-from-template or reference-image workflow in the local editor, so users begin with drawing and sizing work rather than adapting a plan.
+- Annotation placement and collision handling need improvement. When dimensions, room areas, and labels crowd the same space, users must manually zoom or reposition items to understand the plan.
+
+WHY IT DOES NOT YET MODEL INTERIORS LIKE SPACEPLANNER
+- EK Planner does have a Three.js based 3D viewer and can display its placed furniture assets. The limitation is fidelity and depth of the interior workflow, not absence of 3D.
+- Only five furniture models are available in the visible library. SpacePlanner exposes more room categories and a dedicated kitchen builder.
+- The observed local 3D scene uses simple, neutral surfaces and wall geometry. It communicates layout and circulation, but does not provide the same render-focused room presentation seen in the reference controls.
+- The visible local controls offer lighting presets, wall modes, furniture and label toggles, camera presets, and screenshots. SpacePlanner additionally surfaces render-camera placement, room views, and section/elevation workflows.
+- Full-height walls can block the view into furnished rooms. Cutaway/low walls help inspect layout, but do not add furniture detail or photorealistic materials.
+
+RECOMMENDED FIX ORDER
+1. Fix automatic label and dimension spacing in the sample and at common zoom levels; add collision avoidance or sensible visibility rules.
+2. Clarify or remove the orange cross markers; add a legend if they represent a real object type.
+3. Make 3D entry more interior-friendly: start in cutaway/low walls, frame the rooms, and guide users toward room focus.
+4. Expand the furniture catalog, starting with kitchen and bathroom fixtures, seating, storage, and common tables.
+5. Add a reference-image import/scale/opacity workflow and a small template gallery.
+6. Add room-based camera views and a simple render/export workflow before attempting advanced rendering.
+7. Reduce canvas friction with collapsible side panels, contextual tool groups, and clearer task-based onboarding.
+
+REVIEW LIMITS
+- The reference editor was inspected in its initial blank-plan state; no plan was created or edited.
+- The local editor was inspected using its saved sample plan. Drawing, saving, export, all tool interactions, and responsive layouts were not exhaustively tested.
+- The comparison reflects visible controls and observed output. Feature parity claims beyond those observations should be verified separately.

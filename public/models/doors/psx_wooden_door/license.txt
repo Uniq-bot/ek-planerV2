@@ -1,0 +1,11 @@
+Model Information:
+* title:	PSX Wooden Door
+* source:	https://sketchfab.com/3d-models/psx-wooden-door-b4e9de2d7dd3481ab0c2a9bd20d309af
+* author:	Claudjr96 (https://sketchfab.com/Claudjr96)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "PSX Wooden Door" (https://sketchfab.com/3d-models/psx-wooden-door-b4e9de2d7dd3481ab0c2a9bd20d309af) by Claudjr96 (https://sketchfab.com/Claudjr96) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
