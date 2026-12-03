@@ -19,6 +19,7 @@ import {
   type FloorCreationMode,
 } from "@/lib/floors/floorStacking";
 import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
+import { createInitialPlannerProject } from "@/lib/storage/initialProject";
 import {
   loadProjectFromLocalStorage,
   saveProjectToLocalStorage,
@@ -115,7 +116,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   initializeFromStorage: () => {
     if (get().hydrated) return;
     const saved = loadProjectFromLocalStorage();
-    const initial = normalizeProjectData(saved ?? createStarterProject());
+    const initial = normalizeProjectData(saved ?? createInitialPlannerProject());
     if (!saved) {
       try {
         saveProjectToLocalStorage(initial);

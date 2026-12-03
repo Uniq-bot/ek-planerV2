@@ -17,7 +17,7 @@ import {
 import { useProjectStore } from "./projectStore";
 import { DEFAULT_FURNITURE_ASSET_ID } from "@/lib/furniture/library";
 
-export type InspectorTab = "layers" | "properties" | "history";
+export type InspectorTab = "layers" | "properties" | "areas" | "history";
 
 export interface TransformHudState {
   mode: "move" | "resize" | "rotate";
