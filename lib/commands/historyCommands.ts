@@ -5,7 +5,8 @@ import type { Layer, ProjectFloor, RulerGuide } from "@/types/project";
 import type { HistoryCommand } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
-import { buildHostedOpeningUpdates } from "@/lib/geometry/wall";
+import { buildHostedOpeningUpdates, syncWallGeometryFields } from "@/lib/geometry/wall";
+import { wallOverlapError } from "@/lib/geometry/wallOverlap";
 import { findReferencedMeasurementUpdates } from "@/lib/history/historyManager";
 
 export interface ObjectUpdateEntry {
@@ -22,6 +23,10 @@ export function createAddObjectsCommand(
   return {
     id: nanoid(8),
     label,
+    validate: () => {
+      const { project } = useProjectStore.getState();
+      return wallOverlapError([...project.objects, ...objects], new Set(ids), project.activeFloorId);
+    },
     execute: () => {
       useProjectStore.getState().insertObjects(objects);
     },
@@ -143,6 +148,19 @@ export function createUpdateObjectsCommand(
     coalesceKey: updates.length === 1
       ? `object:${updates[0].id}:${Object.keys(updates[0].after).sort().join(",")}`
       : undefined,
+    validate: () => {
+      const { project } = useProjectStore.getState();
+      const changedIds = new Set<string>();
+      const patches = new Map(updates.map((update) => [update.id, update.after]));
+      const geometryKeys = ["x", "y", "width", "depth", "height", "rotation", "elevationMm", "floorId", "startPoint", "endPoint"];
+      const nextObjects = project.objects.map((object) => {
+        const patch = patches.get(object.id);
+        if (!patch || !isWallObject(object)) return object;
+        if (geometryKeys.some((key) => key in patch)) changedIds.add(object.id);
+        return syncWallGeometryFields(object, patch as Partial<typeof object>);
+      });
+      return wallOverlapError(nextObjects, changedIds, project.activeFloorId);
+    },
     execute: () => {
       useProjectStore
         .getState()

@@ -23,16 +23,16 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "window");
 });
 
-test("seeds ek-planer-new only on initial startup with no saved project", () => {
+test("seeds Garden Cottage only on initial startup with no saved project", () => {
   const storage = mockStorage();
   useProjectStore.getState().initializeFromStorage();
   const project = useProjectStore.getState().project;
-  expect(project.name).toBe("ek-planer-new");
-  expect(project.floors.map((floor) => floor.name)).toEqual(["Ground Floor", "1st Floor", "2nd Floor", "Roof"]);
-  expect(project.objects.filter((object) => object.type === "floor-opening")).toHaveLength(2);
+  expect(project.name).toBe("Garden Cottage");
+  expect(project.floors.map((floor) => floor.name)).toEqual(["Ground Floor"]);
+  expect(project.objects.filter((object) => object.type === "floor-opening" && object.surface === "floor")).toHaveLength(0);
   expect(storage.setItem).toHaveBeenCalledTimes(1);
   expect(storage.setItem.mock.calls[0][0]).toBe(storageKey);
-  expect(JSON.parse(storage.setItem.mock.calls[0][1]).name).toBe("ek-planer-new");
+  expect(JSON.parse(storage.setItem.mock.calls[0][1]).name).toBe("Garden Cottage");
   useProjectStore.getState().initializeFromStorage();
   expect(storage.setItem).toHaveBeenCalledTimes(1);
 });

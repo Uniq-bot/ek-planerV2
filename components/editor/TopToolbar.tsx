@@ -26,6 +26,7 @@ import {
 import { toast } from "sonner";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { exportProjectAsJson } from "@/lib/export/exportJson";
+import { createGardenHouseProject } from "@/lib/storage/sampleProject";
 import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
@@ -251,7 +252,17 @@ export function TopToolbar({
     loadSampleProject();
     useEditorStore.getState().clearSelection();
     setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
-    toast.success("Loaded Studio Residence sample plan");
+    toast.success("Loaded Cedar House sample plan");
+  };
+
+  const handleLoadGarden = () => {
+    setTemplateOpen(false);
+    clearHistory();
+    setProject(createGardenHouseProject());
+    useProjectStore.getState().saveNow();
+    useEditorStore.getState().clearSelection();
+    setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
+    toast.success("Loaded Garden Cottage sample plan");
   };
 
   const openReferenceSettings = () => {
@@ -1012,6 +1023,21 @@ export function TopToolbar({
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
+              onClick={handleLoadGarden}
+              className="rounded-lg border border-emerald-200 p-4 text-left transition-colors hover:border-emerald-400 hover:bg-emerald-50/50 sm:col-span-2"
+            >
+              <div className="mb-3 flex h-24 items-center justify-center gap-3 rounded-md bg-emerald-50 p-3" aria-hidden="true">
+                <span className="h-12 w-12 rounded-full bg-emerald-300 ring-4 ring-emerald-100" />
+                <div className="grid h-full w-28 grid-cols-2 gap-1 rounded border-4 border-amber-700 bg-amber-50 p-1">
+                  <span className="rounded-sm bg-amber-200" /><span className="row-span-2 rounded-sm bg-orange-100" /><span className="rounded-sm bg-cyan-100" />
+                </div>
+                <span className="h-16 w-8 rounded border-2 border-stone-300 bg-stone-200" />
+              </div>
+              <div className="text-sm font-semibold text-slate-800">Garden Cottage</div>
+              <p className="mt-1 text-xs leading-5 text-slate-500">A simple one-bedroom house with a pitched roof, oak trees, planted beds, a pebble path, patio swing and driveway.</p>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setTemplateOpen(false);
                 handleNewBlank();
@@ -1037,8 +1063,8 @@ export function TopToolbar({
                   <span className="col-span-2 rounded-sm bg-emerald-100" />
                 </div>
               </div>
-              <div className="text-sm font-semibold text-slate-800">Studio Residence</div>
-              <p className="mt-1 text-xs leading-5 text-slate-500">A furnished one-bedroom apartment with rooms, openings, and dimensions.</p>
+              <div className="text-sm font-semibold text-slate-800">Cedar House</div>
+              <p className="mt-1 text-xs leading-5 text-slate-500">A three-storey family home with four bedrooms, warm oak floors, connected stairs and a roof terrace.</p>
             </button>
           </div>
         </DialogContent>

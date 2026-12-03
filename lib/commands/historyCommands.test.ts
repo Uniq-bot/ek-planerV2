@@ -45,6 +45,30 @@ describe("height history commands", () => {
     jest.useRealTimers();
   });
 
+  test("overlapping wall additions do not change project data or history", () => {
+    useHistoryStore.getState().executeCommand(createAddObjectsCommand([{ ...testWall, id: "duplicate" }]));
+    expect(useProjectStore.getState().project.objects).toHaveLength(1);
+    expect(useHistoryStore.getState().past).toHaveLength(0);
+  });
+
+  test("wall moves are validated, while crossings and undo/redo remain available", () => {
+    const second = { ...testWall, id: "second", y: 1000 };
+    useHistoryStore.getState().executeCommand(createAddObjectsCommand([second]));
+    useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([
+      { id: second.id, before: { y: 1000 }, after: { y: 0 } },
+    ]));
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.y).toBe(1000);
+    expect(useHistoryStore.getState().past).toHaveLength(1);
+    useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([
+      { id: second.id, before: { y: 1000, rotation: 0 }, after: { y: 0, rotation: 90 } },
+    ]));
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.rotation).toBe(90);
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.y).toBe(1000);
+    useHistoryStore.getState().redo();
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.rotation).toBe(90);
+  });
+
   test("object height edits undo and redo through the shared project store", () => {
     const command = createUpdateObjectsCommand(
       [{ id: testWall.id, before: { height: 2700 }, after: { height: 3500 } }],

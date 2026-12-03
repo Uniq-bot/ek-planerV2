@@ -1,17 +1,29 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { mmRound } from "@/lib/geometry/precision";
+
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { ComponentRef, RefObject } from "react";
 import { Camera as CameraIcon, Check, ChevronDown, DoorOpen, Layers, MoreHorizontal, Moon, Save, Sofa, Sparkles, Sun, Sunrise, Tags } from "lucide-react";
 import { PerspectiveCamera, Vector2, Vector3 } from "three";
+import { toast } from "sonner";
 import { useProjectStore } from "@/store/projectStore";
+import { useEditorStore } from "@/store/editorStore";
+import { FenceProperties } from "@/components/panels/FenceProperties";
+import { PlanObjectSchema } from "@/lib/validation/projectSchema";
+import { ExteriorProperties } from "@/components/panels/ExteriorProperties";
+import { exteriorBaseElevation } from "@/lib/geometry/exterior";
 import { useHistoryStore } from "@/store/historyStore";
 import { CompassOverlay } from "@/components/ui/CompassOverlay";
+import { getCompassRotation, SCENE_NORTH } from "@/lib/3d/compass";
+import { ViewerLoading } from "@/components/ui/ViewerLoading";
+import { wallsOverlapAlongLane } from "@/lib/geometry/wallOverlap";
 import { createUpdateObjectsCommand } from "@/lib/commands/historyCommands";
 import { actionRedo, actionUndo } from "@/lib/interactions/editorActions";
 import {
+  isExteriorObject,
   isFurnitureObject,
   isLandscapeObject,
   isOpeningObject,
@@ -68,36 +80,35 @@ interface CameraTransition {
 type Vec3Tuple = [number, number, number];
 type TransformMode = "translate" | "rotate" | "scale";
 
+function SceneLoadingSignal({ onReady }: { onReady: (ready: boolean) => void }) {
+  useEffect(() => { onReady(false); }, [onReady]);
+  return null;
+}
+
+function SceneReadySignal({ onReady }: { onReady: (ready: boolean) => void }) {
+  const frames = useRef(0);
+  useLayoutEffect(() => { frames.current = 0; });
+  useFrame(() => {
+    // Wait until the committed scene has had a frame to render before revealing it.
+    if (frames.current < 2 && ++frames.current === 2) onReady(true);
+  });
+  return null;
+}
+
 function CompassRotationTracker({ roseRef }: { roseRef: RefObject<HTMLDivElement | null> }) {
   const camera = useThree((state) => state.camera);
-  const [north, screenRight, screenUp, viewDirection] = useMemo(
-    // Plan north is negative Y; the scene maps plan Y to negative Z, so north is +Z.
-    () => [new Vector3(0, 0, 1), new Vector3(), new Vector3(), new Vector3()],
-    []
-  );
   const lastAngleRef = useRef<number | null>(null);
 
   useFrame(() => {
-    screenRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    screenUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    const x = north.dot(screenRight);
-    const y = -north.dot(screenUp);
-    let angle: number;
-    if (Math.hypot(x, y) < 0.04) {
-      // Looking almost directly north/south makes north point into the lens, so
-      // its screen projection disappears. Use the camera heading to keep the
-      // compass meaningful instead of leaving it at the previous angle.
-      camera.getWorldDirection(viewDirection);
-      if (Math.hypot(viewDirection.x, viewDirection.z) < 0.04) return;
-      angle = -Math.atan2(viewDirection.x, viewDirection.z) * 180 / Math.PI;
-    } else {
-      angle = Math.atan2(x, -y) * 180 / Math.PI;
-    }
+    const angle = getCompassRotation(camera);
     const previous = lastAngleRef.current;
-    const delta = previous === null ? Infinity : Math.abs(((angle - previous + 540) % 360) - 180);
-    if (delta < 0.25) return;
-    lastAngleRef.current = angle;
-    if (roseRef.current) roseRef.current.style.transform = `rotate(${angle}deg)`;
+    const difference = previous === null ? 0 : (angle - previous) * Math.PI / 180;
+    const delta = Math.atan2(Math.sin(difference), Math.cos(difference)) * 180 / Math.PI;
+    if (previous !== null && Math.abs(delta) < 0.25) return;
+    // Keep the CSS angle continuous when crossing the north/south seam.
+    const continuousAngle = previous === null ? angle : previous + delta;
+    lastAngleRef.current = continuousAngle;
+    if (roseRef.current) roseRef.current.style.transform = `rotate(${continuousAngle}deg)`;
   });
 
   return null;
@@ -127,6 +138,8 @@ interface ObjectTransform {
 
 function isEditable3DObject(object: PlanObject | undefined): object is PlanObject {
   return Boolean(object && !object.locked && (
+    object.type === "fence" ||
+    isExteriorObject(object) ||
     isOpeningObject(object) ||
     isWallObject(object) ||
     isFurnitureObject(object) ||
@@ -142,22 +155,22 @@ function createTransformDraft(
 ): TransformDraft {
   if (isOpeningObject(object)) {
     return {
-      x: (object.offsetFromWallCenter / 1000).toFixed(2),
-      y: (object.sillHeight / 1000).toFixed(2),
+      x: (object.offsetFromWallCenter / 1000).toFixed(7),
+      y: (object.sillHeight / 1000).toFixed(7),
       z: "0",
-      width: (object.width / 1000).toFixed(2),
-      height: (object.height / 1000).toFixed(2),
+      width: (object.width / 1000).toFixed(7),
+      height: (object.height / 1000).toFixed(7),
       depth: "0",
       rotation: "0",
     };
   }
   return {
-    x: (object.x / 1000).toFixed(2),
-    y: ((floorElevationMm + object.elevationMm - floorSlabEmbedMm) / 1000).toFixed(2),
-    z: (-object.y / 1000).toFixed(2),
-    width: (object.width / 1000).toFixed(2),
-    height: (object.height / 1000).toFixed(2),
-    depth: (object.depth / 1000).toFixed(2),
+    x: (object.x / 1000).toFixed(7),
+    y: ((floorElevationMm + object.elevationMm - floorSlabEmbedMm) / 1000).toFixed(7),
+    z: (-object.y / 1000).toFixed(7),
+    width: (object.width / 1000).toFixed(7),
+    height: (object.height / 1000).toFixed(7),
+    depth: (object.depth / 1000).toFixed(7),
     rotation: object.rotation.toFixed(1),
   };
 }
@@ -179,10 +192,10 @@ function transformedPlanObject(
     const wallElevationMm = host?.elevationMm ?? 0;
     return {
       ...object,
-      offsetFromWallCenter: Math.round(transform.x * 1000),
-      sillHeight: Math.max(0, Math.round(transform.y * 1000 + wallElevationMm - (host?.floorSlabEmbedMm ?? 0))),
-      width: Math.max(1, Math.round(object.width * (includeScaleDimensions ? transform.scaleX : 1))),
-      height: Math.max(1, Math.round(object.height * (includeScaleDimensions ? transform.scaleY : 1))),
+      offsetFromWallCenter: mmRound(transform.x * 1000),
+      sillHeight: Math.max(0, mmRound(transform.y * 1000 + wallElevationMm - (host?.floorSlabEmbedMm ?? 0))),
+      width: Math.max(1, mmRound(object.width * (includeScaleDimensions ? transform.scaleX : 1))),
+      height: Math.max(1, mmRound(object.height * (includeScaleDimensions ? transform.scaleY : 1))),
     };
   }
 
@@ -192,21 +205,22 @@ function transformedPlanObject(
     : 0;
   let candidate: PlanObject = {
     ...object,
-    x: Math.round(transform.x * 1000),
-    y: -Math.round(transform.z * 1000),
-    width: Math.max(1, Math.round(object.width * (includeScaleDimensions ? transform.scaleX : 1))),
-    height: Math.max(1, Math.round(object.height * (includeScaleDimensions ? transform.scaleY : 1))),
-    depth: Math.max(1, Math.round(object.depth * (includeScaleDimensions ? transform.scaleZ : 1))),
-    elevationMm: Math.round(transform.y * 1000 - (floor?.elevationMm ?? 0) + wallSlabEmbedMm),
+    x: mmRound(transform.x * 1000),
+    y: -mmRound(transform.z * 1000),
+    width: Math.max(1, mmRound(object.width * (includeScaleDimensions ? transform.scaleX : 1))),
+    height: Math.max(1, mmRound(object.height * (includeScaleDimensions ? transform.scaleY : 1))),
+    depth: Math.max(1, mmRound(object.depth * (includeScaleDimensions ? transform.scaleZ : 1))),
+    elevationMm: mmRound(transform.y * 1000 - (floor?.elevationMm ?? 0) + wallSlabEmbedMm),
     rotation: transform.rotationY * 180 / Math.PI,
   } as PlanObject;
+  if (candidate.type === "roof" && object.type === "roof" && object.autoElevation && Math.abs(transform.y*1000-exteriorBaseElevation(object, useProjectStore.getState().project.objects, floors, activeFloorId)) > 0.01) candidate.autoElevation = false;
   if (includeScaleDimensions && isLandscapeObject(candidate) && candidate.type === "path" && candidate.points) {
     candidate = {
       ...candidate,
       points: candidate.points.map((point) => ({
         ...point,
-        x: Math.round(point.x * transform.scaleX),
-        y: Math.round(point.y * transform.scaleZ),
+        x: mmRound(point.x * transform.scaleX),
+        y: mmRound(point.y * transform.scaleZ),
       })),
     };
   }
@@ -226,6 +240,8 @@ function transformIsPlaceable(
   sceneWalls: SceneModel["walls"],
   slabFootprints: ReturnType<typeof getFloorSlabFootprints>
 ): boolean {
+  if (object.type === "fence") return PlanObjectSchema.safeParse(transformedPlanObject(object, transform, floors, activeFloorId, sceneWalls)).success;
+  if (isExteriorObject(object)) return [transform.x, transform.y, transform.z, transform.rotationY, transform.scaleX, transform.scaleZ].every(Number.isFinite) && transform.scaleX > 0 && transform.scaleZ > 0;
   if (isOpeningObject(object)) {
     const host = objects.find((candidate) => isWallObject(candidate) && candidate.id === object.hostWallId);
     const renderedHost = sceneWalls.find((wall) => wall.id === object.hostWallId);
@@ -259,12 +275,12 @@ function transformIsPlaceable(
   const floorElevationMm = floor?.elevationMm ?? 0;
   const candidate = {
     ...object,
-    x: Math.round(transform.x * 1000),
-    y: -Math.round(transform.z * 1000),
-    width: Math.max(1, Math.round(object.width * transform.scaleX)),
-    height: Math.max(1, Math.round(object.height * transform.scaleY)),
-    depth: Math.max(1, Math.round(object.depth * transform.scaleZ)),
-    elevationMm: Math.round(transform.y * 1000 - floorElevationMm +
+    x: mmRound(transform.x * 1000),
+    y: -mmRound(transform.z * 1000),
+    width: Math.max(1, mmRound(object.width * transform.scaleX)),
+    height: Math.max(1, mmRound(object.height * transform.scaleY)),
+    depth: Math.max(1, mmRound(object.depth * transform.scaleZ)),
+    elevationMm: mmRound(transform.y * 1000 - floorElevationMm +
       (isWallObject(object) ? sceneWalls.find((wall) => wall.id === object.id)?.floorSlabEmbedMm ?? 0 : 0)),
     rotation: transform.rotationY * 180 / Math.PI,
   } as PlanObject;
@@ -315,7 +331,9 @@ function transformIsPlaceable(
     });
   }
 
-  if (isWallObject(candidate)) return true;
+  if (isWallObject(candidate)) return !objects.some((other) =>
+    isWallObject(other) && other.id !== candidate.id && wallsOverlapAlongLane(candidate, other, activeFloorId)
+  );
 
   const candidateFloorId = floorIdOfObject(candidate, activeFloorId);
   const footprint = rectanglePolygon(candidate.x, candidate.y, candidate.width, candidate.depth, candidate.rotation);
@@ -376,7 +394,7 @@ function ObjectTransformPanel({
       <span className="relative mt-1 block">
         <input
           type="number"
-          step={unit === "m" ? "0.01" : "1"}
+          step={unit === "m" ? "0.0000001" : "0.0001"}
           value={draft[field]}
           disabled={disabled}
           onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.value }))}
@@ -461,6 +479,7 @@ interface SavedCameraView {
   doorsOpen: boolean;
   showCeilings: boolean;
   showFloorSurfaces?: boolean;
+  showRoofs?: boolean;
 }
 
 interface ViewerActions {
@@ -498,6 +517,7 @@ function isSavedCameraView(value: unknown): value is SavedCameraView {
     typeof candidate.showLabels === "boolean" &&
     typeof candidate.doorsOpen === "boolean" &&
     typeof candidate.showCeilings === "boolean" &&
+    (candidate.showRoofs === undefined || typeof candidate.showRoofs === "boolean") &&
     (candidate.showFloorSurfaces === undefined || typeof candidate.showFloorSurfaces === "boolean");
 }
 
@@ -524,20 +544,20 @@ function applyCameraPreset(
 
   camera.up.set(0, 1, 0);
   if (preset === "top") {
-    camera.up.set(0, 0, 1);
+    camera.up.copy(SCENE_NORTH);
     camera.position.set(target[0], target[1] + distance, target[2]);
   } else if (preset === "front") {
     camera.position.set(target[0], target[1] + distance * 0.06, target[2] + distance);
   } else if (preset === "north") {
-    // Place the camera south of the plan so it looks toward global North (+Z).
-    camera.position.set(target[0], target[1] + distance * 0.24, target[2] - distance);
+    // Look north from the south, with east on the right.
+    camera.position.set(target[0], target[1] + distance * 0.24, target[2] - SCENE_NORTH.z * distance);
   } else {
     const directionLength = Math.hypot(0.78, 0.72, 1);
     const scale = distance / directionLength;
     camera.position.set(
       target[0] + 0.78 * scale,
       target[1] + 0.72 * scale,
-      target[2] - scale
+      target[2] + scale
     );
   }
 
@@ -615,7 +635,7 @@ function animateCameraToBounds(
   const destination = new Vector3(
     target.x + 0.78 * scale,
     target.y + 0.72 * scale,
-    target.z - scale
+    target.z + scale
   );
 
   camera.far = Math.max(1000, distance * 10);
@@ -827,6 +847,7 @@ const WALL_MODE_BUTTONS: Array<{ mode: WallViewMode; label: string }> = [
 ];
 
 export function Viewer3DWorkspace() {
+  const [sceneReady, setSceneReady] = useState(false);
   const compassRoseRef = useRef<HTMLDivElement | null>(null);
   const projectId = useProjectStore((state) => state.project.id);
   const hydrated = useProjectStore((state) => state.hydrated);
@@ -905,20 +926,22 @@ export function Viewer3DWorkspace() {
   const actionsRef = useRef<ViewerActions>({});
   const [command, setCommand] = useState<CameraCommand>({ preset: "perspective", revision: 0 });
   const [showCeilings, setShowCeilings] = useState(false);
+  const [showRoofs, setShowRoofs] = useState(true);
   const [lighting, setLighting] = useState<LightingPreset>("day");
-  const [wallMode, setWallMode] = useState<WallViewMode>("cutaway");
+  const [wallMode, setWallMode] = useState<WallViewMode>(() => { const id = useEditorStore.getState().selectedIds[0]; return objects.some((o) => o.id === id && isExteriorObject(o)) ? "full" : "cutaway"; });
   const [showFurniture, setShowFurniture] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [showFloorSurfaces, setShowFloorSurfaces] = useState(true);
-  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const selectedObjectId = useEditorStore((s) => s.selectedIds[0] ?? null);
+  const setSelectedObjectId = (id: string | null) => useEditorStore.getState().setSelectedIds(id ? [id] : []);
   const [transformRevision, setTransformRevision] = useState(0);
   const [savedViews, setSavedViews] = useState<SavedCameraView[]>([]);
   const savedViewsStorageKey = `ekplanner:3d-saved-views:${projectId}`;
   const activeFloor = floors.find((floor) => floor.id === activeFloorId) ?? floors[0];
   const selectedObject = useMemo(() => {
     const object = objects.find((candidate) => candidate.id === selectedObjectId);
-    return isEditable3DObject(object) ? object : null;
+    return object && (isExteriorObject(object) || object.type === "fence") ? object : isEditable3DObject(object) ? object : null;
   }, [objects, selectedObjectId]);
   const selectedFloor = selectedObject
     ? floors.find((floor) => floor.id === selectedObject.floorId) ?? activeFloor
@@ -958,6 +981,7 @@ export function Viewer3DWorkspace() {
         showLabels,
         doorsOpen,
         showCeilings,
+        showRoofs,
         showFloorSurfaces,
       },
     ].slice(-12);
@@ -975,6 +999,7 @@ export function Viewer3DWorkspace() {
     setShowLabels(true);
     setDoorsOpen(false);
     setShowCeilings(false);
+    setShowRoofs(true);
     setShowFloorSurfaces(true);
     setFloorDisplayMode("all");
     setHiddenFloorIds([]);
@@ -987,6 +1012,11 @@ export function Viewer3DWorkspace() {
     object: PlanObject,
     patch: Partial<PlanObject> & { offsetFromWallCenter?: number; sillHeight?: number; points?: Point2D[] }
   ) => {
+    if (object.type === "fence" && !PlanObjectSchema.safeParse({ ...object, ...patch }).success) {
+      toast.error("Keep fence height between 0.3 and 4 m, with segments between 0.1 and 200 m.");
+      setTransformRevision((revision) => revision + 1);
+      return;
+    }
     const objectRecord = object as unknown as Record<string, unknown>;
     const patchRecord = patch as Record<string, unknown>;
     const keys = Object.keys(patch);
@@ -1015,10 +1045,10 @@ export function Viewer3DWorkspace() {
     if (!isEditable3DObject(object)) return;
     if (isOpeningObject(object)) {
       const patch: Partial<PlanObject> & { offsetFromWallCenter?: number; sillHeight?: number } = {};
-      if (field === "x") patch.offsetFromWallCenter = Math.round(value * 1000);
-      if (field === "y") patch.sillHeight = Math.max(0, Math.round(value * 1000));
-      if (field === "width") patch.width = Math.max(1, Math.round(value * 1000));
-      if (field === "height") patch.height = Math.max(1, Math.round(value * 1000));
+      if (field === "x") patch.offsetFromWallCenter = mmRound(value * 1000);
+      if (field === "y") patch.sillHeight = Math.max(0, mmRound(value * 1000));
+      if (field === "width") patch.width = Math.max(1, mmRound(value * 1000));
+      if (field === "height") patch.height = Math.max(1, mmRound(value * 1000));
       commitObjectPatch(object, patch);
       return;
     }
@@ -1028,24 +1058,24 @@ export function Viewer3DWorkspace() {
       ? scene.walls.find((wall) => wall.id === object.id)?.floorSlabEmbedMm ?? 0
       : 0;
     const patch: Partial<PlanObject> & { points?: Point2D[] } = {};
-    if (field === "x") patch.x = Math.round(value * 1000);
-    if (field === "y") patch.elevationMm = Math.round(value * 1000 - (floor?.elevationMm ?? 0) + wallSlabEmbedMm);
-    if (field === "z") patch.y = -Math.round(value * 1000);
+    if (field === "x") patch.x = mmRound(value * 1000);
+    if (field === "y") patch.elevationMm = mmRound(value * 1000 - (floor?.elevationMm ?? 0) + wallSlabEmbedMm);
+    if (field === "z") patch.y = -mmRound(value * 1000);
     if (field === "width") {
-      const nextWidth = Math.max(1, Math.round(value * 1000));
+      const nextWidth = Math.max(1, mmRound(value * 1000));
       patch.width = nextWidth;
       if (isLandscapeObject(object) && object.type === "path" && object.points) {
         const factor = nextWidth / Math.max(1, object.width);
-        patch.points = object.points.map((point) => ({ ...point, x: Math.round(point.x * factor) }));
+        patch.points = object.points.map((point) => ({ ...point, x: mmRound(point.x * factor) }));
       }
     }
-    if (field === "height" && object.type !== "stairs") patch.height = Math.max(1, Math.round(value * 1000));
+    if (field === "height" && object.type !== "stairs") patch.height = Math.max(1, mmRound(value * 1000));
     if (field === "depth") {
-      const nextDepth = Math.max(1, Math.round(value * 1000));
+      const nextDepth = Math.max(1, mmRound(value * 1000));
       patch.depth = nextDepth;
       if (isLandscapeObject(object) && object.type === "path" && object.points) {
         const factor = nextDepth / Math.max(1, object.depth);
-        patch.points = object.points.map((point) => ({ ...point, y: Math.round(point.y * factor) }));
+        patch.points = object.points.map((point) => ({ ...point, y: mmRound(point.y * factor) }));
       }
     }
     if (field === "rotation") patch.rotation = value;
@@ -1061,10 +1091,10 @@ export function Viewer3DWorkspace() {
       if (!host || !isWallObject(host)) return;
       const renderedHost = scene.walls.find((wall) => wall.id === host.id);
       commitObjectPatch(object, {
-        offsetFromWallCenter: Math.round(transform.x * 1000),
-        sillHeight: Math.max(0, Math.round(transform.y * 1000 + host.elevationMm - (renderedHost?.floorSlabEmbedMm ?? 0))),
-        width: Math.max(1, Math.round(object.width * transform.scaleX)),
-        height: Math.max(1, Math.round(object.height * transform.scaleY)),
+        offsetFromWallCenter: mmRound(transform.x * 1000),
+        sillHeight: Math.max(0, mmRound(transform.y * 1000 + host.elevationMm - (renderedHost?.floorSlabEmbedMm ?? 0))),
+        width: Math.max(1, mmRound(object.width * transform.scaleX)),
+        height: Math.max(1, mmRound(object.height * transform.scaleY)),
       });
       return;
     }
@@ -1074,21 +1104,24 @@ export function Viewer3DWorkspace() {
       ? scene.walls.find((wall) => wall.id === object.id)?.floorSlabEmbedMm ?? 0
       : 0;
     const patch: Partial<PlanObject> & { points?: Point2D[] } = {
-      x: Math.round(transform.x * 1000),
-      y: -Math.round(transform.z * 1000),
-      elevationMm: Math.round(transform.y * 1000 - (floor?.elevationMm ?? 0) + wallSlabEmbedMm),
+      x: mmRound(transform.x * 1000),
+      y: -mmRound(transform.z * 1000),
+      elevationMm: mmRound(transform.y * 1000 - (floor?.elevationMm ?? 0) + wallSlabEmbedMm),
       rotation: transform.rotationY * 180 / Math.PI,
-      width: Math.max(1, Math.round(object.width * transform.scaleX)),
-      depth: Math.max(1, Math.round(object.depth * transform.scaleZ)),
+      width: Math.max(1, mmRound(object.width * transform.scaleX)),
+      depth: Math.max(1, mmRound(object.depth * transform.scaleZ)),
     };
+    if (object.type === "roof" && object.autoElevation && Math.abs(transform.y*1000-exteriorBaseElevation(object,project.objects,project.floors,project.activeFloorId)) > 0.01) {
+      Object.assign(patch, { autoElevation: false });
+    }
     if (object.type !== "stairs") {
-      patch.height = Math.max(1, Math.round(object.height * transform.scaleY));
+      patch.height = Math.max(1, mmRound(object.height * transform.scaleY));
     }
     if (isLandscapeObject(object) && object.type === "path" && object.points) {
       patch.points = object.points.map((point) => ({
         ...point,
-        x: Math.round(point.x * transform.scaleX),
-        y: Math.round(point.y * transform.scaleZ),
+        x: mmRound(point.x * transform.scaleX),
+        y: mmRound(point.y * transform.scaleZ),
       }));
     }
     commitObjectPatch(object, patch);
@@ -1141,6 +1174,7 @@ export function Viewer3DWorkspace() {
     <section
       aria-label="3D interior viewer"
       data-testid="viewport-3d"
+      aria-busy={!sceneReady || !hydrated}
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#F4F6F8]"
     >
       <Canvas
@@ -1159,10 +1193,12 @@ export function Viewer3DWorkspace() {
           actionsRef={actionsRef}
         />
         <CanvasCaptureBridge actionsRef={actionsRef} />
-        <Suspense fallback={null}>
+        <Suspense fallback={<SceneLoadingSignal onReady={setSceneReady} />}>
+          <SceneReadySignal onReady={setSceneReady} />
           <SceneRoot
             scene={scene}
             showCeilings={showCeilings}
+            showRoofs={showRoofs}
             showFloorSurfaces={showFloorSurfaces}
             showFurniture={showFurniture}
             showLabels={showLabels}
@@ -1199,6 +1235,7 @@ export function Viewer3DWorkspace() {
           />
         </Suspense>
       </Canvas>
+      {(!sceneReady || !hydrated) && <ViewerLoading />}
 
       <CompassOverlay
         roseRef={compassRoseRef}
@@ -1206,7 +1243,16 @@ export function Viewer3DWorkspace() {
         className="absolute right-3 top-3 z-20"
       />
 
-      {selectedObject && selectedFloor && (
+      {selectedObject && (isExteriorObject(selectedObject) || selectedObject.type === "fence") && (
+        <aside className="absolute right-3 top-16 bottom-20 z-20 w-[292px] overflow-y-auto rounded-xl border border-slate-200 bg-white/95 shadow-lg backdrop-blur">
+          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white p-2">
+            <div className="flex gap-1">{(["translate", "rotate", "scale"] as const).map((mode) => <button key={mode} aria-pressed={transformMode === mode} onClick={() => setTransformMode(mode)} className={`rounded px-2 py-1.5 text-[10px] capitalize ${transformMode === mode ? "bg-blue-50 text-blue-700" : "text-slate-500"}`}>{mode === "translate" ? "Move" : mode}</button>)}</div>
+            <button aria-label="Close selection" onClick={() => setSelectedObjectId(null)} className="px-2 text-slate-500">×</button>
+          </div>
+          {selectedObject.type === "fence" ? <FenceProperties object={selectedObject} in3D /> : <ExteriorProperties object={selectedObject} in3D />}
+        </aside>
+      )}
+      {selectedObject && selectedObject.type !== "fence" && !isExteriorObject(selectedObject) && selectedFloor && (
         <ObjectTransformPanel
           key={`${selectedObject.id}:${transformRevision}:${selectedObject.x}:${selectedObject.y}:${selectedObject.elevationMm}:${selectedObject.width}:${selectedObject.height}:${selectedObject.depth}:${selectedObject.rotation}`}
           object={selectedObject}
@@ -1329,6 +1375,7 @@ export function Viewer3DWorkspace() {
           >
             Ceilings
           </button>
+          <button type="button" aria-label="Show roofs" aria-pressed={showRoofs} onClick={() => setShowRoofs((current) => !current)} className={`rounded-md px-3 py-1.5 text-xs font-medium ${showRoofs ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Roofs</button>
         </div>
         {roomTargets.length > 0 && (
           <div
@@ -1467,6 +1514,7 @@ export function Viewer3DWorkspace() {
                     setShowLabels(view.showLabels);
                     setDoorsOpen(view.doorsOpen);
                     setShowCeilings(view.showCeilings);
+                    setShowRoofs(view.showRoofs ?? true);
                     setShowFloorSurfaces(view.showFloorSurfaces ?? true);
                   }}
                 >

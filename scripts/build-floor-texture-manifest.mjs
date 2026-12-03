@@ -63,26 +63,45 @@ function roughnessFor(id) {
   return 0.68;
 }
 
-const archives = (await readdir(sourceRoot)).filter((name) => name.toLowerCase().endsWith(".gltf.zip")).sort();
-if (archives.length === 0) throw new Error(`No floor texture archives found in ${sourceRoot}.`);
+// Accept both downloaded archives and extracted glTF material folders.
+async function discoverSources(folder) {
+  const sources = [];
+  for (const entry of (await readdir(folder, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    const file = path.join(folder, entry.name);
+    if (entry.isDirectory()) sources.push(...await discoverSources(file));
+    else if (/\.gltf(?:\.zip)?$/i.test(entry.name)) sources.push(file);
+  }
+  return sources;
+}
+const sources = await discoverSources(sourceRoot);
+if (sources.length === 0) throw new Error(`No floor texture sources found in ${sourceRoot}.`);
 await mkdir(outputRoot, { recursive: true });
 
 const assets = [];
 let sourceBytes = 0;
 let outputBytes = 0;
-for (const archiveName of archives) {
-  const archivePath = path.join(sourceRoot, archiveName);
-  const archive = await readFile(archivePath);
-  const entries = zipEntries(archive);
-  const diffuseEntry = entries.find((entry) => /(?:^|\/)textures\/[^/]*_diff(?:_2k)?\.(?:jpe?g|png|webp)$/i.test(entry.name));
-  if (!diffuseEntry) {
-    console.warn(`Skipped ${archiveName}: no diffuse texture was found.`);
-    continue;
-  }
-
-  const archiveBase = archiveName.replace(/\.gltf\.zip$/i, "").replace(/_2k$/i, "");
+for (const sourcePath of sources) {
+  const sourceName = path.basename(sourcePath);
+  const archiveBase = sourceName.replace(/\.gltf(?:\.zip)?$/i, "").replace(/_2k$/i, "");
   const id = slug(archiveBase);
-  const sourceImage = readZipEntry(archive, diffuseEntry);
+  if (assets.some((asset) => asset.id === id)) throw new Error(`Duplicate floor material: ${id}`);
+  const category = path.relative(sourceRoot, sourcePath).split(path.sep).includes("outdoor_floor_textures") ? "outdoor" : "indoor";
+  let sourceImage;
+  if (/\.zip$/i.test(sourceName)) {
+    const archive = await readFile(sourcePath);
+    const diffuseEntry = zipEntries(archive).find((entry) => /(?:^|\/)textures\/[^/]*_diff(?:_2k)?\.(?:jpe?g|png|webp)$/i.test(entry.name));
+    if (!diffuseEntry) throw new Error(`No diffuse texture in ${sourceName}`);
+    sourceImage = readZipEntry(archive, diffuseEntry);
+  } else {
+    const gltf = JSON.parse(await readFile(sourcePath, "utf8"));
+    const textureIndex = gltf.materials?.[0]?.pbrMetallicRoughness?.baseColorTexture?.index;
+    const imageIndex = gltf.textures?.[textureIndex]?.source;
+    const uri = gltf.images?.[imageIndex]?.uri;
+    if (!uri) throw new Error(`No base color image in ${sourceName}`);
+    sourceImage = uri.startsWith("data:")
+      ? Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64")
+      : await readFile(path.resolve(path.dirname(sourcePath), decodeURIComponent(uri)));
+  }
   const basePath = path.join(outputRoot, `${id}-base.webp`);
   const previewPath = path.join(outputRoot, `${id}-preview.webp`);
   await sharp(sourceImage).rotate().resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true }).webp({ quality: 88, effort: 5 }).toFile(basePath);
@@ -92,9 +111,10 @@ for (const archiveName of archives) {
   assets.push({
     id,
     name: displayName(archiveBase),
+    category,
     baseColorUrl: `/floor-materials/${id}-base.webp`,
     previewUrl: `/floor-materials/${id}-preview.webp`,
-    defaultRoughness: roughnessFor(id),
+    defaultRoughness: category === "outdoor" ? 0.92 : roughnessFor(id),
   });
 }
 

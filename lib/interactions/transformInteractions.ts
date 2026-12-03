@@ -1,3 +1,4 @@
+import { mmRound } from "@/lib/geometry/precision";
 import {
   isOpeningObject,
   isWallObject,
@@ -108,8 +109,8 @@ export function buildRotateSelectionUpdates(
       id: obj.id,
       before: { x: obj.x, y: obj.y, rotation: obj.rotation },
       after: {
-        x: Math.round(rotatedPos.x),
-        y: Math.round(rotatedPos.y),
+        x: mmRound(rotatedPos.x),
+        y: mmRound(rotatedPos.y),
         rotation: nextRot,
       },
     };
@@ -160,9 +161,9 @@ export function buildFlipSelectionUpdates(
 
     if (selectedObjects.length > 1) {
       if (axis === "horizontal") {
-        after.x = Math.round(2 * center.x - obj.x);
+        after.x = mmRound(2 * center.x - obj.x);
       } else {
-        after.y = Math.round(2 * center.y - obj.y);
+        after.y = mmRound(2 * center.y - obj.y);
       }
     }
 

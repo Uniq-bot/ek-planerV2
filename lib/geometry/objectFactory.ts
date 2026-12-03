@@ -1,3 +1,4 @@
+import { mmRound } from "@/lib/geometry/precision";
 import { nanoid } from "nanoid";
 import type {
   ElectricalObject,
@@ -28,6 +29,9 @@ const LAYER_BY_TYPE: Record<PlanObject["type"], string> = {
   beam: "walls",
   stairs: "walls",
   room: "room-labels",
+  terrace: "walls",
+  roof: "walls",
+  fence: "landscape",
   door: "openings",
   window: "openings",
   "sliding-door": "openings",
@@ -77,11 +81,11 @@ export function createWallFromEndpoints(
     name,
     x: geom.x,
     y: geom.y,
-    width: Math.round(geom.width),
+    width: mmRound(geom.width),
     depth: settings.defaultWallThicknessMm,
     height: settings.defaultWallHeightMm,
     elevationMm: 0,
-    rotation: Number(geom.rotation.toFixed(2)),
+    rotation: geom.rotation,
     layerId: "walls",
     visible: true,
     locked: false,
@@ -105,8 +109,8 @@ export function createRoomWithWalls(
   const minY = Math.min(cornerA.y, cornerB.y);
   const maxY = Math.max(cornerA.y, cornerB.y);
 
-  const w = Math.max(300, Math.round(maxX - minX));
-  const d = Math.max(300, Math.round(maxY - minY));
+  const w = Math.max(300, mmRound(maxX - minX));
+  const d = Math.max(300, mmRound(maxY - minY));
 
   const p1 = { x: minX, y: minY };
   const p2 = { x: minX + w, y: minY };
@@ -154,8 +158,8 @@ export function createFloorSurface(
   const maxX = Math.max(...points.map((point) => point.x));
   const minY = Math.min(...points.map((point) => point.y));
   const maxY = Math.max(...points.map((point) => point.y));
-  const width = Math.max(200, Math.round(maxX - minX));
-  const depth = Math.max(200, Math.round(maxY - minY));
+  const width = Math.max(200, mmRound(maxX - minX));
+  const depth = Math.max(200, mmRound(maxY - minY));
   const x = (minX + maxX) / 2;
   const y = (minY + maxY) / 2;
   const rectangular = points.length === 4 && Math.abs(polygonAreaMm2(points) - width * depth) < 1 &&
@@ -197,8 +201,8 @@ export function createStructureTwoPoint(
   settings: ProjectSettings
 ): StructureObject {
   const center = midpoint(start, end);
-  const length = Math.max(50, Math.round(distanceBetween(start, end)));
-  const rotation = Number(radToDeg(Math.atan2(end.y - start.y, end.x - start.x)).toFixed(2));
+  const length = Math.max(50, mmRound(distanceBetween(start, end)));
+  const rotation = radToDeg(Math.atan2(end.y - start.y, end.x - start.x));
   return {
     id: nanoid(10),
     type: tool,
@@ -227,8 +231,8 @@ export function createStructureBox(
 ): StructureObject {
   const minX = Math.min(cornerA.x, cornerB.x);
   const minY = Math.min(cornerA.y, cornerB.y);
-  const width = Math.max(200, Math.round(Math.abs(cornerB.x - cornerA.x)));
-  const depth = Math.max(200, Math.round(Math.abs(cornerB.y - cornerA.y)));
+  const width = Math.max(200, mmRound(Math.abs(cornerB.x - cornerA.x)));
+  const depth = Math.max(200, mmRound(Math.abs(cornerB.y - cornerA.y)));
 
   return {
     id: nanoid(10),
@@ -477,7 +481,7 @@ export function createMeasurementDimension(
   }
 
   const center = midpoint(start, finalEnd);
-  const length = Math.max(10, Math.round(distanceBetween(start, finalEnd)));
+  const length = Math.max(10, mmRound(distanceBetween(start, finalEnd)));
 
   return {
     id: nanoid(10),
@@ -524,8 +528,8 @@ export function createPolylineMeasurement(
     name: tool === "area-measurement" ? "Area Measurement" : "Perimeter Measurement",
     x: center.x,
     y: center.y,
-    width: Math.max(100, Math.round(maxX - minX)),
-    depth: Math.max(100, Math.round(maxY - minY)),
+    width: Math.max(100, mmRound(maxX - minX)),
+    depth: Math.max(100, mmRound(maxY - minY)),
     height: 0,
     elevationMm: 0,
     rotation: 0,
@@ -557,8 +561,8 @@ export function createLandscapePath(worldPoints: Point2D[]): LandscapeObject {
     name: "Garden Path",
     x: center.x,
     y: center.y,
-    width: Math.max(400, Math.round(maxX - minX)),
-    depth: Math.max(400, Math.round(maxY - minY)),
+    width: Math.max(400, mmRound(maxX - minX)),
+    depth: Math.max(400, mmRound(maxY - minY)),
     height: 30,
     elevationMm: 0,
     rotation: 0,

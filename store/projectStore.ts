@@ -297,6 +297,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         const base = {
           wall: "Wall",
           room: "Room",
+          terrace: "Terrace",
+          roof: "Roof",
+          fence: "Fence",
           rectangle: "Rectangle",
           line: "Line",
           column: "Column",

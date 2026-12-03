@@ -1,3 +1,4 @@
+import { mmRound } from "@/lib/geometry/precision";
 import { nanoid } from "nanoid";
 import { isOpeningObject, type PlanObject } from "@/types/objects";
 import type { Layer } from "@/types/project";
@@ -179,8 +180,8 @@ export function cloneObjectsWithOffset(
       ...o,
       id: nanoid(10),
       name: suffix ? `${o.name}${suffix}` : o.name,
-      x: Math.round(o.x + offsetX),
-      y: Math.round(o.y + offsetY),
+      x: mmRound(o.x + offsetX),
+      y: mmRound(o.y + offsetY),
       groupId: nextGroupId,
       ...(isOpeningObject(o) ? { hostWallId: null } : {}),
     } as PlanObject;

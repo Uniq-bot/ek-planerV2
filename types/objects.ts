@@ -6,6 +6,9 @@ export interface Point2D {
 export type ObjectType =
   | "wall"
   | "room"
+  | "terrace"
+  | "roof"
+  | "fence"
   | "rectangle"
   | "line"
   | "column"
@@ -237,6 +240,57 @@ export interface RoomObject extends BasePlanObject {
   showArea: boolean;
 }
 
+export type RoofStyle = "hip" | "gable" | "shed" | "flat-concrete" | "timber-deck" | "metal-sheet" | "pergola";
+export type RoofFinish = "tiles" | "metal" | "concrete" | "timber";
+
+export interface ExteriorOutlineObject extends BasePlanObject {
+  /** Local outline as fractions of width/depth, centered around (0, 0). Resizing preserves the outline. */
+  outline: Point2D[];
+}
+
+export const FENCE_STYLES = ["wire-mesh", "ranch", "chain-link", "gabion", "wood-privacy", "picket", "horizontal-slats", "wpc", "security", "pedestrian-gate", "driveway-gate", "glass-railing"] as const;
+export type FenceStyle = typeof FENCE_STYLES[number];
+
+export interface FenceObject extends BasePlanObject {
+  type: "fence";
+  fenceStyle: FenceStyle;
+  /** Normalized path coordinates, scaled by width/depth before rotation. */
+  path: Point2D[];
+  closed: boolean;
+  postSpacingMm: number;
+  thicknessMm: number;
+  color: string;
+  gateOpenAngle: number;
+}
+
+export interface TerraceObject extends ExteriorOutlineObject {
+  type: "terrace";
+  surfaceType: "auto" | "terrace" | "balcony";
+  floorTextureId?: string;
+  color: string;
+  railingStyle: "none" | "glass" | "vertical-metal" | "horizontal-bars" | "wood" | "solid";
+  railingHeightMm: number;
+  railingColor: string;
+  /** One toggle per outline edge, in drawing order. */
+  railingEdges: boolean[];
+}
+
+export interface RoofObject extends ExteriorOutlineObject {
+  type: "roof";
+  roofStyle: RoofStyle;
+  pitchDeg: number;
+  overhangMm: number;
+  /** Follows the building's highest wall/ceiling until an explicit eave height is set. */
+  autoElevation: boolean;
+  color: string;
+  edgeColor: string;
+  finish: RoofFinish;
+}
+
+export function isExteriorObject(obj: PlanObject): obj is TerraceObject | RoofObject {
+  return obj.type === "terrace" || obj.type === "roof";
+}
+
 export interface StructureObject extends BasePlanObject {
   type: "rectangle" | "line" | "column" | "beam" | "stairs";
   material: WallMaterial | "steel";
@@ -379,8 +433,11 @@ export interface TextObject extends BasePlanObject {
 }
 
 export type PlanObject =
+  | FenceObject
   | WallObject
   | RoomObject
+  | TerraceObject
+  | RoofObject
   | StructureObject
   | OpeningObject
   | FloorOpeningObject

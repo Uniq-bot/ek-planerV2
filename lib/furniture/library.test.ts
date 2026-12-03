@@ -17,12 +17,12 @@ describe("dynamic furniture library", () => {
     expect(furnitureLibrary.length).toBeGreaterThan(0);
 
     for (const asset of furnitureLibrary) {
-      expect(asset.modelPath).toMatch(/^\/models\/furniture\/.+\.(gltf|glb)$/i);
+      expect(asset.modelPath).toMatch(/^\/models\/(furniture|outdoor)\/.+\.(gltf|glb)$/i);
       expect(asset.defaultDimensionsMm.width).toBeGreaterThan(0);
       expect(asset.defaultDimensionsMm.depth).toBeGreaterThan(0);
       expect(asset.defaultDimensionsMm.height).toBeGreaterThan(0);
       expect(asset.objectTypes.length).toBeGreaterThan(0);
-      expect(asset.thumbnail).toMatch(/^\/models\/furniture\/previews\/.+\.svg$/);
+      expect(asset.thumbnail).toMatch(/^\/models\/(furniture|outdoor)\/previews\/.+\.svg$/);
       expect(asset.source.attribution).toBeTruthy();
     }
   });
@@ -72,6 +72,7 @@ describe("dynamic furniture library", () => {
       }
     };
     visit(modelsRoot);
+    visit(path.join(process.cwd(), "public", "models", "outdoor"));
 
     expect(discoveredModels.sort()).toEqual(furnitureLibrary.map((asset) => asset.modelPath).sort());
   });
@@ -107,9 +108,12 @@ describe("dynamic furniture library", () => {
     expect(instance.createdAt).toBe(instance.modifiedAt);
   });
 
-  test("starts new sample plans without placeholder furniture instances", () => {
+  test("furnishes the three-storey starter with bedroom and living models", () => {
     const starter = createStarterProject();
     const furnitureTypes = new Set(["sofa", "bed", "chair", "table", "wardrobe", "kitchen", "lamp"]);
-    expect(starter.objects.filter((object) => furnitureTypes.has(object.type))).toHaveLength(0);
+    const furnishings = starter.objects.filter((object) => furnitureTypes.has(object.type));
+    expect(furnishings.length).toBeGreaterThan(0);
+    expect(furnishings.filter((object) => object.type === "bed")).toHaveLength(4);
+    expect(furnishings.filter((object) => object.type !== "kitchen").every((object) => "assetId" in object && typeof object.assetId === "string")).toBe(true);
   });
 });

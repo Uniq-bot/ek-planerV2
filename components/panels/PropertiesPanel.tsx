@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { toast } from "sonner";
 import { Copy, Eye, EyeOff, Lock, PencilRuler, Scan, Trash2, Unlock } from "lucide-react";
 import {
+  isExteriorObject,
   isElectricalObject,
   isFurnitureObject,
   isLandscapeObject,
@@ -39,6 +40,8 @@ import {
 } from "@/lib/commands/historyCommands";
 import { Button } from "@/components/ui/button";
 import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
+import { ExteriorProperties } from "./ExteriorProperties";
+import { FenceProperties } from "./FenceProperties";
 import { FloorTexturePicker } from "@/components/panels/FloorTexturePicker";
 import { StairDesignerDialog } from "@/components/tools/StairDesignerDialog";
 import { Input } from "@/components/ui/input";
@@ -183,14 +186,14 @@ function DimensionField({
   onCommitMm: (mm: number) => void;
 }) {
   const displayVal = Number(
-    mmToUnit(valueMm, unit).toFixed(unit === "m" ? 5 : unit === "cm" ? 3 : 2)
+    mmToUnit(valueMm, unit).toFixed(unit === "m" ? 7 : unit === "cm" ? 5 : 4)
   );
   return (
     <CommittedNumberField
       label={label}
       suffix={unit}
       displayValue={displayVal}
-      step={stepInput ?? (unit === "mm" ? 0.01 : unit === "cm" ? 0.001 : 0.00001)}
+      step={stepInput ?? (unit === "mm" ? 0.0001 : unit === "cm" ? 0.00001 : 0.0000001)}
       min={mmToUnit(minMm, unit)}
       max={maxMm === undefined ? undefined : mmToUnit(maxMm, unit)}
       onCommitValue={(num) => {
@@ -201,7 +204,7 @@ function DimensionField({
         ) {
           return;
         }
-        const roundedMm = Math.round(rawMm * 100) / 100;
+        const roundedMm = Math.round(rawMm * 10000) / 10000;
         if (rejectInvalid && (roundedMm < minMm || (maxMm !== undefined && roundedMm > maxMm))) {
           return;
         }
@@ -317,9 +320,9 @@ function getHeightLimits(
 }
 
 function getHeightStep(unit: MeasurementUnit): number {
-  if (unit === "mm") return 1;
-  if (unit === "cm") return 0.1;
-  return 0.001;
+  if (unit === "mm") return 0.0001;
+  if (unit === "cm") return 0.00001;
+  return 0.0000001;
 }
 
 function CanvasSettingsPanel() {
@@ -592,6 +595,8 @@ export function PropertiesPanel() {
   }
 
   const obj = selectedObjects[0];
+  if (obj.type === "fence") return <FenceProperties key={obj.id} object={obj} />;
+  if (isExteriorObject(obj)) return <ExteriorProperties key={obj.id} object={obj} />;
   const { unit } = project.settings;
   const openingStyles = isOpeningObject(obj)
     ? obj.type === "window" ? windowStyles : doorStyles

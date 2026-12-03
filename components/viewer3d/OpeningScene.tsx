@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef } from "react";
+import { useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import type { Group } from "three";
 import { DoubleSide, Shape } from "three";
@@ -139,12 +139,6 @@ function OpeningFrame({
       )}
 
         {renderDoorModel && style?.modelPath && (
-          <Suspense fallback={(
-            <mesh position={[0, height / 2, 0]} castShadow>
-              <boxGeometry args={[width * 0.88, height * 0.96, Math.min(0.08, wallDepth)]} />
-              <meshStandardMaterial color="#A9835D" roughness={0.72} />
-            </mesh>
-          )}>
             <DoorModelObject
               modelPath={style.modelPath}
               modelUpAxis={style.modelUpAxis}
@@ -153,7 +147,6 @@ function OpeningFrame({
               heightMm={opening.heightMm}
               depthMm={opening.wallDepthMm + 25}
             />
-          </Suspense>
         )}
 
         {opening.type === "window" && (

@@ -1,4 +1,5 @@
 import {
+  isExteriorObject,
   isFurnitureObject,
   isFloorOpeningObject,
   isLandscapeObject,
@@ -6,6 +7,9 @@ import {
   isRoomObject,
   isStructureObject,
   isWallObject,
+  type RoofObject,
+  type FenceObject,
+  type TerraceObject,
   type FurnitureObject,
   type FloorOpeningObject,
   type LandscapeObject,
@@ -32,6 +36,9 @@ import {
   roomFootprint,
   signedPolygonArea,
 } from "@/lib/geometry/floorOpening";
+import { exteriorBaseElevation, exteriorWorldOutline, terraceHasRailing } from "@/lib/geometry/exterior";
+import { fenceWorldPath } from "@/lib/fences/geometry";
+import { offsetPolygon } from "@/lib/geometry/insetPolygon";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
 
 export const FLOOR_SLAB_THICKNESS_MM = 150;
@@ -264,7 +271,22 @@ export interface SceneBounds {
   maxZ: number;
 }
 
+export interface SceneExterior {
+  locked: boolean;
+  object: RoofObject | TerraceObject;
+  floorElevationMm: number;
+  baseElevationMm: number;
+}
+
+export interface SceneFence {
+  object: FenceObject;
+  floorElevationMm: number;
+  locked: boolean;
+}
+
 export interface SceneModel {
+  fences: SceneFence[];
+  exteriors: SceneExterior[];
   floorId: string;
   floorName: string;
   floorElevationMm: number;
@@ -1312,7 +1334,39 @@ export function deriveSceneModel({
     }
   }
 
+  const fences: SceneFence[] = visibleObjects.filter((object): object is FenceObject => object.type === "fence")
+    .filter((object) => includedFloorIds.has(object.floorId ?? activeFloor.id))
+    .map((object) => ({ object,
+      floorElevationMm: floors.find((floor) => floor.id === (object.floorId ?? activeFloor.id))?.elevationMm ?? 0,
+      locked: object.locked || Boolean(layerById.get(object.layerId)?.locked) }));
+  for (const { object, floorElevationMm } of fences) for (const point of fenceWorldPath(object)) {
+    const pad = object.thicknessMm / 2;
+    addPointBounds(bounds, { x: point.x - pad, y: point.y - pad }, floorElevationMm + object.elevationMm);
+    addPointBounds(bounds, { x: point.x + pad, y: point.y + pad }, floorElevationMm + object.elevationMm + object.height + 40);
+  }
+
+  const exteriors: SceneExterior[] = visibleObjects.filter(isExteriorObject)
+    .filter((object) => includedFloorIds.has(object.floorId ?? activeFloor.id))
+    .map((object) => {
+      const floorElevationMm = floors.find((floor) => floor.id === (object.floorId ?? activeFloor.id))?.elevationMm ?? 0;
+      return { object, locked: object.locked || Boolean(layerById.get(object.layerId)?.locked), floorElevationMm, baseElevationMm: exteriorBaseElevation(object, objects, floors, activeFloorId) };
+    });
+  for (const { object, floorElevationMm, baseElevationMm } of exteriors) {
+    const overhang = object.type === "roof" ? object.overhangMm : 0;
+    const outline = offsetPolygon(exteriorWorldOutline(object), -overhang);
+    const rise = object.type === "roof"
+      ? (["flat-concrete", "timber-deck", "pergola"].includes(object.roofStyle) ? 0 :
+        (object.roofStyle === "shed" || object.roofStyle === "metal-sheet" ? object.depth + overhang*2 : Math.min(object.width,object.depth)/2 + overhang) * Math.tan(object.pitchDeg*Math.PI/180))
+      : terraceHasRailing(object, floorElevationMm) ? object.railingHeightMm : 0;
+    for (const point of outline) {
+      addPointBounds(bounds,point,baseElevationMm-object.height);
+      addPointBounds(bounds,point,baseElevationMm+rise);
+    }
+  }
+
   return {
+    fences,
+    exteriors,
     floorId: activeFloor.id,
     floorName: includedFloors.length === 0
       ? "No floors"

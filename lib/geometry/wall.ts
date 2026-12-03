@@ -1,9 +1,10 @@
+import { mmRound } from "./precision";
 import type { OpeningObject, PlanObject, Point2D, WallObject } from "@/types/objects";
 import { isOpeningObject, isWallObject } from "@/types/objects";
 import { degToRad, distanceBetween, midpoint, projectPointOntoSegment, radToDeg } from "./math";
 
 function roundClean(v: number): number {
-  const r = Math.round(v * 1000) / 1000;
+  const r = mmRound(v);
   return Object.is(r, -0) ? 0 : r;
 }
 
@@ -58,8 +59,8 @@ export function syncWallGeometryFields(
     const geom = wallGeometryFromEndpoints(merged.startPoint, merged.endPoint);
     merged.x = geom.x;
     merged.y = geom.y;
-    merged.width = Math.round(geom.width);
-    merged.rotation = Number(geom.rotation.toFixed(2));
+    merged.width = mmRound(geom.width);
+    merged.rotation = geom.rotation;
   }
 
   const endpoints = getWallEndpoints(merged);

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { TransformControls } from "@react-three/drei";
-import { useThree, type ThreeEvent } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Environment, TransformControls } from "@react-three/drei";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import type { Euler, Material, Mesh, Object3D } from "three";
-import { CanvasTexture, SRGBColorSpace, Vector3 } from "three";
+import { BoxHelper, CanvasTexture, PMREMGenerator, SRGBColorSpace, Vector3 } from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
   RoomCeilings,
   RoomFloors,
@@ -17,9 +18,37 @@ import { WallScene } from "./WallScene";
 import { OpeningScene } from "./OpeningScene";
 import { FurnitureScene } from "./FurnitureScene";
 import { StructureScene } from "./StructureScene";
+import { ExteriorScene } from "./ExteriorScene";
+import { FenceScene } from "./FenceScene";
 import { LandscapeScene } from "./LandscapeScene";
 import type { SceneModel } from "@/lib/3d/sceneModel";
 import type { LightingPreset, WallViewMode } from "./viewerTypes";
+import { addSelectionTargets, selectionId } from "@/lib/3d/selection";
+
+function MaterialLighting({ lighting }: { lighting: LightingPreset }) {
+  const gl = useThree((state) => state.gl);
+  const environment = useMemo(() => {
+    // Generate soft studio reflections locally, without an HDR download.
+    const generator = new PMREMGenerator(gl);
+    const room = new RoomEnvironment();
+    const result = generator.fromScene(room, 0.04);
+    room.dispose();
+    generator.dispose();
+    return result;
+  }, [gl]);
+  useEffect(() => () => environment.dispose(), [environment]);
+  return <Environment map={environment.texture} environmentIntensity={lighting === "night" ? 0.35 : lighting === "golden" ? 0.8 : 1} />;
+}
+
+function SelectionHighlight({ object }: { object: Object3D }) {
+  const helper = useMemo(() => new BoxHelper(object, "#0284C7"), [object]);
+  useEffect(() => () => {
+    helper.geometry.dispose();
+    helper.material.dispose();
+  }, [helper]);
+  useFrame(() => helper.update());
+  return <primitive object={helper} raycast={() => null} />;
+}
 
 function RoomLabel({
   label,
@@ -70,10 +99,10 @@ function RoomLabel({
 function RoomLabels({ scene }: { scene: SceneModel }) {
   return (
     <>
-      {scene.rooms.filter((room) => !room.manualFloor).map((room, index) => (
+      {scene.rooms.filter((room) => !room.manualFloor).map((room) => (
         <RoomLabel
           key={`room-label:${room.id}`}
-          label={`Room ${index + 1}`}
+          label={room.name}
           position={[
             room.xMm / 1000,
             (room.floorElevationMm + room.elevationMm) / 1000 + 0.08,
@@ -159,6 +188,7 @@ function endDragTint(entries: DragTintEntry[]) {
 export function SceneRoot({
   scene,
   showCeilings,
+  showRoofs,
   showFloorSurfaces,
   showFurniture,
   showLabels,
@@ -174,6 +204,7 @@ export function SceneRoot({
 }: {
   scene: SceneModel;
   showCeilings: boolean;
+  showRoofs: boolean;
   showFloorSurfaces: boolean;
   showFurniture: boolean;
   showLabels: boolean;
@@ -212,10 +243,22 @@ export function SceneRoot({
   } | null) => void;
 }) {
   const threeScene = useThree((state) => state.scene);
-  const selectedObject = useMemo(() => {
-    if (!selectedObjectId) return null;
-    return findObjectByPlanId(threeScene, selectedObjectId);
-  }, [selectedObjectId, threeScene]);
+  useEffect(() => addSelectionTargets(threeScene, new Set([
+    ...(showFurniture ? scene.furniture.map((item) => item.id) : []),
+    ...scene.structures.map((item) => item.id),
+    ...scene.landscape.filter((item) => item.type !== "path").map((item) => item.id),
+    ...scene.walls.flatMap((wall) => wall.openings.map((opening) => opening.id)),
+  ])), [threeScene, scene, showFurniture, showRoofs]);
+  const [selectedObject, setSelectedObject] = useState<Object3D | null>(null);
+  useLayoutEffect(() => {
+    // Resolve after child groups mount, including a selection carried over from 2D.
+    // The mounted Three.js graph is external state and is available only after the commit.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedObject(selectedObjectId ? findObjectByPlanId(threeScene, selectedObjectId) : null);
+  }, [selectedObjectId, threeScene, scene, showRoofs, showFurniture]);
+  const selectedExteriorItem = scene.exteriors.find((item) => item.object.id === selectedObjectId);
+  const selectedExterior = Boolean(selectedExteriorItem);
+  const selectedFenceItem = scene.fences.find((item) => item.object.id === selectedObjectId);
   const selectedStair = scene.structures.some((item) => item.id === selectedObjectId && item.type === "stairs");
   const selectedOpening = selectedObject?.userData.planObjectType === "opening";
   const dragSnapshotRef = useRef({
@@ -266,8 +309,7 @@ export function SceneRoot({
       sunPosition: [centerX - lightRadius, scene.bounds.maxY + lightRadius * 0.65, centerZ - lightRadius] as [number, number, number],
     },
   }[lighting];
-  const roomLights = lighting === "night"
-    ? [
+  const roomLights = [
         ...scene.rooms.filter((room) => !room.manualFloor).map((room) => ({
           id: room.id,
           x: room.xMm / 1000,
@@ -287,19 +329,15 @@ export function SceneRoot({
           };
         }),
       ]
-    : [];
+    ;
 
   const handleSceneClick = (event: ThreeEvent<MouseEvent>) => {
+    if (event.delta > 4) return;
+    const id = selectionId(event.object);
+    // Decorative labels and the ground must not swallow clicks on objects.
+    if (!id) return;
     event.stopPropagation();
-    let current: Object3D | null = event.object;
-    while (current && current !== threeScene) {
-      const id = current.userData.planObjectId;
-      if (typeof id === "string") {
-        onSelectObject(id);
-        return;
-      }
-      current = current.parent;
-    }
+    onSelectObject(id);
   };
 
   const commitTransform = () => {
@@ -375,9 +413,11 @@ export function SceneRoot({
   return (
     <>
       <color attach="background" args={[lightingStyle.background]} />
+      <MaterialLighting lighting={lighting} />
       <group onClick={handleSceneClick}>
         <ambientLight color={lightingStyle.ambientColor} intensity={lightingStyle.ambient} />
         <hemisphereLight args={[lightingStyle.sky, lightingStyle.hemisphereGround, lightingStyle.hemisphere]} />
+        <directionalLight position={[centerX - lightRadius, scene.bounds.maxY + 3, centerZ - lightRadius]} color="#EAF2FF" intensity={lighting === "night" ? 0.3 : 1.1} />
         <directionalLight
           color={lightingStyle.sun}
           position={lightingStyle.sunPosition}
@@ -398,7 +438,7 @@ export function SceneRoot({
             key={`room-light:${light.id}`}
             position={[light.x, light.y, light.z]}
             color="#FFD6A1"
-            intensity={8}
+            intensity={lighting === "night" ? 28 : 12}
             distance={Math.max(2, light.distance)}
             decay={2}
           />
@@ -427,16 +467,19 @@ export function SceneRoot({
         />
         {showFurniture && <FurnitureScene items={scene.furniture} />}
         <StructureScene items={scene.structures} />
+        <ExteriorScene items={scene.exteriors} showRoofs={showRoofs} />
+        <FenceScene items={scene.fences} />
         <LandscapeScene items={scene.landscape} />
         {showLabels && <RoomLabels scene={scene} />}
-        {selectedObject && (
+        {selectedObject && <SelectionHighlight object={selectedObject} />}
+        {selectedObject && !selectedFenceItem?.locked && !selectedExteriorItem?.locked && !scene.rooms.some((room) => room.id === selectedObjectId) && !scene.structuralSlabs.some((slab) => slab.id === selectedObjectId) && (
           <TransformControls
             object={selectedObject}
             mode={selectedOpening && transformMode === "rotate" ? "translate" : transformMode}
             space={transformMode === "scale" || selectedOpening ? "local" : "world"}
             size={0.8}
             showX={transformMode !== "rotate"}
-            showY={transformMode !== "scale" || !selectedStair}
+            showY={transformMode !== "scale" || (!selectedStair && !selectedExterior)}
             showZ={transformMode !== "rotate" && !selectedOpening}
             onMouseDown={beginTransformDrag}
             onObjectChange={previewTransformDrag}

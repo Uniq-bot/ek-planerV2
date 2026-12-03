@@ -1,7 +1,8 @@
+import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
+import { FURNITURE_ASSET_REGISTRY } from "@/lib/3d/assets/furnitureAssets";
+import type { FurnitureObject, StructureObject } from "@/types/objects";
 import { nanoid } from "nanoid";
 import type {
-  ElectricalObject,
-  MeasurementObject,
   OpeningObject,
   PlanObject,
   RoomObject,
@@ -17,6 +18,10 @@ import {
   type ProjectData,
 } from "@/types/project";
 import { computeOpeningWorldPose, wallGeometryFromEndpoints } from "@/lib/geometry/wall";
+import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
+import { exteriorBoxPoints } from "@/lib/geometry/exterior";
+import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
+import { createFence } from "@/lib/fences/factory";
 
 function makeWall(
   id: string,
@@ -106,232 +111,223 @@ export function createBlankProject(name = "Untitled Floor Plan"): ProjectData {
   };
 }
 
-export function createStarterProject(): ProjectData {
-  const now = new Date().toISOString();
-  const floorId = "floor-ground";
-
-  // 8.4m x 6.8m modern 1-bedroom apartment centered cleanly near (0..8400, 0..6800)
-  const wNorth = makeWall("wall-north", "North Exterior Wall", 0, 0, 8400, 0, 180);
-  const wEast = makeWall("wall-east", "East Exterior Wall", 8400, 0, 8400, 6800, 180);
-  const wSouth = makeWall("wall-south", "South Exterior Wall", 8400, 6800, 0, 6800, 180);
-  const wWest = makeWall("wall-west", "West Exterior Wall", 0, 6800, 0, 0, 180);
-
-  // Interior partitions
-  const wBedEast = makeWall("wall-bed-east", "Bedroom Partition", 3800, 0, 3800, 3600, 130);
-  const wBedSouth = makeWall("wall-bed-south", "Living Partition", 0, 3600, 3800, 3600, 130);
-  const wBathWest = makeWall("wall-bath-west", "Bathroom West Wall", 5600, 0, 5600, 2900, 130);
-  const wBathSouth = makeWall("wall-bath-south", "Bathroom South Wall", 5600, 2900, 8400, 2900, 130);
-
-  const rooms: RoomObject[] = [
-    {
-      id: "room-bedroom",
-      type: "room",
-      name: "Bedroom",
-      x: 1900,
-      y: 1800,
-      width: 3650,
-      depth: 3450,
-      height: 2700,
-      elevationMm: 0,
-      rotation: 0,
-      layerId: "room-labels",
-      visible: true,
-      locked: false,
-      roomCategory: "bedroom",
-      floorMaterial: "wood",
-      floorSurfaceEnabled: true,
-      fillColor: "#F8FAFC",
-      showArea: true,
-    },
-    {
-      id: "room-hall",
-      type: "room",
-      name: "Hall",
-      x: 4700,
-      y: 1800,
-      width: 1650,
-      depth: 3450,
-      height: 2700,
-      elevationMm: 0,
-      rotation: 0,
-      layerId: "room-labels",
-      visible: true,
-      locked: false,
-      roomCategory: "hall",
-      floorMaterial: "tile",
-      floorSurfaceEnabled: true,
-      fillColor: "#F1F5F9",
-      showArea: true,
-    },
-    {
-      id: "room-bath",
-      type: "room",
-      name: "Bathroom",
-      x: 7000,
-      y: 1450,
-      width: 2650,
-      depth: 2750,
-      height: 2700,
-      elevationMm: 0,
-      rotation: 0,
-      layerId: "room-labels",
-      visible: true,
-      locked: false,
-      roomCategory: "bathroom",
-      floorMaterial: "tile",
-      floorSurfaceEnabled: true,
-      fillColor: "#ECFEFF",
-      showArea: true,
-    },
-    {
-      id: "room-living",
-      type: "room",
-      name: "Living & Kitchen",
-      x: 4200,
-      y: 5200,
-      width: 8200,
-      depth: 3000,
-      height: 2700,
-      elevationMm: 0,
-      rotation: 0,
-      layerId: "room-labels",
-      visible: true,
-      locked: false,
-      roomCategory: "living",
-      floorMaterial: "wood",
-      floorSurfaceEnabled: true,
-      fillColor: "#F8FAFC",
-      showArea: true,
-    },
-  ];
-
-  const openings: OpeningObject[] = [
-    makeHostedOpening("open-entry", "door", "Main Entry Door", wNorth, 500, 900, "right-in"),
-    makeHostedOpening("open-bed-door", "door", "Bedroom Door", wBedSouth, 900, 850, "left-in"),
-    makeHostedOpening("open-bath-door", "door", "Bathroom Door", wBathWest, 0, 800, "right-in"),
-    makeHostedOpening("open-bed-win", "window", "Bedroom Window", wNorth, -2300, 1500),
-    makeHostedOpening("open-living-win1", "window", "Living Window", wSouth, 2300, 1600),
-    makeHostedOpening("open-dining-win2", "window", "Dining Window", wSouth, -900, 1800),
-  ];
-
-  const dimensions: MeasurementObject[] = [
-    {
-      id: "dim-north",
-      type: "linear-dimension",
-      name: "Exterior Width",
-      x: 4200,
-      y: 0,
-      width: 8400,
-      depth: 300,
-      height: 0,
-      elevationMm: 0,
-      rotation: 0,
-      layerId: "dimensions",
-      visible: true,
-      locked: false,
-      points: [
-        { x: -4200, y: 0 },
-        { x: 4200, y: 0 },
-      ],
-      offsetMm: -550,
-      color: "#2563EB",
-    },
-    {
-      id: "dim-west",
-      type: "linear-dimension",
-      name: "Exterior Depth",
-      x: 0,
-      y: 3400,
-      width: 6800,
-      depth: 300,
-      height: 0,
-      elevationMm: 0,
-      rotation: 0,
-      layerId: "dimensions",
-      visible: true,
-      locked: false,
-      points: [
-        { x: 0, y: -3400 },
-        { x: 0, y: 3400 },
-      ],
-      offsetMm: 550,
-      color: "#2563EB",
-    },
-  ];
-
-  const electrical: ElectricalObject[] = [
-    {
-      id: "elec-living-light",
-      type: "light",
-      name: "Living Ceiling Light",
-      x: 1900,
-      y: 5250,
-      width: 320,
-      depth: 320,
-      height: 120,
-      elevationMm: 2700,
-      rotation: 0,
-      layerId: "electrical",
-      visible: true,
-      locked: false,
-      variant: "ceiling-light",
-      color: "#D97706",
-    },
-    {
-      id: "elec-bed-light",
-      type: "light",
-      name: "Bedroom Ceiling Light",
-      x: 1900,
-      y: 1800,
-      width: 320,
-      depth: 320,
-      height: 120,
-      elevationMm: 2700,
-      rotation: 0,
-      layerId: "electrical",
-      visible: true,
-      locked: false,
-      variant: "ceiling-light",
-      color: "#D97706",
-    },
-  ];
-
-  const objects: PlanObject[] = [
-    ...rooms,
-    wNorth,
-    wEast,
-    wSouth,
-    wWest,
-    wBedEast,
-    wBedSouth,
-    wBathWest,
-    wBathSouth,
-    ...openings,
-    ...dimensions,
-    ...electrical,
-  ];
-
-  return {
-    id: nanoid(12),
-    schemaVersion: 1,
-    name: "Studio Residence — Plan 1",
-    createdAt: now,
-    updatedAt: now,
-    activeFloorId: floorId,
-    floors: [
-      {
-        id: floorId,
-        name: "Ground Floor",
-        elevationMm: 0,
-        floorToFloorHeightMm: DEFAULT_FLOOR_TO_FLOOR_HEIGHT_MM,
-        defaultCeilingHeightMm: 2700,
-        slabThicknessMm: DEFAULT_FLOOR_SLAB_THICKNESS_MM,
-        ceilingThicknessMm: DEFAULT_CEILING_THICKNESS_MM,
-        slabInsetMm: DEFAULT_SLAB_INSET_MM,
-      },
-    ],
-    layers: DEFAULT_LAYERS.map((l) => ({ ...l })),
-    objects,
-    settings: { ...DEFAULT_PROJECT_SETTINGS },
+/** A compact one-bedroom house with editable garden surfaces and local outdoor models. */
+export function createGardenHouseProject(): ProjectData {
+  const project = createBlankProject("Garden Cottage");
+  const floorId = project.activeFloorId;
+  const objects = project.objects;
+  const wall = (id: string, name: string, x1: number, y1: number, x2: number, y2: number, thickness = 180) => {
+    const result = makeWall(`garden-${id}`, name, x1, y1, x2, y2, thickness);
+    result.floorId = floorId;
+    result.wallMaterial = {
+      materialId: `${result.id}-paint`, textureAssetId: null, materialType: "paint",
+      scaleX: 2, scaleY: 2, roughness: 0.85, colorTint: "#F1E9D8",
+    };
+    objects.push(result);
+    return result;
   };
+  const north = wall("north", "Rear wall", 0, 0, 8000, 0);
+  const east = wall("east", "Driveway wall", 8000, 0, 8000, 6000);
+  const south = wall("south", "Garden wall", 8000, 6000, 0, 6000);
+  const west = wall("west", "Bedroom wall", 0, 6000, 0, 0);
+  const partition = wall("partition", "Living room partition", 3200, 0, 3200, 6000, 120);
+  wall("bath-partition", "Bathroom partition", 0, 4000, 3200, 4000, 120);
+  const opening = (id: string, type: OpeningObject["type"], host: WallObject, offset: number, width: number) => {
+    objects.push({ ...makeHostedOpening(`garden-${id}`, type, id === "entry" ? "Garden entrance" : type === "window" ? "Window" : "Interior door", host, offset, width), floorId });
+  };
+  opening("entry", "door", south, -1600, 1000);
+  opening("bedroom-door", "door", partition, -400, 850);
+  opening("bathroom-door", "door", partition, 2000, 800);
+  opening("bedroom-window", "window", west, 1000, 1800);
+  opening("kitchen-window", "window", north, 1600, 1800);
+  opening("living-window", "window", east, 800, 2200);
+  opening("bathroom-window", "window", south, 2400, 900);
+
+  const room = (id: string, name: string, x: number, y: number, width: number, depth: number, category: RoomObject["roomCategory"]) => {
+    const bathroom = category === "bathroom";
+    objects.push({
+      id: `garden-${id}`, type: "room", name, floorId, x, y, width, depth,
+      height: 2700, elevationMm: 0, rotation: 0, visible: true, locked: false, layerId: "room-labels",
+      roomCategory: category, floorMaterial: bathroom ? "tile" : "wood", floorSurfaceEnabled: true,
+      floorTextureId: bathroom ? "floor-tiles-02" : "diagonal-parquet", fillColor: bathroom ? "#E1E8E3" : "#E4CFAD", showArea: true,
+    });
+  };
+  room("bedroom", "Bedroom", 1600, 2000, 3200, 4000, "bedroom");
+  room("bathroom", "Bathroom", 1600, 5000, 3200, 2000, "bathroom");
+  room("living", "Living · dining · kitchen", 5600, 3000, 4800, 6000, "living");
+
+  const surface = (id: string, name: string, x1: number, y1: number, x2: number, y2: number, textureId?: string, color = "#FFFFFF", elevationMm = 0) => {
+    const result = createExteriorObject("terrace", exteriorBoxPoints({ x: x1, y: y1 }, { x: x2, y: y2 }), floorId);
+    if (result.type !== "terrace") throw new Error("Expected a garden surface");
+    objects.push({ ...result, id: `garden-${id}`, name, height: 80, elevationMm, surfaceType: "terrace", color, floorTextureId: textureId, railingStyle: "none" });
+  };
+  surface("lawn", "Garden lawn", -6000, -1500, 12000, 13000, undefined, "#829B61", -40);
+  surface("patio", "Garden patio", 4000, 6100, 8000, 8500, "floor-tiles-02");
+  surface("path", "Pebble entrance path", 5000, 8500, 6200, 12500, "ganges-river-pebbles");
+  surface("planting-bed", "Leafy planting bed", 0, 6700, 3000, 8700, "farm-soil");
+  surface("vegetable-bed", "Kitchen garden", 0, 9300, 3000, 11700, "farm-furrows");
+  surface("driveway", "Gravel driveway", 8500, 4000, 11500, 12500, "rocky-terrain-02");
+  const fence = (id: string, style: "picket" | "pedestrian-gate" | "driveway-gate", points: [number, number][]) => {
+    objects.push({ ...createFence(style, points.map(([x, y]) => ({ x, y })), floorId), id: `garden-${id}` });
+  };
+  fence("boundary", "picket", [[5000, 12800], [-5800, 12800], [-5800, -1300], [11800, -1300], [11800, 12800], [11500, 12800]]);
+  fence("front-fence", "picket", [[6200, 12800], [8500, 12800]]);
+  fence("garden-gate", "pedestrian-gate", [[5000, 12800], [6200, 12800]]);
+  fence("driveway-gate", "driveway-gate", [[8500, 12800], [11500, 12800]]);
+  const roof = createExteriorObject("roof", exteriorBoxPoints({ x: 0, y: 0 }, { x: 8000, y: 6000 }), floorId);
+  if (roof.type === "roof") objects.push({ ...roof, id: "garden-roof", name: "Cottage gable roof", roofStyle: "gable", pitchDeg: 24, color: "#875344" });
+
+  const furniture = (id: string, assetId: string, x: number, y: number, rotation?: number) => {
+    const asset = getFurnitureAssetById(assetId);
+    if (!asset) throw new Error(`Missing garden model: ${assetId}`);
+    const result = createFurnitureFromLibrary(asset, x, y);
+    objects.push({ ...result, id: `garden-${id}`, floorId, rotation: rotation ?? result.rotation });
+  };
+  furniture("bed", "bed", 1550, 1500);
+  furniture("wardrobe", "wardrobe-dressing-desk", 1500, 3500);
+  furniture("sofa", "sofa-single", 7000, 4600, 180);
+  furniture("table", "table", 5400, 2700);
+  furniture("swing", "garden-swing-chair", 7100, 7500, 180);
+  furniture("oak", "oak-trees", -3000, 3000);
+  furniture("pothos", "pothos-plant", 4400, 6800);
+  furniture("prayer", "prayer-plant", 750, 7600);
+  furniture("rhyzome", "rhyzome-plant", 2200, 7600);
+  furniture("car", "european-car", 10000, 7600);
+  furniture("ac", "outdoor-ac-unit", 8600, 1500);
+  objects.push({
+    id: "garden-kitchen", type: "kitchen", name: "Kitchen counter", floorId, x: 5600, y: 550,
+    width: 2600, depth: 650, height: 900, elevationMm: 0, rotation: 0,
+    layerId: "furniture", visible: true, locked: false, shape: "rectangle", material: "wood", color: "#B99A76",
+  });
+  return project;
+}
+
+/** A furnished, three-storey family home, with an open terrace and no bathrooms. */
+export function createStarterProject(): ProjectData {
+  const project = createBlankProject("Cedar House — Three Storeys");
+  project.floors = ["Ground Floor", "First Floor", "Second Floor"].map((name, index) => ({
+    id: `floor-${index}`, name, elevationMm: index * 3100,
+    floorToFloorHeightMm: 3100, defaultCeilingHeightMm: 2900,
+    slabThicknessMm: 200, ceilingThicknessMm: 150, slabInsetMm: 0,
+  }));
+  project.activeFloorId = project.floors[0].id;
+  const objects: PlanObject[] = [];
+
+  for (let level = 0; level < 3; level++) {
+    const floorId = project.floors[level].id;
+    const prefix = `cedar-${level}`;
+    const depth = level === 2 ? 7000 : 9000;
+    const addWall = (suffix: string, name: string, x1: number, y1: number, x2: number, y2: number, exterior = true) => {
+      const wall = makeWall(`${prefix}-${suffix}`, name, x1, y1, x2, y2, exterior ? 200 : 120);
+      wall.floorId = floorId;
+      wall.height = 2900;
+      wall.wallMaterial = {
+        materialId: `${wall.id}-finish`, textureAssetId: null,
+        materialType: "paint", scaleX: 2, scaleY: 2, roughness: 0.82,
+        colorTint: exterior ? "#F0E8DA" : "#FAF6EE",
+      };
+      objects.push(wall);
+      return wall;
+    };
+    const north = addWall("north", "North facade", 0, 0, 12000, 0);
+    const east = addWall("east", "East facade", 12000, 0, 12000, depth);
+    const south = addWall("south", "Garden facade", 12000, depth, 0, depth);
+    const west = addWall("west", "West facade", 0, depth, 0, 0);
+    const spine = addWall("spine", "Bedroom corridor wall", 4800, 0, 4800, depth, false);
+    addWall("divider", "Bedroom partition", 0, 4500, 4800, 4500, false);
+    const opening = (suffix: string, type: OpeningObject["type"], wall: WallObject, offset: number, width: number) => {
+      const result = makeHostedOpening(`${prefix}-${suffix}`, type, type === "window" ? "Picture window" : "Interior door", wall, offset, width);
+      result.floorId = floorId;
+      if (type === "window") { result.height = 1700; result.sillHeight = 700; result.elevationMm = 700; }
+      objects.push(result);
+    };
+    opening("bedroom-door", "door", spine, 2400 - depth / 2, 950);
+    opening("south-room-door", "door", spine, (4500 + depth) / 2 - depth / 2, 950);
+    opening("north-bedroom-window", "window", north, -3500, 2400);
+    opening("north-living-window", "window", north, 1800, 2600);
+    opening("west-window", "window", west, depth / 2 - 2200, 2400);
+    opening("south-bedroom-window", "window", south, 3400, level === 2 ? 1600 : 2400);
+    opening("garden-glazing", level === 2 ? "sliding-door" : "window", south, -2200, 3000);
+    opening("east-window", "window", east, depth / 2 - 2000, 2400);
+    if (level === 0) opening("entry", "door", north, 4600, 1100);
+
+    const room = (suffix: string, name: string, x: number, y: number, width: number, roomDepth: number, bedroom = false) => {
+      const result: RoomObject = {
+        id: `${prefix}-${suffix}`, type: "room", name, floorId,
+        x, y, width, depth: roomDepth, height: 2900, elevationMm: 0, rotation: 0,
+        visible: true, locked: false, layerId: "room-labels",
+        roomCategory: bedroom ? "bedroom" : "living", floorMaterial: "wood",
+        floorSurfaceEnabled: true, floorTextureId: "diagonal-parquet", fillColor: "#DEC6A0", showArea: true,
+      };
+      objects.push(result);
+    };
+    room("bedroom-north", level === 0 ? "Guest bedroom" : level === 1 ? "Bedroom two" : "Principal bedroom", 2400, 2250, 4800, 4500, true);
+    room("room-south", level === 0 ? "Study & reading room" : level === 1 ? "Bedroom three" : "Dressing & reading room", 2400, (4500 + depth) / 2, 4800, depth - 4500, level === 1);
+    room("living", level === 0 ? "Living · dining · kitchen" : level === 1 ? "Family lounge" : "Sky lounge", 8400, depth / 2, 7200, depth);
+
+    const furniture = (suffix: string, assetId: string, x: number, y: number, rotation = 0) => {
+      const asset = FURNITURE_ASSET_REGISTRY.find((item) => item.id === assetId)!;
+      const item: FurnitureObject = {
+        id: `${prefix}-${suffix}`, name: asset.name, type: asset.objectTypes[0], assetId,
+        floorId, x, y, width: asset.defaultDimensionsMm.width, depth: asset.defaultDimensionsMm.depth,
+        height: asset.defaultDimensionsMm.height, elevationMm: 0, rotation,
+        layerId: "furniture", visible: true, locked: false,
+        shape: asset.shape, material: asset.material, color: asset.color, category: asset.category,
+      };
+      objects.push(item);
+    };
+    furniture("bed", "bed", 2400, 1650);
+    furniture("wardrobe", "wardrobe-dressing-desk", 1400, 3850);
+    if (level === 1) {
+      furniture("second-bed", "bed", 2400, 6200, 180);
+      furniture("second-wardrobe", "wardrobe-dressing-desk", 1400, 8350);
+    } else {
+      furniture("reading-chair", "sofa-single", 1600, depth - 1000, 180);
+      furniture("reading-table", "foyer-table", 3500, depth - 800);
+    }
+    furniture("lounge-chair-a", "sofa-single", 6800, depth - 1300, 180);
+    furniture("lounge-chair-b", "sofa-single", 8400, depth - 1300, 180);
+    furniture("dining", "table", 7100, 3000);
+    if (level === 0) {
+      objects.push({
+        id: `${prefix}-kitchen`, type: "kitchen", name: "Oak kitchen island", assetId: "cedar-procedural-kitchen",
+        floorId, x: 7200, y: 650, width: 3400, depth: 700, height: 920, elevationMm: 0, rotation: 0,
+        layerId: "furniture", visible: true, locked: false, shape: "rectangle", material: "wood", color: "#B58C64",
+      } as FurnitureObject);
+    }
+    if (level < 2) {
+      const stair: StructureObject = {
+        id: `${prefix}-stair`, type: "stairs", name: "Oak staircase", floorId,
+        x: 10900, y: 2500, width: 4200, depth: 1200, height: 3100, elevationMm: 0,
+        rotation: 90, layerId: "walls", visible: true, locked: false, material: "wood",
+        fromFloorId: floorId, toFloorId: project.floors[level + 1].id,
+        stairShape: "straight", stepCount: 18, stepDepthMm: 4200 / 18,
+        openingAuto: true, openingClearanceMm: 75, manualPositionOverride: true,
+        leftRailingEnabled: true, rightRailingEnabled: true, railingMaterial: "black-steel", railingColor: "#383D3C",
+      };
+      objects.push(stair);
+    } else {
+      room("terrace", "Open roof terrace", 6000, 8000, 12000, 2000);
+      const terrace = objects[objects.length - 1] as RoomObject;
+      terrace.floorMaterial = "tile";
+      terrace.floorTextureId = "floor-tiles-02";
+      terrace.manualFloor = true;
+      terrace.floorSurfaceEnabled = true;
+      const parapet = addWall("terrace-rail", "Terrace parapet", 12000, 9000, 0, 9000);
+      parapet.height = 950;
+      for (const [suffix, x] of [["west", 0], ["east", 12000]] as const) {
+        const rail = addWall(`terrace-${suffix}`, "Terrace side parapet", x, 7000, x, 9000);
+        rail.height = 950;
+      }
+      furniture("terrace-swing", "garden-swing-chair", 7500, 8100);
+    }
+    // A small warm fixture in each occupied room also works with the night preset.
+    for (const [index, x, y] of [[0, 2400, 2250], [1, 2400, (4500 + depth) / 2], [2, 7500, depth - 1800]]) {
+      objects.push({ id: `${prefix}-light-${index}`, type: "light", name: "Warm ceiling light", floorId,
+        x, y, width: 250, depth: 250, height: 80, elevationMm: 2800, rotation: 0,
+        layerId: "electrical", visible: true, locked: false, variant: "ceiling-light", color: "#FFE4B5" });
+    }
+  }
+  project.objects = syncStaircaseOpenings(objects, project.floors, project.activeFloorId);
+  return project;
 }

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type SyntheticEvent } from "react";
 import Image from "next/image";
-import { Armchair, BedDouble, Lamp, Search, Sofa, Table2, Boxes } from "lucide-react";
+import { Armchair, BedDouble, Lamp, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
 import type { FurnitureCategory } from "@/types/objects";
 import { formatLength } from "@/lib/measurements/units";
 import { furnitureLibrary, getFurnitureLibraryCategories } from "@/lib/furniture/library";
@@ -25,6 +25,7 @@ const CATEGORY_LABELS: Record<FurnitureCategory, string> = {
 };
 
 const CATEGORY_ICONS: Partial<Record<FurnitureCategory, typeof Sofa>> = {
+  outdoor: Trees,
   living: Sofa,
   bedroom: BedDouble,
   dining: Table2,
@@ -199,12 +200,12 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
                 {asset.name} by {asset.source.creator}
               </a>{" "}
               · <a
-                href="https://creativecommons.org/licenses/by/4.0/"
+                href={asset.source.license === "CC-BY-NC-4.0" ? "https://creativecommons.org/licenses/by-nc/4.0/" : "https://creativecommons.org/licenses/by/4.0/"}
                 target="_blank"
                 rel="noreferrer"
                 className="underline decoration-slate-300 underline-offset-2 hover:text-slate-800"
               >
-                CC BY 4.0
+                {asset.source.license === "CC-BY-NC-4.0" ? "CC BY-NC 4.0 · noncommercial" : "CC BY 4.0"}
               </a>
             </li>
           ))}

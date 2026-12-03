@@ -2,6 +2,7 @@ import type Konva from "konva";
 import { create } from "zustand";
 import type {
   DoorSwingDirection,
+  FenceStyle,
   PlanObject,
   Point2D,
   StairDesignValues,
@@ -53,8 +54,13 @@ const SWING_CYCLE: DoorSwingDirection[] = [
 ];
 
 interface EditorState {
+  workspaceMode: "2d" | "3d";
+  setWorkspaceMode: (mode: "2d" | "3d") => void;
+  /** Completing an outline on pointer-down must not select the object underneath on the following click. */
+  ignoreNextSelectionClick: boolean;
   activeTool: ToolId;
   selectedFurnitureAssetId: string | null;
+  selectedFenceStyle: FenceStyle;
   selectedDoorStyleId: string;
   selectedWindowStyleId: string;
   stairPlacementConfig: StairPlacementConfig;
@@ -96,6 +102,7 @@ interface EditorState {
 
   setActiveTool: (tool: ToolId) => void;
   setSelectedFurnitureAssetId: (assetId: string) => void;
+  setSelectedFenceStyle: (style: FenceStyle) => void;
   setSelectedDoorStyleId: (styleId: string) => void;
   setSelectedWindowStyleId: (styleId: string) => void;
   setStairPlacementConfig: (config: StairPlacementConfig) => void;
@@ -146,6 +153,11 @@ interface EditorState {
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
+  selectedFenceStyle: "picket",
+  setSelectedFenceStyle: (selectedFenceStyle) => set({ selectedFenceStyle }),
+  workspaceMode: "2d",
+  setWorkspaceMode: (workspaceMode) => set({ workspaceMode }),
+  ignoreNextSelectionClick: false,
   activeTool: "select",
   selectedFurnitureAssetId: DEFAULT_FURNITURE_ASSET_ID,
   selectedDoorStyleId: "door-classic-model",
@@ -232,6 +244,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveTool: (tool) =>
     set({
       activeTool: tool,
+      ...(tool === "fence" ? { leftSidebarOpen: true } : {}),
       activeSnapGuides: [],
       activeEndpointSnap: null,
       activeSnapLabels: [],

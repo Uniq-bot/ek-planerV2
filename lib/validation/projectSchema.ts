@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { FENCE_STYLES } from "@/types/objects";
+import { isSimplePolygon } from "@/lib/geometry/floorOpening";
 import {
   DEFAULT_CEILING_THICKNESS_MM,
   DEFAULT_FLOOR_TO_FLOOR_HEIGHT_MM,
@@ -146,6 +148,44 @@ const RoomSchema = z.object({
   fillColor: z.string(),
   showArea: z.boolean(),
 });
+
+const ExteriorFields = {
+  ...BaseObjectFields,
+  outline: z.array(Point2DSchema).min(3).max(128).refine(isSimplePolygon, "Outline must be a simple polygon"),
+  width: z.number().positive(), depth: z.number().positive(), height: z.number().min(20).max(600),
+  color: z.string().regex(/^#[\da-f]{6}$/i),
+};
+const TerraceSchema = z.object({
+  ...ExteriorFields, type: z.literal("terrace"), surfaceType: z.enum(["auto", "terrace", "balcony"]),
+  floorTextureId: z.string().optional(),
+  railingStyle: z.enum(["none", "glass", "vertical-metal", "horizontal-bars", "wood", "solid"]),
+  railingHeightMm: z.number().min(300).max(2000), railingColor: z.string().regex(/^#[\da-f]{6}$/i),
+  railingEdges: z.array(z.boolean()),
+}).refine((object) => object.railingEdges.length === object.outline.length, "Each outline edge needs a railing toggle");
+const RoofSchema = z.object({
+  ...ExteriorFields, type: z.literal("roof"),
+  roofStyle: z.enum(["hip", "gable", "shed", "flat-concrete", "timber-deck", "metal-sheet", "pergola"]),
+  pitchDeg: z.number().min(0).max(70), overhangMm: z.number().min(0).max(2000),
+  autoElevation: z.boolean(), edgeColor: z.string().regex(/^#[\da-f]{6}$/i),
+  finish: z.enum(["tiles", "metal", "concrete", "timber"]),
+});
+
+const FenceSchema = z.object({
+  ...BaseObjectFields, type: z.literal("fence"), fenceStyle: z.enum(FENCE_STYLES),
+  path: z.array(Point2DSchema).min(2).max(128), closed: z.boolean(),
+  width: z.number().positive(), depth: z.number().positive(), height: z.number().min(300).max(4000),
+  postSpacingMm: z.number().min(400).max(4000), thicknessMm: z.number().min(40).max(600),
+  color: z.string().regex(/^#[\da-f]{6}$/i), gateOpenAngle: z.number().min(0).max(110),
+}).refine((object) => {
+  if (object.closed && object.path.length < 3) return false;
+  if (object.fenceStyle.endsWith("-gate") && (object.closed || object.path.length !== 2)) return false;
+  return object.path.every((p, i) => {
+    if (!object.closed && i === object.path.length - 1) return true;
+    const next = object.path[(i + 1) % object.path.length];
+    const length = Math.hypot((p.x - next.x) * object.width, (p.y - next.y) * object.depth);
+    return length >= 99.999 && length <= 200000;
+  });
+}, "Fence paths need distinct endpoints; gates have a single open segment");
 
 const StructureSchema = z.object({
   ...BaseObjectFields,
@@ -314,8 +354,11 @@ const TextSchema = z.object({
 });
 
 export const PlanObjectSchema = z.union([
+  FenceSchema,
   WallSchema,
   RoomSchema,
+  TerraceSchema,
+  RoofSchema,
   StructureSchema,
   OpeningSchema,
   FloorOpeningSchema,

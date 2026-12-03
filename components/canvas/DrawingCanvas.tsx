@@ -48,6 +48,10 @@ import { getOpeningStyleById } from "@/lib/openings/styles";
 import { computeSnap } from "@/lib/snapping/snapEngine";
 import { getFloorSlabFootprints, resolveStairPlacement, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
 import type { Layer as ProjectLayer, ProjectFloor } from "@/types/project";
+import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
+import { createFence } from "@/lib/fences/factory";
+import { isGateStyle } from "@/lib/fences/catalog";
+import { exteriorBoxPoints, isExteriorTool } from "@/lib/geometry/exterior";
 import { createAddObjectsCommand } from "@/lib/commands/historyCommands";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
@@ -254,23 +258,28 @@ export function DrawingCanvas() {
   const activeMarquee = activeTool === "select" ? marquee : null;
 
   const finishPolylineDraft = useCallback(
-    (points: Point2D[], tool: DrawingDraftState["tool"]) => {
-      if (tool === "floor-pen" && points.length < 3) {
-        toast.error("A floor outline needs at least three points.");
+    (points: Point2D[], tool: DrawingDraftState["tool"], closedFence = false) => {
+      const isOutline = tool === "floor-pen" || isExteriorTool(tool);
+      if (isOutline && points.length < 3) {
+        toast.error("An outline needs at least three points.");
         setDraft(null);
         useEditorStore.getState().setSnapVisuals([], null, []);
         return;
       }
-      if (tool === "floor-pen" && polygonAreaMm2(points) < 40_000) {
-        toast.error("The floor outline is too small. Draw at least 0.04 m².");
+      if (isOutline && polygonAreaMm2(points) < 40_000) {
+        toast.error("The outline is too small. Draw at least 0.04 m².");
         setDraft(null);
         useEditorStore.getState().setSnapVisuals([], null, []);
         return;
       }
-      if (tool === "floor-pen" && !isSimplePolygon(points)) {
-        toast.error("The floor outline cannot cross or overlap itself.");
+      if (isOutline && !isSimplePolygon(points)) {
+        toast.error("The outline cannot cross or overlap itself.");
         setDraft(null);
         useEditorStore.getState().setSnapVisuals([], null, []);
+        return;
+      }
+      if (isExteriorTool(tool) && points.length > 128) {
+        toast.error("Use up to 128 corners for one outline.");
         return;
       }
       if (points.length < 2) {
@@ -278,7 +287,16 @@ export function DrawingCanvas() {
         return;
       }
       let newObj: PlanObject | null = null;
-      if (tool === "floor-pen" && points.length >= 3) {
+      if (tool === "fence") {
+        try {
+          newObj = createFence(useEditorStore.getState().selectedFenceStyle, points, project.activeFloorId, closedFence);
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "Invalid fence path");
+          return;
+        }
+      } else if (isExteriorTool(tool) && points.length >= 3) {
+        newObj = createExteriorObject(tool.startsWith("roof") ? "roof" : "terrace", points, project.activeFloorId);
+      } else if (tool === "floor-pen" && points.length >= 3) {
         const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
         const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers);
         const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
@@ -306,6 +324,12 @@ export function DrawingCanvas() {
             createAddObjectsCommand([newObj], `Add ${newObj.name}`)
           );
         useEditorStore.getState().setSelectedIds([newObj.id]);
+        if (isExteriorTool(tool) || tool === "fence") {
+          useEditorStore.setState({ ignoreNextSelectionClick: true });
+          useEditorStore.getState().setActiveTool("select");
+          useEditorStore.getState().setRightSidebarOpen(true);
+          useEditorStore.getState().setRightInspectorTab("properties");
+        }
       }
       setDraft(null);
     },
@@ -799,14 +823,23 @@ export function DrawingCanvas() {
         });
       } else {
         const start = activeDraft.points[0];
-        const minBoxSpanMm = activeTool === "floor-box" ? 200 : 60;
+        const minBoxSpanMm = activeTool === "floor-box" || isExteriorTool(activeTool) ? 200 : 60;
         if (
           Math.abs(targetPt.x - start.x) < minBoxSpanMm ||
           Math.abs(targetPt.y - start.y) < minBoxSpanMm
         ) {
           return;
         }
-        if (activeTool === "floor-box") {
+        if (isExteriorTool(activeTool)) {
+          const created = createExteriorObject(activeTool.startsWith("roof") ? "roof" : "terrace", exteriorBoxPoints(start, targetPt), project.activeFloorId);
+          useHistoryStore.getState().executeCommand(createAddObjectsCommand([created], `Draw ${created.name}`));
+          const editor = useEditorStore.getState();
+          editor.setActiveTool("select");
+          useEditorStore.setState({ ignoreNextSelectionClick: true });
+          editor.setSelectedIds([created.id]);
+          editor.setRightSidebarOpen(true);
+          editor.setRightInspectorTab("properties");
+        } else if (activeTool === "floor-box") {
           const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
           const minX = Math.min(start.x, targetPt.x);
           const maxX = Math.max(start.x, targetPt.x);
@@ -910,9 +943,21 @@ export function DrawingCanvas() {
 
     // Polyline tools (Area, Perimeter, Path)
     if (toolDef.interaction === "polyline") {
-      if (activeTool === "floor-pen" && activeDraft && activeDraft.points.length >= 3 &&
+      if (activeTool === "fence" && activeDraft) {
+        const style = useEditorStore.getState().selectedFenceStyle;
+        if (isGateStyle(style) && activeDraft.points.length === 1) {
+          finishPolylineDraft([...activeDraft.points, targetPt], activeTool);
+          return;
+        }
+        if (activeDraft.points.length >= 3 && distanceBetween(targetPt, activeDraft.points[0]) <= 8 / effectiveScale) {
+          finishPolylineDraft(activeDraft.points, activeTool, true);
+          return;
+        }
+      }
+      if ((activeTool === "floor-pen" || isExteriorTool(activeTool)) && activeDraft && activeDraft.points.length >= 3 &&
         distanceBetween(targetPt, activeDraft.points[0]) <= Math.max(100, project.settings.gridSizeMm * 0.35)) {
-        finishPolylineDraft(activeDraft.points, "floor-pen");
+        if (isExteriorTool(activeTool)) useEditorStore.setState({ ignoreNextSelectionClick: true });
+        finishPolylineDraft(activeDraft.points, activeTool);
         return;
       }
       setDraft((prev) => {
@@ -1095,7 +1140,9 @@ export function DrawingCanvas() {
     if (toolDef.interaction === "polyline") {
       const lastPoint = activeDraft.points[activeDraft.points.length - 1];
       const previousPoint = activeDraft.points[activeDraft.points.length - 2];
-      const repeatedLastClick = Boolean(lastPoint && previousPoint && distanceBetween(lastPoint, previousPoint) < 15);
+      const repeatedLastClick = Boolean(lastPoint && previousPoint && distanceBetween(lastPoint, previousPoint) <= 6 / effectiveScale);
+      // Konva emits dblclick for fast clicks on the same stage, even at distant corners.
+      if (!repeatedLastClick) return;
       const deduped = repeatedLastClick
         ? activeDraft.points.slice(0, -1)
         : activeDraft.points;
@@ -1140,6 +1187,7 @@ export function DrawingCanvas() {
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onDblClick={handleDoubleClick}
+        onClick={() => { if (useEditorStore.getState().ignoreNextSelectionClick) useEditorStore.setState({ ignoreNextSelectionClick: false }); }}
         onMouseLeave={() => {
           useEditorStore.getState().setCursorWorldMm(null);
           useEditorStore.getState().setSnapVisuals([], null, []);

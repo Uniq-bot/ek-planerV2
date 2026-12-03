@@ -75,6 +75,12 @@ export function polygonCentroid(pts: Point2D[]): Point2D {
 }
 export interface BoundingBox { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number; centerX: number; centerY: number; }
 export function getObjectCorners(obj: PlanObject): Point2D[] {
+  if (obj.type === "fence") {
+    return obj.path.map(pt => rotatePoint({ x: obj.x + pt.x * obj.width * (obj.flippedX ? -1 : 1), y: obj.y + pt.y * obj.depth * (obj.flippedY ? -1 : 1) }, obj.rotation, obj));
+  }
+  if ((obj.type === "roof" || obj.type === "terrace") && obj.outline.length) {
+    return obj.outline.map(pt => rotatePoint({ x: obj.x + pt.x * obj.width * (obj.flippedX ? -1 : 1), y: obj.y + pt.y * obj.depth * (obj.flippedY ? -1 : 1) }, obj.rotation, obj));
+  }
   if ("points" in obj && Array.isArray(obj.points) && obj.points.length) {
     return obj.points.map(pt => rotatePoint({ x: obj.x + pt.x, y: obj.y + pt.y }, obj.rotation, { x: obj.x, y: obj.y }));
   }

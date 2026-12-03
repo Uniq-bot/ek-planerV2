@@ -12,6 +12,7 @@ import { getToolShortcutDisplay } from "@/lib/keyboard/shortcutRegistry";
 import { StructureTools } from "@/components/tools/StructureTools";
 import { OpeningTools } from "@/components/tools/OpeningTools";
 import { FurnitureTools } from "@/components/tools/FurnitureTools";
+import { FenceCatalog } from "@/components/tools/FenceCatalog";
 import { MeasurementTools } from "@/components/tools/MeasurementTools";
 import { LandscapeTools } from "@/components/tools/LandscapeTools";
 import { ElectricalTools } from "@/components/tools/ElectricalTools";
@@ -158,6 +159,7 @@ export function LeftToolbar() {
 
       {/* Expandable tool library categories */}
       <div className="flex-1 overflow-y-auto py-1">
+        {activeTool === "fence" && open ? <FenceCatalog /> : <>
         <ToolCategorySection categoryId="floor" compact={!open} defaultOpen={true} />
         <StructureTools compact={!open} />
         <OpeningTools compact={!open} />
@@ -165,6 +167,7 @@ export function LeftToolbar() {
         <MeasurementTools compact={!open} />
         <LandscapeTools compact={!open} />
         <ElectricalTools compact={!open} />
+        </>}
       </div>
     </aside>
   );

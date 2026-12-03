@@ -64,6 +64,13 @@ export function createCompositeCommand(
     label,
     category,
     timestamp: Date.now(),
+    validate: () => {
+      for (const command of commands) {
+        const error = command.validate?.();
+        if (error) return error;
+      }
+      return null;
+    },
     execute: () => {
       for (const c of commands) c.execute();
     },

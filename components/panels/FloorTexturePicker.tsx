@@ -22,8 +22,12 @@ export function FloorTexturePicker({
         className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
       >
         <option value="default">Default finish</option>
-        {FLOOR_TEXTURES.map((texture) => (
-          <option key={texture.id} value={texture.id}>{texture.name}</option>
+        {(["indoor", "outdoor"] as const).map((category) => (
+          <optgroup key={category} label={category === "outdoor" ? "Outdoor · garden & ground" : "Indoor floors"}>
+            {FLOOR_TEXTURES.filter((texture) => texture.category === category).map((texture) => (
+              <option key={texture.id} value={texture.id}>{texture.name}</option>
+            ))}
+          </optgroup>
         ))}
       </select>
       <div className="flex items-center gap-2 rounded-md border border-slate-100 bg-slate-50 p-1.5">

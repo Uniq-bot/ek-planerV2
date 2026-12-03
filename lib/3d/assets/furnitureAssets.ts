@@ -1,4 +1,5 @@
 import type { FurnitureAsset } from "./furnitureAssetTypes";
+import { OUTDOOR_ASSETS } from "./outdoorAssets";
 
 /**
  * Installed local models. Add assets here with their model metadata; the
@@ -221,4 +222,5 @@ export const FURNITURE_ASSET_REGISTRY: readonly FurnitureAsset[] = [
       attribution: "This work is based on \"Table for Game (Unreal Engine) High Quality 4K\" by malekabdeltwab, licensed under CC-BY-4.0.",
     },
   },
+  ...OUTDOOR_ASSETS,
 ];

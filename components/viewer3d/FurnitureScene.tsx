@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, Suspense, useMemo, type ReactNode } from "react";
+import { Component, useMemo, type ReactNode } from "react";
 import { useGLTF } from "@react-three/drei";
 import { Box3, Mesh } from "three";
 import type { FurnitureObject } from "@/types/objects";
@@ -204,12 +204,9 @@ function FurnitureItem({ item }: { item: SceneFurniture }) {
   const asset = resolveFurnitureAsset(item);
   if (!asset) return <FurniturePlaceholder item={item} />;
 
-  const placeholder = <FurniturePlaceholder item={item} />;
   return (
     <FurnitureAssetErrorBoundary key={`${item.id}:${asset.id}`} item={item}>
-      <Suspense fallback={placeholder}>
-        <LoadedFurnitureAsset item={item} asset={asset} />
-      </Suspense>
+      <LoadedFurnitureAsset item={item} asset={asset} />
     </FurnitureAssetErrorBoundary>
   );
 }

@@ -280,6 +280,8 @@ export function DrawingPreviewLayer({
   // Box preview (room, floor, rectangle, stairs)
   if (
     draft.tool === "room" ||
+    draft.tool === "terrace-box" ||
+    draft.tool === "roof-box" ||
     draft.tool === "floor-box" ||
     draft.tool === "rectangle" ||
     draft.tool === "stairs"
@@ -324,9 +326,9 @@ export function DrawingPreviewLayer({
   // Polyline preview (area, perimeter, path, custom floor)
   const pts = [...draft.points, cur];
   const isArea = draft.tool === "area-measurement";
-  const isFloor = draft.tool === "floor-pen";
+  const isFloor = draft.tool === "floor-pen" || draft.tool === "terrace-pen" || draft.tool === "roof-pen";
   const isFilled = isArea || isFloor;
-  const label = isArea
+  const label = isArea || isFloor
     ? formatArea(polygonAreaMm2(pts))
     : formatLength(polylineLengthMm(pts, false), settings.unit);
 

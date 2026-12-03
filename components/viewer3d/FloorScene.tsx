@@ -95,6 +95,7 @@ function SlabMesh({
   sideColor,
   roughness,
   map,
+  objectId,
 }: {
   shape: Shape;
   thicknessMm: number;
@@ -106,13 +107,14 @@ function SlabMesh({
   sideColor: string;
   roughness: number;
   map?: Texture;
+  objectId?: string;
 }) {
   const thickness = Math.max(1, thicknessMm) / 1000;
   const geometry = useMemo(() => createSlabPrismGeometry(shape, thickness * 1000), [shape, thickness]);
   useOwnedGeometry(geometry);
 
   return (
-    <group position={[x, topY - thickness, z]} rotation={[0, rotation, 0]}>
+    <group position={[x, topY - thickness, z]} rotation={[0, rotation, 0]} userData={objectId ? { planObjectId: objectId } : undefined}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
         <primitive object={geometry} attach="geometry" dispose={null} />
         <meshStandardMaterial attach="material-0" color={color} roughness={roughness} map={map} side={DoubleSide} />
@@ -200,6 +202,7 @@ function RoomFloor({ room, openings, regions }: { room: SceneRoom; openings: Sce
 
   return (
     <SlabMesh
+      objectId={room.id}
       shape={shape}
       x={room.xMm / 1000}
       topY={floorY}
@@ -248,6 +251,7 @@ function TexturedRoomFloor({
 
   return (
     <SlabMesh
+      objectId={room.id}
       shape={shape}
       x={x}
       topY={topY}
@@ -291,6 +295,7 @@ function RoomCeiling({ room, openings }: { room: SceneRoom; openings: SceneFloor
   }), [footprint, room.xMm, room.yMm, room.rotationRad, room.slabInsetMm, ceilingOpenings]);
   return (
     <SlabMesh
+      objectId={room.id}
       shape={shape}
       x={room.xMm / 1000}
       topY={(room.ceilingElevationMm + room.ceilingThicknessMm) / 1000}
@@ -436,6 +441,7 @@ function StructuralSlab({ slab, openings }: { slab: SceneStructuralSlab; opening
       topY={slab.floorElevationMm / 1000}
       z={-centerY / 1000}
       rotation={rotation}
+      objectId={slab.id}
       thicknessMm={slab.thicknessMm}
       color="#C9C4B9"
       sideColor="#AFA99D"

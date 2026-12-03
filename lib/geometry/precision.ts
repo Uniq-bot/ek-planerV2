@@ -2,8 +2,9 @@ import type { Point2D } from "@/types/objects";
 
 /** Global geometry tolerance and rounding utilities */
 export const GEOM_EPS = 1e-6;
-/** Round a number to the given precision (default 0.001 mm). */
-export function mmRound(value: number, precision = 0.001): number {
+export const EDIT_INCREMENT_MM = 0.0001;
+/** Round a number to the given precision (default 0.0001 mm). */
+export function mmRound(value: number, precision = EDIT_INCREMENT_MM): number {
   const factor = 1 / precision;
   const rounded = Math.round(value * factor) / factor;
   return Object.is(rounded, -0) ? 0 : rounded;
@@ -23,18 +24,18 @@ export interface NudgeConfig {
 }
 
 export const DEFAULT_NUDGE_CONFIG: NudgeConfig = {
-  smallNudgeMm: 1,
-  largeNudgeMm: 10,
-  precisionNudgeMm: 0.01,
+  smallNudgeMm: EDIT_INCREMENT_MM,
+  largeNudgeMm: EDIT_INCREMENT_MM,
+  precisionNudgeMm: EDIT_INCREMENT_MM,
 };
 
-export function roundMm(value: number, precisionMm = 1): number {
+export function roundMm(value: number, precisionMm = EDIT_INCREMENT_MM): number {
   if (precisionMm <= 0) return Math.round(value);
   const rounded = Math.round(value / precisionMm) * precisionMm;
   return Object.is(rounded, -0) ? 0 : Number(rounded.toFixed(4));
 }
 
-export function roundPointMm(pt: Point2D, precisionMm = 1): Point2D {
+export function roundPointMm(pt: Point2D, precisionMm = EDIT_INCREMENT_MM): Point2D {
   return {
     x: roundMm(pt.x, precisionMm),
     y: roundMm(pt.y, precisionMm),
@@ -49,12 +50,12 @@ export function resolveNudgeStepMm(
   config: NudgeConfig = DEFAULT_NUDGE_CONFIG
 ): number {
   if (modifiers.ctrlOrMetaKey) {
-    return Math.max(0.01, config.precisionNudgeMm);
+    return Math.max(EDIT_INCREMENT_MM, config.precisionNudgeMm);
   }
   if (modifiers.shiftKey) {
-    return Math.max(1, config.largeNudgeMm);
+    return Math.max(EDIT_INCREMENT_MM, config.largeNudgeMm);
   }
-  return Math.max(0.1, config.smallNudgeMm);
+  return Math.max(EDIT_INCREMENT_MM, config.smallNudgeMm);
 }
 
 /**
@@ -67,8 +68,8 @@ export function applyNudgeDelta(
   dyMm: number,
   settings: Pick<ProjectSettings, "unit" | "snapEnabled" | "snapGrid" | "gridSizeMm">
 ): Point2D {
-  const nextX = roundMm(origin.x + dxMm, 0.01);
-  const nextY = roundMm(origin.y + dyMm, 0.01);
+  const nextX = roundMm(origin.x + dxMm, EDIT_INCREMENT_MM);
+  const nextY = roundMm(origin.y + dyMm, EDIT_INCREMENT_MM);
   // Respect unit display precision while keeping sub-cm mm accuracy
   if (
     settings.snapEnabled &&
@@ -86,9 +87,9 @@ export function applyNudgeDelta(
 
 export function formatPrecisionInput(mm: number, unit: MeasurementUnit): string {
   const val = mmToUnit(mm, unit);
-  if (unit === "mm") return String(Math.round(val));
-  if (unit === "cm") return String(Number(val.toFixed(1)));
-  return String(Number(val.toFixed(3)));
+  if (unit === "mm") return String(Number(val.toFixed(4)));
+  if (unit === "cm") return String(Number(val.toFixed(5)));
+  return String(Number(val.toFixed(7)));
 }
 
 export function parsePrecisionInputToMm(

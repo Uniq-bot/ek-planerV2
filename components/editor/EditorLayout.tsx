@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Ruler } from "lucide-react";
 
+import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { usePreferencesStore } from "@/store/preferencesStore";
 import { useEditorShortcuts } from "@/lib/keyboard/useEditorShortcuts";
@@ -13,10 +14,11 @@ import { VerticalRuler } from "@/components/canvas/VerticalRuler";
 import { KeyboardShortcutsDialog } from "@/components/panels/KeyboardShortcutsDialog";
 import { ToolSearchDialog } from "@/components/panels/ToolSearchDialog";
 
-import { TopToolbar, type WorkspaceMode } from "./TopToolbar";
+import { TopToolbar } from "./TopToolbar";
 import { LeftToolbar } from "./LeftToolbar";
 import { RightInspector } from "./RightInspector";
 import { BottomStatusBar } from "./BottomStatusBar";
+import { ViewerLoading } from "@/components/ui/ViewerLoading";
 
 const DrawingCanvas = dynamic(
   () =>
@@ -40,16 +42,13 @@ const Viewer3DWorkspace = dynamic(
     })),
   {
     ssr: false,
-    loading: () => (
-      <div className="flex h-full w-full items-center justify-center bg-[#F4F6F8] text-xs text-slate-500">
-        Initializing 3D viewer...
-      </div>
-    ),
+    loading: () => <ViewerLoading />,
   }
 );
 
 export function EditorLayout() {
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("2d");
+  const workspaceMode = useEditorStore((s) => s.workspaceMode);
+  const setWorkspaceMode = useEditorStore((s) => s.setWorkspaceMode);
   const initializeFromStorage = useProjectStore(
     (s) => s.initializeFromStorage
   );

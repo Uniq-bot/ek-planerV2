@@ -1,10 +1,13 @@
 "use client";
 
+import { mmRound } from "@/lib/geometry/precision";
+
 import { useEffect, useMemo, useRef } from "react";
 import type Konva from "konva";
 import { Circle, Layer, Rect, Transformer } from "react-konva";
 import { toast } from "sonner";
 import {
+  isExteriorObject,
   isWallObject,
   type PlanObject,
   type Point2D,
@@ -18,6 +21,10 @@ import {
   getWallEndpoints,
   wallGeometryFromEndpoints,
 } from "@/lib/geometry/wall";
+import { exteriorWorldOutline, exteriorOutlineFrame } from "@/lib/geometry/exterior";
+import { fenceWorldPath, fencePathFrame, validFencePath } from "@/lib/fences/geometry";
+import { isSimplePolygon } from "@/lib/geometry/floorOpening";
+import { polygonAreaMm2 } from "@/lib/geometry/math";
 import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
 import { computeSnap, DRAG_SNAP_GRID_MM } from "@/lib/snapping/snapEngine";
 import { resolveExistingStairPlacement } from "@/lib/floors/stairPlacement";
@@ -91,12 +98,14 @@ export function SelectionLayer({
       ? unlockedSelected[0]
       : null;
 
+  const singleExterior = isSelectTool && unlockedSelected.length === 1 && isExteriorObject(unlockedSelected[0]) ? unlockedSelected[0] : null;
+  const singleFence = isSelectTool && unlockedSelected.length === 1 && unlockedSelected[0].type === "fence" ? unlockedSelected[0] : null;
   const transformerTargets = useMemo(
     () =>
-      isSelectTool && !singleWall
+      isSelectTool && !singleWall && !singleExterior && !singleFence
         ? unlockedSelected.filter((o) => !("points" in o && o.points?.length))
         : [],
-    [isSelectTool, singleWall, unlockedSelected]
+    [isSelectTool, singleWall, singleExterior, singleFence, unlockedSelected]
   );
 
   useEffect(() => {
@@ -193,10 +202,10 @@ export function SelectionLayer({
       const endPt = entry.draggedEnd === "end" ? movedPt : entry.fixedAnchor;
       const nextGeom = wallGeometryFromEndpoints(startPt, endPt);
       const patch = {
-        x: Math.round(nextGeom.x),
-        y: Math.round(nextGeom.y),
-        width: Math.max(80, Math.round(nextGeom.width)),
-        rotation: Number(nextGeom.rotation.toFixed(2)),
+        x: mmRound(nextGeom.x),
+        y: mmRound(nextGeom.y),
+        width: Math.max(80, mmRound(nextGeom.width)),
+        rotation: nextGeom.rotation,
       };
       wallPatches.push({ id: entry.wallId, patch });
 
@@ -290,7 +299,7 @@ export function SelectionLayer({
     const nodes = trRef.current?.nodes() ?? [];
     const currentObjects = useProjectStore.getState().project.objects;
     const updates: ObjectUpdateEntry[] = [];
-    const precise = (value: number) => Math.round(value * 100) / 100;
+    const precise = (value: number) => mmRound(value);
     for (const node of nodes) {
       const obj = currentObjects.find((candidate) => candidate.id === node.id());
       if (!obj) continue;
@@ -388,6 +397,35 @@ export function SelectionLayer({
         rotationSnapTolerance={5}
         onTransformEnd={handleSelectionTransformEnd}
       />
+
+      {singleFence && fenceWorldPath(singleFence).map((point, index) => <Circle
+        key={`${singleFence.id}:${index}`} x={point.x} y={point.y} radius={5.5 / scale}
+        fill="#ffffff" stroke="#2563eb" strokeWidth={1.5 / scale} draggable
+        onMouseDown={(e) => { e.cancelBubble = true; }}
+        onDragEnd={(e) => {
+          const snap = computeSnap({ rawPoint: { x: e.target.x(), y: e.target.y() }, objects: allObjects, settings, effectiveScale: scale, excludeIds: new Set([singleFence.id]) });
+          const points = fenceWorldPath(singleFence).map((p, i) => i === index ? snap.point : p);
+          if (!validFencePath(points, singleFence.closed)) { e.target.position(point); toast.error("Fence segments must be between 0.1 and 200 m."); return; }
+          const before = { x: singleFence.x, y: singleFence.y, width: singleFence.width, depth: singleFence.depth, rotation: singleFence.rotation, path: singleFence.path, flippedX: singleFence.flippedX, flippedY: singleFence.flippedY };
+          useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([{ id: singleFence.id, before, after: fencePathFrame(points) }], "Reshape fence"));
+        }}
+      />)}
+
+      {singleExterior && exteriorWorldOutline(singleExterior).map((point, index) => <Circle
+        key={`${singleExterior.id}:${index}`} x={point.x} y={point.y} radius={5.5 / scale}
+        fill="#ffffff" stroke="#2563eb" strokeWidth={1.5 / scale} draggable
+        onMouseDown={(e) => { e.cancelBubble = true; }}
+        onDragEnd={(e) => {
+          const snap = computeSnap({ rawPoint: { x: e.target.x(), y: e.target.y() }, objects: allObjects, settings, effectiveScale: scale, excludeIds: new Set([singleExterior.id]) });
+          const points = exteriorWorldOutline(singleExterior).map((p, i) => i === index ? snap.point : p);
+          if (!isSimplePolygon(points) || polygonAreaMm2(points) < 40000) {
+            e.target.position(point); toast.error("Keep the outline simple and at least 0.04 m²."); return;
+          }
+          const after = exteriorOutlineFrame(points);
+          const before = { x: singleExterior.x, y: singleExterior.y, width: singleExterior.width, depth: singleExterior.depth, rotation: singleExterior.rotation, outline: singleExterior.outline, flippedX: singleExterior.flippedX, flippedY: singleExterior.flippedY };
+          useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([{ id: singleExterior.id, before, after }], `Reshape ${singleExterior.name}`));
+        }}
+      />)}
 
       {singleWall && wallEndpoints && (
         <>

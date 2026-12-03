@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { toast } from "sonner";
 
 export type HistoryCategory =
   | "create"
@@ -15,6 +16,7 @@ export interface HistoryCommand {
   timestamp?: number;
   category?: HistoryCategory;
   coalesceKey?: string;
+  validate?: () => string | null;
   execute: () => void;
   undo: () => void;
 }
@@ -49,6 +51,8 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
   future: [],
 
   executeCommand: (cmd) => {
+    const error = cmd.validate?.();
+    if (error) { toast.error(error); return; }
     const stamped: HistoryCommand = {
       ...cmd,
       timestamp: cmd.timestamp ?? Date.now(),
@@ -94,6 +98,8 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
     const { future } = get();
     if (future.length === 0) return null;
     const [cmd, ...rest] = future;
+    const error = cmd.validate?.();
+    if (error) { toast.error(error); return null; }
     cmd.execute();
     set((state) => ({
       past: [...state.past, cmd],

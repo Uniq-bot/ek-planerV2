@@ -1,13 +1,14 @@
+import { EDIT_INCREMENT_MM, mmRound } from "@/lib/geometry/precision";
 import type { PlanObject, Point2D, WallObject } from "@/types/objects";
 import { isWallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
-import { distanceBetween, getObjectBoundingBox } from "@/lib/geometry/math";
+import { distanceBetween, getObjectBoundingBox, rotatePoint } from "@/lib/geometry/math";
 import { findNearestHostWall, getWallEndpoints } from "@/lib/geometry/wall";
 
 export type SnapKind = "endpoint" | "wall" | "alignment" | "grid";
 
-/** Dragging uses millimetre steps (0.001 m) even when the drawing grid is larger. */
-export const DRAG_SNAP_GRID_MM = 1;
+/** Drawing and dragging precision is independent of the visible grid. */
+export const DRAG_SNAP_GRID_MM = EDIT_INCREMENT_MM;
 
 export interface SnapGuide {
   orientation: "vertical" | "horizontal";
@@ -57,7 +58,9 @@ export function computeSnap(options: SnapOptions): SnapResult {
     return { point: rawPoint, snapped: false, kinds: [], guides: [] };
   }
 
-  const toleranceMm = Math.max(40, 11 / Math.max(effectiveScale, 1e-4));
+  // Geometry magnets must not pull a precision drawing point by centimetres.
+  // Door/window hosting below remains an explicit attachment operation.
+  const toleranceMm = Math.min(EDIT_INCREMENT_MM, 4 / Math.max(effectiveScale, 1e-4));
   const activeObjects = objects.filter(
     (o) => o.visible && !(excludeIds && excludeIds.has(o.id))
   );
@@ -92,6 +95,8 @@ export function computeSnap(options: SnapOptions): SnapResult {
       if (isWallObject(obj) || obj.type === "line" || obj.type === "beam") {
         const { start, end } = getWallEndpoints(obj as WallObject);
         candidates.push(start, end);
+      } else if (obj.type === "fence") {
+        for (const point of obj.path) candidates.push(rotatePoint({ x: obj.x + point.x * obj.width * (obj.flippedX ? -1 : 1), y: obj.y + point.y * obj.depth * (obj.flippedY ? -1 : 1) }, obj.rotation, obj));
       } else if (obj.type === "room" || obj.type === "rectangle") {
         const box = getObjectBoundingBox(obj);
         candidates.push(
@@ -127,7 +132,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
   // 3. Wall centerline snapping (when drawing walls/lines/dimensions near existing wall)
   if (settings.snapWall && !preferWallHosting) {
     const wallMatch = findNearestHostWall(rawPoint, activeObjects, toleranceMm * 0.75);
-    if (wallMatch) {
+    if (wallMatch && wallMatch.distance <= toleranceMm) {
       return {
         point: wallMatch.projected,
         snapped: true,
@@ -203,7 +208,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
 
   // 5. Grid snapping on any remaining unsnapped axis
   if (settings.snapGrid && gridSizeMm > 0) {
-    const step = gridSizeMm;
+    const step = Math.min(gridSizeMm, EDIT_INCREMENT_MM);
     if (!snappedX) {
       x = Math.round(rawPoint.x / step) * step;
       snappedX = true;
@@ -218,7 +223,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
   }
 
   return {
-    point: { x, y },
+    point: { x: mmRound(x), y: mmRound(y) },
     snapped: kinds.length > 0,
     kinds,
     guides,

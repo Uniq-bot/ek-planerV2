@@ -5,6 +5,7 @@ import type Konva from "konva";
 import { Group } from "react-konva";
 import { toast } from "sonner";
 import {
+  isExteriorObject,
   isElectricalObject,
   isFurnitureObject,
   isLandscapeObject,
@@ -32,6 +33,8 @@ import {
 import { WallNode } from "./WallNode";
 import { OpeningNode } from "./OpeningNode";
 import { FurnitureNode } from "./FurnitureNode";
+import { ExteriorNode } from "./ExteriorNode";
+import { FenceNode } from "./FenceNode";
 import { StructureNode } from "./StructureNode";
 import {
   ElectricalNode,
@@ -76,6 +79,11 @@ export function PlanObjectNode({
 
   const handleClick = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
     if (!canSelectAndDrag) return;
+    if (useEditorStore.getState().ignoreNextSelectionClick) {
+      useEditorStore.setState({ ignoreNextSelectionClick: false });
+      e.cancelBubble = true;
+      return;
+    }
     e.cancelBubble = true;
     const isShift = "shiftKey" in e.evt && e.evt.shiftKey;
     const editor = useEditorStore.getState();
@@ -212,7 +220,7 @@ export function PlanObjectNode({
     if (!startInfo) return;
 
     const node = e.target;
-    const precise = (value: number) => Math.round(value * 100) / 100;
+    const precise = (value: number) => Math.round(value * 10000) / 10000;
     const endX = precise(node.x());
     const endY = precise(node.y());
     const dx = endX - startInfo.x;
@@ -262,7 +270,7 @@ export function PlanObjectNode({
       return;
     }
 
-    if (Math.abs(dx) < 0.005 && Math.abs(dy) < 0.005) return;
+    if (Math.abs(dx) < 0.00005 && Math.abs(dy) < 0.00005) return;
 
     const updates: ObjectUpdateEntry[] = [];
     for (const [id, initPt] of startInfo.selectedStartPositions.entries()) {
@@ -353,6 +361,8 @@ export function PlanObjectNode({
           showWallDimensions={settings.showWallDimensions}
         />
       )}
+      {isExteriorObject(obj) && <ExteriorNode obj={obj} scale={scale} isSelected={isSelected} />}
+      {obj.type === "fence" && <FenceNode object={obj} scale={scale} selected={isSelected} />}
       {isRoomObject(obj) && (
         <RoomNode obj={obj} scale={scale} isSelected={isSelected} />
       )}

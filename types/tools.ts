@@ -18,6 +18,11 @@ export type ToolId =
   | "column"
   | "beam"
   | "stairs"
+  | "terrace-box"
+  | "terrace-pen"
+  | "roof-box"
+  | "roof-pen"
+  | "fence"
   | "floor-box"
   | "floor-pen"
   // Openings
@@ -134,6 +139,11 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         description: "Draw an enclosed rectangular room with walls and area label",
         interaction: "box",
       },
+      { id: "terrace-box", name: "Balcony & terrace", category: "structure", description: "Click two opposite corners to draw a balcony or terrace", interaction: "box" },
+      { id: "terrace-pen", name: "Terrace outline", category: "structure", description: "Trace a balcony or terrace; click the first corner or press Enter to finish", interaction: "polyline" },
+      { id: "roof-box", name: "Roof", category: "structure", description: "Draw a rectangular roof, then choose its style in Properties", interaction: "box" },
+      { id: "roof-pen", name: "Roof outline", category: "structure", description: "Trace a roof outline; click the first corner or press Enter to finish", interaction: "polyline" },
+      { id: "fence", name: "Fences, gates & railings", category: "structure", description: "Choose a fence style and click a path; Enter finishes, Esc cancels", interaction: "polyline" },
       {
         id: "rectangle",
         name: "Rectangle",

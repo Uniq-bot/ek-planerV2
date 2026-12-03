@@ -26,11 +26,11 @@ const PREFS_STORAGE_KEY = "ek-planner:preferences:v1";
 export const DEFAULT_INTERACTION_PREFERENCES: InteractionPreferences = {
   wheelBehavior: "zoom",
   zoomSensitivity: 1,
-  snapTolerancePx: 12,
+  snapTolerancePx: 4,
   defaultUnit: "m",
-  smallNudgeMm: 1,
-  largeNudgeMm: 10,
-  precisionNudgeMm: 0.01,
+  smallNudgeMm: 0.0001,
+  largeNudgeMm: 0.0001,
+  precisionNudgeMm: 0.0001,
   showTooltips: true,
   showContextualTips: true,
   enableOnboarding: true,
@@ -51,7 +51,9 @@ function loadPreferences(): InteractionPreferences {
     return {
       ...DEFAULT_INTERACTION_PREFERENCES,
       ...parsed,
-      precisionNudgeMm: parsed.precisionNudgeMm === 50
+      smallNudgeMm: parsed.smallNudgeMm === 1 ? 0.0001 : parsed.smallNudgeMm ?? 0.0001,
+      largeNudgeMm: parsed.largeNudgeMm === 10 ? 0.0001 : parsed.largeNudgeMm ?? 0.0001,
+      precisionNudgeMm: parsed.precisionNudgeMm === 50 || parsed.precisionNudgeMm === 0.01
         ? DEFAULT_INTERACTION_PREFERENCES.precisionNudgeMm
         : parsed.precisionNudgeMm ?? DEFAULT_INTERACTION_PREFERENCES.precisionNudgeMm,
       dismissedTipIds: Array.isArray(parsed.dismissedTipIds)
