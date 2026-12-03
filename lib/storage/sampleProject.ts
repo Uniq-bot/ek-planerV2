@@ -331,3 +331,148 @@ export function createStarterProject(): ProjectData {
   project.objects = syncStaircaseOpenings(objects, project.floors, project.activeFloorId);
   return project;
 }
+
+/** Editable living-room study based on the reference's composition, not measured from it. */
+export function createSunlitLoungeProject(): ProjectData {
+  const project = createBlankProject("Sunlit Lounge");
+  const floorId = project.activeFloorId;
+  const objects = project.objects;
+  const w = 5600, d = 4850, h = 2720;
+  project.floors[0].defaultCeilingHeightMm = h;
+  project.floors[0].floorToFloorHeightMm = 2900;
+  const wall = (id: string, name: string, x1: number, y1: number, x2: number, y2: number) => {
+    const result = makeWall(`lounge-${id}`, name, x1, y1, x2, y2, 145);
+    result.floorId = floorId;
+    result.height = h;
+    result.wallMaterial = {
+      materialId: "lounge-warm-stone", textureAssetId: null, materialType: "paint",
+      scaleX: 2, scaleY: 2, roughness: 0.9, colorTint: "#C8BDA8",
+    };
+    objects.push(result);
+    return result;
+  };
+  const front = wall("front", "Entry wall", 0, 0, w, 0);
+  wall("right", "Lamp-side wall", w, 0, w, d);
+  wall("rear", "Warm stone feature wall", w, d, 0, d);
+  const west = wall("window-wall", "Window wall", 0, d, 0, 0);
+  objects.push({
+    ...makeHostedOpening("lounge-window", "window", "Tall window", west, -770, 1850),
+    floorId, height: 1510, elevationMm: 640, sillHeight: 640,
+  }, {
+    ...makeHostedOpening("lounge-door", "door", "Living room entry", front, 1830, 950), floorId,
+  }, {
+    id: "lounge-room", type: "room", name: "Living room", floorId, x: w / 2, y: d / 2,
+    width: w, depth: d, height: h, elevationMm: 0, rotation: 0, visible: true, locked: false,
+    layerId: "room-labels", roomCategory: "living", floorMaterial: "wood", floorSurfaceEnabled: true,
+    floorTextureId: "old-wooden-floor-03", fillColor: "#D6B98F", showArea: true,
+  });
+  const add = (id: string, assetId: string, x: number, y: number, rotation = 0, scale = 1, elevationMm?: number) => {
+    const asset = getFurnitureAssetById(assetId);
+    if (!asset) throw new Error(`Missing Sunlit Lounge model: ${assetId}`);
+    const item = createFurnitureFromLibrary(asset, x, y);
+    objects.push({
+      ...item, id: `lounge-${id}`, floorId, rotation, width: item.width * scale,
+      depth: item.depth * scale, height: item.height * scale, elevationMm: elevationMm ?? item.elevationMm,
+    });
+  };
+  add("rug", "washed-rug", 2740, 2540, 0, 1, 8);
+  add("sofa", "linen-sofa", 3310, 4270);
+  add("chair-window", "cane-lounge-chair", 990, 3000, 77);
+  add("chair-front", "cane-lounge-chair", 850, 1900, 64);
+  add("coffee-table", "woven-coffee-table", 2930, 2700);
+  add("pouf", "boucle-ottoman", 3990, 2620);
+  add("art-ledge", "picture-ledge", 3390, 4635);
+  add("floor-lamp", "tripod-lamp", 5160, 4280);
+  add("curtains", "pleated-curtains", 163, 3195, 90);
+  add("blanket-ladder", "blanket-ladder", 1510, 4540, -5);
+  add("tall-plant", "rhyzome-plant", 650, 4100, -12, 1.19);
+  add("small-plant", "pothos-plant", 1460, 3500, 6, 0.71);
+  return project;
+}
+
+function buildCollectionRoom(config: {
+  name: string; prefix: string; width: number; depth: number; height: number;
+  category: RoomObject["roomCategory"]; wall: string; accent?: string; floorTexture: string;
+  windowWidth: number; windowHeight: number; windowSill: number; windowOffset: number;
+  windowStyle?: string;
+}) {
+  const { prefix, width: w, depth: d, height: h } = config;
+  const project = createBlankProject(config.name);
+  const floorId = project.activeFloorId;
+  const objects = project.objects;
+  project.floors[0].defaultCeilingHeightMm = h;
+  project.floors[0].floorToFloorHeightMm = h + 180;
+  const wall = (id: string, name: string, x1: number, y1: number, x2: number, y2: number, tint = config.wall) => {
+    const result = makeWall(`${prefix}-${id}`, name, x1, y1, x2, y2, 150);
+    Object.assign(result, { floorId, height: h, wallMaterial: {
+      materialId: `${prefix}-${id}-paint`, textureAssetId: null, materialType: "paint",
+      scaleX: 2, scaleY: 2, roughness: 0.9, colorTint: tint,
+    }});
+    objects.push(result);
+    return result;
+  };
+  const entry = wall("entry-wall", "Entry wall", 0, 0, w, 0);
+  wall("right-wall", "Right wall", w, 0, w, d);
+  wall("back-wall", "Feature wall", w, d, 0, d, config.accent ?? config.wall);
+  const glazing = wall("window-wall", "Window wall", 0, d, 0, 0);
+  objects.push({
+    ...makeHostedOpening(`${prefix}-window`, "window", "Tall window", glazing, config.windowOffset, config.windowWidth),
+    floorId, styleId: config.windowStyle, height: config.windowHeight,
+    elevationMm: config.windowSill, sillHeight: config.windowSill,
+  }, {
+    ...makeHostedOpening(`${prefix}-door`, "door", "Entry", entry, w / 2 - 720, 900), floorId,
+  }, {
+    id: `${prefix}-room`, type: "room", name: config.category === "bedroom" ? "Bedroom" : "Living room",
+    floorId, x: w / 2, y: d / 2, width: w, depth: d, height: h, rotation: 0, elevationMm: 0,
+    visible: true, locked: false, layerId: "room-labels", floorSurfaceEnabled: true,
+    roomCategory: config.category, floorMaterial: "wood", floorTextureId: config.floorTexture,
+    fillColor: "#D6B98F", showArea: true,
+  });
+  function add(id: string, assetId: string, x: number, y: number, rotation = 0, scale = 1, elevationMm?: number, dimensions?: {width: number; depth: number}) {
+    const asset = getFurnitureAssetById(assetId);
+    if (!asset) throw new Error(`Missing ${config.name} asset: ${assetId}`);
+    const item = createFurnitureFromLibrary(asset, x, y);
+    objects.push({
+      ...item, id: `${prefix}-${id}`, floorId, rotation, width: dimensions?.width ?? item.width * scale,
+      depth: dimensions?.depth ?? item.depth * scale, height: item.height * scale, elevationMm: elevationMm ?? item.elevationMm,
+    });
+  }
+  return {project, add};
+}
+
+export function createGalleryLoungeProject(): ProjectData {
+  const {project, add} = buildCollectionRoom({
+    name: "Gallery Lounge", prefix: "gallery", width: 6060, depth: 4710, height: 2800,
+    category: "living", wall: "#E6DDCF", accent: "#D5CCBF", floorTexture: "diagonal-parquet",
+    windowWidth: 3520, windowHeight: 2530, windowSill: 105, windowOffset: -260, windowStyle: "window-steel-gallery",
+  });
+  add("rug", "washed-rug", 2970, 2390, 0, 1, 8, {width: 4880, depth: 3010});
+  add("sofa", "gallery-sofa", 3710, 4110);
+  add("chair-one", "ivory-barrel-chair", 1210, 2700, 73);
+  add("chair-two", "ivory-barrel-chair", 1040, 1520, 57);
+  add("table", "walnut-plinth-table", 3160, 2510);
+  add("art", "gallery-abstract", 3750, 4597);
+  add("lamp", "black-reading-lamp", 5500, 4250);
+  // Planting outside the tall glazing, kept separate from the interior objects.
+  add("garden-oak", "oak-trees", -2300, 3590, 0, .47);
+  return project;
+}
+
+export function createLinenBedroomProject(): ProjectData {
+  const {project, add} = buildCollectionRoom({
+    name: "Linen & Oak Bedroom", prefix: "linen-bedroom", width: 5200, depth: 4640, height: 2680,
+    category: "bedroom", wall: "#ECE1D0", accent: "#AAB0A0", floorTexture: "old-wooden-floor-03",
+    windowWidth: 1850, windowHeight: 1510, windowSill: 660, windowOffset: -540, windowStyle: "window-twin-casement",
+  });
+  add("rug", "washed-rug", 2720, 2500, 0, 1, 8, {width: 3300, depth: 2980});
+  add("bed", "oak-platform-bed", 2740, 3305);
+  add("left-nightstand", "oak-nightstand", 1240, 4135);
+  add("right-nightstand", "oak-nightstand", 4210, 4135);
+  add("plant", "pothos-plant", 4200, 4135, 22, .49, 470);
+  add("artwork", "gallery-abstract", 2740, 4529, 0, .66, 1475);
+  add("curtains", "pleated-curtains", 170, 2860, 90, .92, 235);
+  add("chair", "ivory-barrel-chair", 820, 2290, 67);
+  add("floor-lamp", "tripod-lamp", 700, 3220);
+  add("pouf", "boucle-ottoman", 3630, 1560);
+  return project;
+}

@@ -8,6 +8,7 @@ import {
   getFurnitureAssetById,
   getFurnitureLibraryCategories,
 } from "./library";
+import { resolveFurnitureAsset } from "@/lib/3d/assets/furnitureAssetResolver";
 import { createStarterProject } from "@/lib/storage/sampleProject";
 
 describe("dynamic furniture library", () => {
@@ -81,6 +82,12 @@ describe("dynamic furniture library", () => {
     for (const file of ["draco_decoder.js", "draco_decoder.wasm", "draco_wasm_wrapper.js"]) {
       expect(existsSync(path.join(process.cwd(), "public", "draco", file))).toBe(true);
     }
+  });
+
+  test("new lounge assets render by ID without changing legacy model fallback", () => {
+    const item = { type: "chair", category: "living" } as const;
+    expect(resolveFurnitureAsset(item)?.id).toBe("garden-swing-chair");
+    expect(resolveFurnitureAsset({ ...item, assetId: "cane-lounge-chair" })?.id).toBe("cane-lounge-chair");
   });
 
   test("creates a persisted furniture instance from asset metadata", () => {

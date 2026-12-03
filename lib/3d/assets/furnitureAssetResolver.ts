@@ -17,7 +17,7 @@ export function resolveFurnitureAsset(
     return exactAsset?.objectTypes.includes(item.type) ? exactAsset : null;
   }
 
-  const compatible = installed.filter((asset) => asset.objectTypes.includes(item.type));
+  const compatible = installed.filter((asset) => !asset.explicitAssetOnly && asset.objectTypes.includes(item.type));
   if (item.subcategory) {
     const exactSubcategory = compatible.find((asset) => asset.subcategory === item.subcategory);
     if (exactSubcategory) return exactSubcategory;

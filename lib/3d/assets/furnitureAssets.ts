@@ -1,5 +1,7 @@
 import type { FurnitureAsset } from "./furnitureAssetTypes";
 import { OUTDOOR_ASSETS } from "./outdoorAssets";
+import { LIVING_ROOM_ASSETS } from "./livingRoomAssets";
+import { ROOM_COLLECTION_ASSETS } from "./roomCollectionAssets";
 
 /**
  * Installed local models. Add assets here with their model metadata; the
@@ -223,4 +225,6 @@ export const FURNITURE_ASSET_REGISTRY: readonly FurnitureAsset[] = [
     },
   },
   ...OUTDOOR_ASSETS,
+  ...LIVING_ROOM_ASSETS,
+  ...ROOM_COLLECTION_ASSETS,
 ];

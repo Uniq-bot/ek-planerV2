@@ -26,7 +26,7 @@ import {
 import { toast } from "sonner";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { exportProjectAsJson } from "@/lib/export/exportJson";
-import { createGardenHouseProject } from "@/lib/storage/sampleProject";
+import { createGardenHouseProject, createGalleryLoungeProject, createLinenBedroomProject, createSunlitLoungeProject } from "@/lib/storage/sampleProject";
 import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
@@ -103,6 +103,15 @@ function FloorDimensionInput({
 
 export type WorkspaceMode = "2d" | "3d";
 
+const INTERIOR_TEMPLATES = [
+  { name: "Gallery Lounge", description: "Stone upholstery, ivory barrel chairs and tall black-framed glazing.",
+    preview: "/models/furniture/previews/gallery-sofa.svg", create: createGalleryLoungeProject },
+  { name: "Linen & Oak Bedroom", description: "A slatted oak bed, a sage wall and matching nightstands.",
+    preview: "/models/furniture/previews/oak-platform-bed.svg", create: createLinenBedroomProject },
+  { name: "Sunlit Lounge", description: "Cream linen, cane seating and a round woven coffee table.",
+    preview: "/models/furniture/previews/linen-sofa.svg", create: createSunlitLoungeProject },
+] as const;
+
 export function TopToolbar({
   workspaceMode,
   onWorkspaceModeChange,
@@ -118,6 +127,7 @@ export function TopToolbar({
   const [floorCreationOpen, setFloorCreationOpen] = useState(false);
   const [floorSettingsOpen, setFloorSettingsOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const [pendingInterior, setPendingInterior] = useState<(typeof INTERIOR_TEMPLATES)[number] | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [referenceWidthDraft, setReferenceWidthDraft] = useState(8);
   const [referenceXDraft, setReferenceXDraft] = useState(0);
@@ -263,6 +273,21 @@ export function TopToolbar({
     useEditorStore.getState().clearSelection();
     setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
     toast.success("Loaded Garden Cottage sample plan");
+  };
+
+  const handleLoadInterior = () => {
+    if (!pendingInterior) return;
+    const next = pendingInterior.create();
+    clearHistory();
+    setProject(next);
+    const saved = useProjectStore.getState().saveNow();
+    useEditorStore.getState().clearSelection();
+    useEditorStore.getState().setWorkspaceMode("2d");
+    setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
+    setPendingInterior(null);
+    setTemplateOpen(false);
+    if (saved) toast.success(`Loaded ${next.name}`);
+    else toast.warning(`Loaded ${next.name}, but browser storage could not save it.`);
   };
 
   const openReferenceSettings = () => {
@@ -1012,15 +1037,36 @@ export function TopToolbar({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
-        <DialogContent className="max-w-xl">
+      <Dialog open={templateOpen} onOpenChange={(open) => {
+        setTemplateOpen(open);
+        if (!open) setPendingInterior(null);
+      }}>
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Start from a template</DialogTitle>
+            <DialogTitle>{pendingInterior ? `Load ${pendingInterior.name}?` : "Start from a template"}</DialogTitle>
             <DialogDescription>
-              Choose a starter layout, then adjust the rooms and dimensions to fit your project.
+              {pendingInterior
+                ? "EK Planner keeps one local plan. Loading this template replaces the open plan on this browser. Download a copy first if you want to keep it."
+                : "Choose a starter layout, then adjust the rooms and dimensions to fit your project."}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2">
+          {pendingInterior ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setPendingInterior(null)}>Back</Button>
+              <Button variant="outline" onClick={() => exportProjectAsJson(project)}>Download current plan</Button>
+              <Button onClick={handleLoadInterior}>Replace with template</Button>
+            </div>
+          ) : (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {INTERIOR_TEMPLATES.map((template) => (
+              <button key={template.name} type="button" onClick={() => setPendingInterior(template)}
+                className="rounded-lg border border-stone-200 p-3 text-left transition-colors hover:border-amber-500 hover:bg-amber-50/40">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={template.preview} alt="" className="mb-2 h-20 w-full rounded-md bg-stone-100 object-contain" />
+                <span className="block text-sm font-semibold text-slate-800">{template.name}</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-500">{template.description}</span>
+              </button>
+            ))}
             <button
               type="button"
               onClick={handleLoadGarden}
@@ -1067,6 +1113,7 @@ export function TopToolbar({
               <p className="mt-1 text-xs leading-5 text-slate-500">A three-storey family home with four bedrooms, warm oak floors, connected stairs and a roof terrace.</p>
             </button>
           </div>
+          )}
         </DialogContent>
       </Dialog>
 

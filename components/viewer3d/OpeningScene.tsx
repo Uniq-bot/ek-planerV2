@@ -39,14 +39,16 @@ function OpeningTrim({
   height,
   depth,
   cutShape,
+  color = "#8B6847",
 }: {
   width: number;
   height: number;
   depth: number;
   cutShape?: "round" | "arch" | "triangle";
+  color?: string;
 }) {
   if (cutShape === "round") {
-    return <mesh position={[0, height / 2, 0]}><torusGeometry args={[Math.min(width, height) / 2 - FRAME_WIDTH / 2, FRAME_WIDTH / 2, 8, 40]} /><meshStandardMaterial color="#8B6847" roughness={0.62} /></mesh>;
+    return <mesh position={[0, height / 2, 0]}><torusGeometry args={[Math.min(width, height) / 2 - FRAME_WIDTH / 2, FRAME_WIDTH / 2, 8, 40]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>;
   }
   const spring = cutShape === "arch" ? height * 0.58 : height;
   const topAt = (x: number) => cutShape === "triangle"
@@ -66,13 +68,13 @@ function OpeningTrim({
   return (
     <>
       {cutShape !== "triangle" && <>
-        <mesh position={[-width / 2 + FRAME_WIDTH / 2, spring / 2, 0]} castShadow><boxGeometry args={[FRAME_WIDTH, spring, depth]} /><meshStandardMaterial color="#8B6847" roughness={0.62} /></mesh>
-        <mesh position={[width / 2 - FRAME_WIDTH / 2, spring / 2, 0]} castShadow><boxGeometry args={[FRAME_WIDTH, spring, depth]} /><meshStandardMaterial color="#8B6847" roughness={0.62} /></mesh>
+        <mesh position={[-width / 2 + FRAME_WIDTH / 2, spring / 2, 0]} castShadow><boxGeometry args={[FRAME_WIDTH, spring, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
+        <mesh position={[width / 2 - FRAME_WIDTH / 2, spring / 2, 0]} castShadow><boxGeometry args={[FRAME_WIDTH, spring, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
       </>}
       {cutShape === undefined ? (
-        <mesh position={[0, height - FRAME_WIDTH / 2, 0]} castShadow><boxGeometry args={[width, FRAME_WIDTH, depth]} /><meshStandardMaterial color="#8B6847" roughness={0.62} /></mesh>
+        <mesh position={[0, height - FRAME_WIDTH / 2, 0]} castShadow><boxGeometry args={[width, FRAME_WIDTH, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
       ) : curveBars.map((bar, index) => (
-        <mesh key={index} position={[bar.x, bar.y, 0]} rotation={[0, 0, bar.rotation]} castShadow><boxGeometry args={[bar.length + FRAME_WIDTH * 0.2, FRAME_WIDTH, depth]} /><meshStandardMaterial color="#8B6847" roughness={0.62} /></mesh>
+        <mesh key={index} position={[bar.x, bar.y, 0]} rotation={[0, 0, bar.rotation]} castShadow><boxGeometry args={[bar.length + FRAME_WIDTH * 0.2, FRAME_WIDTH, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
       ))}
     </>
   );
@@ -135,7 +137,7 @@ function OpeningFrame({
       >
       {((opening.type !== "opening" && (!renderDoorModel || !style?.modelHasFrame)) ||
         (opening.type === "opening" && paneCutShape === "arch")) && (
-        <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} />
+        <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} color={style?.frameColor} />
       )}
 
         {renderDoorModel && style?.modelPath && (
@@ -153,7 +155,7 @@ function OpeningFrame({
           <>
             {paneCutShape !== "round" && <mesh position={[0, FRAME_WIDTH / 2, 0]} castShadow>
               <boxGeometry args={[width, FRAME_WIDTH, wallDepth]} />
-              <meshStandardMaterial color="#8B6847" roughness={0.62} />
+              <meshStandardMaterial color={style?.frameColor ?? "#8B6847"} roughness={0.62} />
             </mesh>}
             {visual === "round" ? (
               <mesh position={[0, height / 2, wallDepth / 2]}>
@@ -181,12 +183,12 @@ function OpeningFrame({
                     ? 0.58 + 0.42 * Math.sqrt(Math.max(0, 1 - normalizedX ** 2))
                     : 1;
               const mullionHeight = Math.max(0, paneHeight * heightRatio);
-              return <mesh key={`mullion-v-${index}`} position={[mullionX, FRAME_WIDTH + mullionHeight / 2, wallDepth / 2 + 0.01]}><boxGeometry args={[0.025, mullionHeight, 0.03]} /><meshStandardMaterial color="#795E45" roughness={0.6} /></mesh>;
+              return <mesh key={`mullion-v-${index}`} position={[mullionX, FRAME_WIDTH + mullionHeight / 2, wallDepth / 2 + 0.01]}><boxGeometry args={[0.025, mullionHeight, 0.03]} /><meshStandardMaterial color={style?.frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
             })}
             {Array.from({ length: Math.max(0, (style?.gridRows ?? (visual === "mullions" ? 2 : 1)) - 1) }, (_, index) => {
               const rows = style?.gridRows ?? (visual === "mullions" ? 2 : 1);
               const mullionY = height * ((index + 1) / rows);
-              return <mesh key={`mullion-h-${index}`} position={[0, mullionY, wallDepth / 2 + 0.01]}><boxGeometry args={[width - FRAME_WIDTH * 2, 0.025, 0.03]} /><meshStandardMaterial color="#795E45" roughness={0.6} /></mesh>;
+              return <mesh key={`mullion-h-${index}`} position={[0, mullionY, wallDepth / 2 + 0.01]}><boxGeometry args={[width - FRAME_WIDTH * 2, 0.025, 0.03]} /><meshStandardMaterial color={style?.frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
             })}
           </>
         )}

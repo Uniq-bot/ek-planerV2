@@ -1,6 +1,7 @@
 jest.mock("nanoid", () => ({ nanoid: () => "test-project-id" }));
 
 import { createBlankProject } from "@/lib/storage/sampleProject";
+import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { useProjectStore } from "@/store/projectStore";
 
 const storageKey = "ek-planner:project:v1";
@@ -23,16 +24,26 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "window");
 });
 
-test("seeds Garden Cottage only on initial startup with no saved project", () => {
+test("seeds Sunlit Lounge only on initial startup with no saved project", () => {
   const storage = mockStorage();
   useProjectStore.getState().initializeFromStorage();
   const project = useProjectStore.getState().project;
-  expect(project.name).toBe("Garden Cottage");
+  expect(project.name).toBe("Sunlit Lounge");
+  expect(ProjectDataSchema.parse(project).objects).toHaveLength(19);
+  expect(project.objects.find((object) => object.id === "lounge-window")).toMatchObject({
+    type: "window", hostWallId: "lounge-window-wall",
+  });
+  expect(project.objects.filter((object) => object.type === "chair")).toHaveLength(2);
+  expect(project.objects.find((object) => object.id === "lounge-coffee-table")).toMatchObject({
+    type: "table", assetId: "woven-coffee-table",
+  });
   expect(project.floors.map((floor) => floor.name)).toEqual(["Ground Floor"]);
   expect(project.objects.filter((object) => object.type === "floor-opening" && object.surface === "floor")).toHaveLength(0);
   expect(storage.setItem).toHaveBeenCalledTimes(1);
   expect(storage.setItem.mock.calls[0][0]).toBe(storageKey);
-  expect(JSON.parse(storage.setItem.mock.calls[0][1]).name).toBe("Garden Cottage");
+  expect(ProjectDataSchema.parse(JSON.parse(storage.setItem.mock.calls[0][1]))).toMatchObject({
+    id: project.id, name: "Sunlit Lounge",
+  });
   useProjectStore.getState().initializeFromStorage();
   expect(storage.setItem).toHaveBeenCalledTimes(1);
 });
@@ -45,4 +56,5 @@ test("loads an existing saved plan without replacing it", () => {
   expect(useProjectStore.getState().project.name).toBe(existing.name);
   expect(storage.getItem).toHaveBeenCalledWith(storageKey);
   expect(storage.setItem).not.toHaveBeenCalled();
+  expect(useProjectStore.getState().project.objects).toEqual(existing.objects);
 });

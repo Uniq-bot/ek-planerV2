@@ -3,7 +3,7 @@ import type { FurnitureCategory, FurnitureObject } from "@/types/objects";
 export type FurnitureAssetVector = [number, number, number];
 
 export interface FurnitureAssetSource {
-  platform: "Sketchfab";
+  platform: "Sketchfab" | "Local";
   creator: string;
   modelName: string;
   modelUrl: string;
@@ -29,6 +29,8 @@ interface FurnitureAssetBase {
     height: number;
   };
   defaultPlanRotationDeg?: number;
+  /** Do not silently use this mesh for older objects that have no asset ID. */
+  explicitAssetOnly?: boolean;
   placementSettings?: FurnitureAssetPlacementSettings;
   material: FurnitureObject["material"];
   color: string;

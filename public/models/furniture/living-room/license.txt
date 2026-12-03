@@ -1,0 +1,1 @@
+Original procedural geometry created for EK Planner. No third-party source mesh or image is included.

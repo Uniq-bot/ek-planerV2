@@ -32,6 +32,7 @@ export interface OpeningStyleDefinition {
   cutShape?: OpeningCutShape;
   gridColumns?: number;
   gridRows?: number;
+  frameColor?: string;
   /** Public GLTF asset used to render this door in the model catalog and 3D viewport. */
   modelPath?: string;
   /** GLTF assets may use Z as their vertical axis; the viewport uses Y-up. */
@@ -195,6 +196,7 @@ export function getDefaultOpeningStyle(type: OpeningObject["type"]): OpeningStyl
 }
 
 const baseWindowStyles: OpeningStyleDefinition[] = [
+  { id: "window-steel-gallery", name: "Black Steel Gallery Window", category: "Rectangular", objectType: "window", widthMm: 3200, heightMm: 2450, sillMm: 100, visual: "casement", gridColumns: 3, frameColor: "#252727" },
   { id: "window-single-light", name: "Single-Light Window", category: "Rectangular", objectType: "window", widthMm: 1100, heightMm: 1500, sillMm: 900, visual: "casement", gridColumns: 1 },
   { id: "window-twin-casement", name: "Twin Casement Window", category: "Rectangular", objectType: "window", widthMm: 1500, heightMm: 1500, sillMm: 900, visual: "casement", gridColumns: 2 },
   { id: "window-triple-casement", name: "Triple Casement Window", category: "Rectangular", objectType: "window", widthMm: 2000, heightMm: 1500, sillMm: 900, visual: "casement", gridColumns: 3 },
