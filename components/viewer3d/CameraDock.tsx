@@ -14,7 +14,7 @@ const ANGLES = [
   { id: "north", label: "North", icon: Compass },
 ] as const;
 
-const toolButton = "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600";
+const toolButton = "inline-flex min-h-8 items-center justify-center gap-1 rounded-lg px-1.5 text-xs sm:gap-1.5 sm:px-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600";
 
 export function CameraDock({ preset, ready, walkButtonRef, onPreset, onWalk }: {
   preset: CameraPreset;
@@ -44,7 +44,7 @@ export function CameraDock({ preset, ready, walkButtonRef, onPreset, onWalk }: {
         <DropdownMenuTrigger asChild>
           <button type="button" aria-label={`View angle: ${angle.label}`} className={toolButton}>
             <AngleIcon aria-hidden="true" className="size-3.5" />
-            <span className="md:hidden">View</span><span className="hidden md:inline">{angle.label}</span>
+            <span className="hidden min-[25rem]:inline md:hidden">View</span><span className="hidden md:inline">{angle.label}</span>
             <ChevronDown aria-hidden="true" className="size-3 opacity-60" />
           </button>
         </DropdownMenuTrigger>

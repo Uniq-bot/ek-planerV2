@@ -245,21 +245,63 @@ export function createRemoveGuideCommand(guide: RulerGuide): HistoryCommand {
   };
 }
 
+function pruneLayerSelection(projectId: string, ids: ReadonlySet<string>) {
+  const prefix = `${projectId}:`;
+  useEditorStore.setState((editor) => ({
+    selectedIds: editor.selectedIds.filter((id) => !ids.has(id)),
+    selectedIdsByFloor: Object.fromEntries(Object.entries(editor.selectedIdsByFloor).map(([key, floorIds]) =>
+      [key, key.startsWith(prefix) ? floorIds.filter((id) => !ids.has(id)) : floorIds]
+    )),
+  }));
+}
+
 export function createUpdateLayerCommand(
   layerId: string,
   before: Partial<Layer>,
   after: Partial<Layer>,
   label = "Update layer"
 ): HistoryCommand {
+  const apply = (patch: Partial<Layer>) => {
+    const store = useProjectStore.getState();
+    store.patchLayer(layerId, patch);
+    if (patch.visible === false) {
+      const members = store.project.objects.filter((object) => object.layerId === layerId);
+      pruneLayerSelection(store.project.id, new Set(members.map((object) => object.id)));
+    }
+  };
   return {
     id: nanoid(8),
     label,
+    execute: () => apply(after),
+    undo: () => apply(before),
+  };
+}
+
+export function createClearLayerContentsCommand(layerId: string): HistoryCommand | null {
+  const { project } = useProjectStore.getState();
+  const layer = project.layers.find((entry) => entry.id === layerId);
+  if (!layer || layer.locked) return null;
+
+  const before = project.objects;
+  const removed = new Set(before.filter((object) => object.layerId === layerId && !object.locked)
+    .map((object) => object.id));
+  if (removed.size === 0) return null;
+  const after = before.filter((object) => !removed.has(object.id)).map((object) =>
+    isOpeningObject(object) && object.hostWallId && removed.has(object.hostWallId)
+      ? { ...object, hostWallId: null }
+      : object
+  );
+
+  return {
+    id: nanoid(8),
+    label: `Clear "${layer.name}" layer`,
+    category: "delete",
     execute: () => {
-      useProjectStore.getState().patchLayer(layerId, after);
+      useProjectStore.getState().setObjects(after);
+      pruneLayerSelection(project.id, removed);
     },
-    undo: () => {
-      useProjectStore.getState().patchLayer(layerId, before);
-    },
+    // Restore the original array order and wall attachments, not just the IDs.
+    undo: () => useProjectStore.getState().setObjects(before),
   };
 }
 

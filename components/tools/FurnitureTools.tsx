@@ -105,8 +105,8 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
   return (
     <section className="border-b border-slate-100 py-2" aria-label="Furniture library" data-testid="furniture-library">
       <div className="flex items-center justify-between px-3">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Furniture library</h2>
-        <span className="text-[10px] text-slate-400">{furnitureLibrary.length} models</span>
+        <h2 className="text-2xs font-semibold uppercase tracking-wider text-slate-500">Furniture library</h2>
+        <span className="text-2xs text-slate-400">{furnitureLibrary.length} models</span>
       </div>
 
       <label className="mx-2 mt-2 flex h-8 items-center gap-2 rounded-md border border-slate-200 bg-white px-2 text-slate-400 focus-within:border-blue-400">
@@ -126,7 +126,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
           onClick={() => setCategoryFilter("all")}
           aria-pressed={categoryFilter === "all"}
           className={cn(
-            "shrink-0 rounded-full px-2 py-1 text-[10px] font-medium cursor-pointer",
+            "shrink-0 rounded-full px-2 py-1 text-2xs font-medium cursor-pointer",
             categoryFilter === "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
           )}
         >
@@ -139,7 +139,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
             onClick={() => setCategoryFilter(category)}
             aria-pressed={categoryFilter === category}
             className={cn(
-              "shrink-0 rounded-full px-2 py-1 text-[10px] font-medium cursor-pointer",
+              "shrink-0 rounded-full px-2 py-1 text-2xs font-medium cursor-pointer",
               categoryFilter === category ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             )}
           >
@@ -178,7 +178,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-medium text-slate-800">{asset.name}</span>
-                <span className="mt-0.5 block text-[10px] text-slate-500">
+                <span className="mt-0.5 block text-2xs text-slate-500">
                   {CATEGORY_LABELS[asset.category]} · {formatDimensions(asset.defaultDimensionsMm, unit)}
                 </span>
               </span>
@@ -189,7 +189,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
           <p className="px-2 py-4 text-center text-xs text-slate-500">No matching furniture models.</p>
         )}
       </div>
-      <details className="mx-3 mt-2 text-[10px] text-slate-500">
+      <details className="mx-3 mt-2 text-2xs text-slate-500">
         <summary className="cursor-pointer">3D model credits</summary>
         <ul className="mt-1 space-y-1 pl-4">
           {furnitureLibrary.map((asset) => (
@@ -218,7 +218,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
           ))}
         </ul>
       </details>
-      <p className="px-3 pt-2 text-[10px] text-slate-400">Choose a model, then click in the floor plan to place it.</p>
+      <p className="px-3 pt-2 text-2xs text-slate-400">Choose a model, then click in the floor plan to place it.</p>
     </section>
   );
 }

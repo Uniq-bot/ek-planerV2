@@ -93,7 +93,7 @@ export function AccountControls() {
         <div className="flex shrink-0 items-center gap-1">
           <Button ref={entryButton} type="button" size="sm" variant="outline" aria-label="Sign in" onClick={() => open("signin")}>
             <UserRound className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Sign in</span>
+            <span className="hidden min-[22rem]:inline">Sign in</span>
           </Button>
           <Button type="button" size="sm" variant="ghost" className="hidden lg:inline-flex" onClick={() => open("signup")}>Sign up</Button>
         </div>

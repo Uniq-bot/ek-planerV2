@@ -14,9 +14,10 @@ import { AreasPanel } from "@/components/panels/AreasPanel";
 import { LayersPanel } from "@/components/panels/LayersPanel";
 import { PropertiesPanel } from "@/components/panels/PropertiesPanel";
 
-export function RightInspector() {
+export function RightInspector({ inDrawer = false }: { inDrawer?: boolean }) {
   const selectedIds = useEditorStore((s) => s.selectedIds);
-  const open = useEditorStore((s) => s.rightSidebarOpen);
+  const desktopOpen = useEditorStore((s) => s.rightSidebarOpen);
+  const open = inDrawer || desktopOpen;
   const setOpen = useEditorStore((s) => s.setRightSidebarOpen);
   const activeTab = useEditorStore((s) => s.rightInspectorTab);
   const setActiveTab = useEditorStore((s) => s.setRightInspectorTab);
@@ -28,8 +29,8 @@ export function RightInspector() {
   );
 
   useEffect(() => {
-    if (selectedWallsKey && !useEditorStore.getState().rightSidebarOpen) setOpen(true);
-  }, [selectedWallsKey, setOpen]);
+    if (!inDrawer && selectedWallsKey && !useEditorStore.getState().rightSidebarOpen) setOpen(true);
+  }, [inDrawer, selectedWallsKey, setOpen]);
 
   if (!open) {
     return (
@@ -52,20 +53,20 @@ export function RightInspector() {
   }
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-l border-slate-200 bg-white select-none">
+    <aside className={`flex h-full min-h-0 shrink-0 flex-col bg-white select-none ${inDrawer ? "w-full" : "w-[17rem] xl:w-72"}`}>
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as "layers" | "properties" | "areas")}
-        className="flex h-full flex-col"
+        className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex items-center gap-1.5 border-b border-slate-200 px-2.5 py-2">
-          <TabsList className="flex-1">
+        <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-3">
+          <TabsList className="h-9 min-w-0 flex-1 rounded-lg bg-slate-50">
             <TabsTrigger value="properties" className="gap-1 px-1.5">
-              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <SlidersHorizontal className="size-3.5 shrink-0 lg:hidden xl:block" />
               Properties
             </TabsTrigger>
             <TabsTrigger value="layers" className="gap-1 px-1.5">
-              <Layers className="h-3.5 w-3.5" />
+              <Layers className="size-3.5 shrink-0 lg:hidden xl:block" />
               Layers
             </TabsTrigger>
             <TabsTrigger value="areas" className="px-1.5">
@@ -73,7 +74,7 @@ export function RightInspector() {
             </TabsTrigger>
           </TabsList>
 
-          <Tooltip>
+          {!inDrawer && <Tooltip>
             <TooltipTrigger asChild>
               <button
                 type="button"
@@ -85,12 +86,12 @@ export function RightInspector() {
               </button>
             </TooltipTrigger>
             <TooltipContent side="left">Collapse Inspector</TooltipContent>
-          </Tooltip>
+          </Tooltip>}
         </div>
 
         <TabsContent
           value="properties"
-          className="flex-1 overflow-y-auto mt-0"
+          className="mt-0 min-h-0 flex-1 overflow-y-auto overscroll-contain"
         >
           <PropertiesPanel />
         </TabsContent>

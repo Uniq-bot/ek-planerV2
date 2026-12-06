@@ -284,7 +284,7 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
           placeholder="Search tools, furniture, openings, or commands..."
           className="flex-1 bg-transparent text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
         />
-        <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+        <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-2xs text-slate-400">
           Esc
         </kbd>
       </div>
@@ -342,21 +342,21 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-medium truncate">{title}</span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-500">
+                      <span className="rounded bg-slate-100 px-1.5 py-0.2 text-2xs font-medium text-slate-500">
                         {entry.categoryLabel}
                       </span>
                       {isCurrentTool && (
                         <Check className="h-3 w-3 text-blue-600 shrink-0" />
                       )}
                     </div>
-                    <p className="truncate text-[11px] text-slate-400">
+                    <p className="truncate text-2xs text-slate-400">
                       {description}
                     </p>
                   </div>
                 </div>
 
                 {shortcut && (
-                  <kbd className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                  <kbd className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-2xs text-slate-500">
                     {shortcut}
                   </kbd>
                 )}
@@ -366,7 +366,7 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[10px] text-slate-400">
+      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-3 py-1.5 text-2xs text-slate-400">
         <span>↑↓ to navigate · Enter to select tool</span>
         <span>{results.length} results</span>
       </div>

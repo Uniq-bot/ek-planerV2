@@ -41,7 +41,7 @@ export function FloorTexturePicker({
         ) : (
           <div className="h-10 w-14 rounded border border-slate-200 bg-gradient-to-br from-amber-100 to-amber-700" />
         )}
-        <span className="text-[10px] leading-4 text-slate-500">
+        <span className="text-2xs leading-4 text-slate-500">
           {selected?.name ?? "Built-in finish"} · visible in 2D and 3D
         </span>
       </div>

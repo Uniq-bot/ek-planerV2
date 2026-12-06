@@ -29,7 +29,7 @@ export function FenceProperties({ object, in3D = false }: { object: FenceObject;
   const select = () => useEditorStore.getState().setSelectedIds([object.id]);
   return <div className="space-y-4 p-3 text-xs" data-testid="fence-properties">
     <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-      <div><p className="text-[10px] font-semibold uppercase tracking-wider text-blue-600">{gate ? "Gate" : preset.category === "Railings" ? "Railing" : "Fence"}</p><h3 className="mt-1 font-semibold text-slate-900">{object.name}</h3><p className="mt-1 text-[11px] text-slate-500">{(length / 1000).toFixed(2)} m · {fencePosts(object).length} posts</p></div>
+      <div><p className="text-2xs font-semibold uppercase tracking-wider text-blue-600">{gate ? "Gate" : preset.category === "Railings" ? "Railing" : "Fence"}</p><h3 className="mt-1 font-semibold text-slate-900">{object.name}</h3><p className="mt-1 text-2xs text-slate-500">{(length / 1000).toFixed(2)} m · {fencePosts(object).length} posts</p></div>
       <div className="flex gap-1">
         <button aria-label={object.locked ? "Unlock fence" : "Lock fence"} disabled={layerLocked} onClick={() => commit({ locked: !object.locked })} className="rounded p-1.5 hover:bg-slate-100">{object.locked ? <Lock size={13}/> : <Unlock size={13}/>}</button>
         <button aria-label="Duplicate fence" disabled={locked} onClick={() => { select(); actionDuplicateSelection(); }} className="rounded p-1.5 hover:bg-slate-100 disabled:opacity-40"><Copy size={13}/></button>
@@ -58,7 +58,7 @@ export function FenceProperties({ object, in3D = false }: { object: FenceObject;
         <NumberField label="Raised above level" unit="m" value={object.elevationMm / 1000} min={-10} max={100} onChange={(n) => commit({ elevationMm: n * 1000 })}/>
         <NumberField label="Rotation" unit="°" value={object.rotation} min={-360} max={360} step={1} onChange={(rotation) => commit({ rotation })}/>
       </div>
-      <p className="text-[10px] leading-4 text-slate-500">Drag corner handles in 2D to reshape the path. Gates are separate spans: draw them between fence endpoints. Edits support Undo and Redo.</p>
+      <p className="text-2xs leading-4 text-slate-500">Drag corner handles in 2D to reshape the path. Gates are separate spans: draw them between fence endpoints. Edits support Undo and Redo.</p>
     </fieldset>
   </div>;
 }

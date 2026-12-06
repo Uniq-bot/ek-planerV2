@@ -17,11 +17,11 @@ const buttonVariants = cva(
         destructive: "bg-red-600 text-white hover:bg-red-700",
       },
       size: {
-        default: "h-8 px-3 py-1.5",
-        sm: "h-7 px-2.5 text-xs",
-        xs: "h-6 px-2 text-[11px]",
-        icon: "h-7 w-7",
-        "icon-sm": "h-6 w-6",
+        default: "h-9 px-3 py-1.5",
+        sm: "h-8 px-2.5 text-xs",
+        xs: "h-7 px-2 text-2xs",
+        icon: "size-8",
+        "icon-sm": "size-7",
       },
     },
     defaultVariants: {

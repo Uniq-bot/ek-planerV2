@@ -98,7 +98,7 @@ function CommittedNumberField({
       <div className="flex items-center justify-between">
         <Label>{label}</Label>
         {suffix && (
-          <span className="text-[10px] font-mono text-slate-400">{suffix}</span>
+          <span className="text-2xs font-mono text-slate-400">{suffix}</span>
         )}
       </div>
       <Input
@@ -331,17 +331,17 @@ function CanvasSettingsPanel() {
   const { settings } = project;
 
   return (
-    <div className="space-y-4 p-3 text-xs">
+    <div className="space-y-5 p-4 text-xs">
       <div>
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Canvas Settings
+        <h3 className="text-sm font-semibold text-slate-800">
+          Canvas settings
         </h3>
-        <p className="mt-0.5 text-[11px] text-slate-400">
+        <p className="mt-1 text-2xs leading-relaxed text-slate-500">
           Select an object on the canvas to edit its properties.
         </p>
       </div>
 
-      <div className="space-y-2.5 border-t border-slate-100 pt-3">
+      <div className="space-y-3 border-t border-slate-100 pt-4">
         <div className="space-y-1">
           <Label>Measurement Units</Label>
           <Select
@@ -369,7 +369,7 @@ function CanvasSettingsPanel() {
           onCommitMm={(mm) => updateSettings({ gridSizeMm: mm })}
         />
 
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex min-h-7 items-center justify-between gap-2 pt-1">
           <Label>Show Grid</Label>
           <Switch
             checked={settings.showGrid}
@@ -377,7 +377,7 @@ function CanvasSettingsPanel() {
           />
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex min-h-7 items-center justify-between gap-2">
           <Label>Show Rulers</Label>
           <Switch
             checked={settings.showRulers}
@@ -385,7 +385,7 @@ function CanvasSettingsPanel() {
           />
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex min-h-7 items-center justify-between gap-2">
           <Label htmlFor="show-room-names">Room Names</Label>
           <Switch id="show-room-names"
             checked={settings.showRoomNames === true}
@@ -393,7 +393,7 @@ function CanvasSettingsPanel() {
           />
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex min-h-7 items-center justify-between gap-2">
           <Label htmlFor="show-room-areas">Room Areas</Label>
           <Switch id="show-room-areas"
             checked={settings.showRoomAreas === true}
@@ -401,7 +401,7 @@ function CanvasSettingsPanel() {
           />
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex min-h-7 items-center justify-between gap-2">
           <Label>Wall Lengths</Label>
           <Switch
             checked={settings.showWallDimensions}
@@ -410,8 +410,8 @@ function CanvasSettingsPanel() {
         </div>
       </div>
 
-      <div className="space-y-2 border-t border-slate-100 pt-3">
-        <div className="flex items-center justify-between">
+      <div className="space-y-3 border-t border-slate-100 pt-4">
+        <div className="flex min-h-7 items-center justify-between gap-2">
           <Label className="font-semibold text-slate-700">Snapping</Label>
           <Switch
             checked={settings.snapEnabled}
@@ -419,8 +419,8 @@ function CanvasSettingsPanel() {
           />
         </div>
 
-        <div className="space-y-1.5 pl-1 opacity-90">
-          <div className="flex items-center justify-between">
+        <div className="space-y-1">
+          <div className="flex min-h-7 items-center justify-between gap-2">
             <Label>Snap to Grid</Label>
             <Switch
               disabled={!settings.snapEnabled}
@@ -428,7 +428,7 @@ function CanvasSettingsPanel() {
               onCheckedChange={(v) => updateSettings({ snapGrid: v })}
             />
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex min-h-7 items-center justify-between gap-2">
             <Label>Snap to Endpoints</Label>
             <Switch
               disabled={!settings.snapEnabled}
@@ -436,7 +436,7 @@ function CanvasSettingsPanel() {
               onCheckedChange={(v) => updateSettings({ snapEndpoint: v })}
             />
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex min-h-7 items-center justify-between gap-2">
             <Label>Snap to Walls</Label>
             <Switch
               disabled={!settings.snapEnabled}
@@ -444,7 +444,7 @@ function CanvasSettingsPanel() {
               onCheckedChange={(v) => updateSettings({ snapWall: v })}
             />
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex min-h-7 items-center justify-between gap-2">
             <Label>Alignment Guides</Label>
             <Switch
               disabled={!settings.snapEnabled}
@@ -455,13 +455,13 @@ function CanvasSettingsPanel() {
         </div>
       </div>
 
-      <div className="space-y-2.5 border-t border-slate-100 pt-3">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Wall Defaults
+      <div className="space-y-3 border-t border-slate-100 pt-4">
+        <h4 className="text-sm font-semibold text-slate-800">
+          Wall defaults
         </h4>
         <div className="grid grid-cols-1 gap-2">
           <DimensionField
-            label="Wall Thick"
+            label="Wall thickness"
             valueMm={settings.defaultWallThicknessMm}
             unit={settings.unit}
             minMm={40}
@@ -473,7 +473,7 @@ function CanvasSettingsPanel() {
           assignment={settings.defaultWallMaterial}
           onChange={(defaultWallMaterial) => updateSettings({ defaultWallMaterial })}
         />
-        <p className="-mt-1 text-[10px] text-slate-400">
+        <p className="-mt-1 text-2xs text-slate-400">
           Used for walls created from now on.
         </p>
 
@@ -490,7 +490,7 @@ function CanvasSettingsPanel() {
                 type="button"
                 title={preset.label}
                 onClick={() => updateSettings({ canvasBackground: preset.color })}
-                className={`h-6 flex-1 rounded border text-[10px] cursor-pointer ${
+                className={`h-6 flex-1 rounded border text-2xs cursor-pointer ${
                   settings.canvasBackground === preset.color
                     ? "border-blue-600 ring-1 ring-blue-500"
                     : "border-slate-200"
@@ -545,13 +545,13 @@ export function PropertiesPanel() {
   // Multi-selection view
   if (selectedObjects.length > 1) {
     return (
-      <div className="space-y-4 p-3 text-xs">
+      <div className="space-y-5 p-4 text-xs">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-semibold text-slate-900">
               {selectedObjects.length} Objects Selected
             </h3>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-2xs text-slate-400">
               Bulk actions apply to all selected items
             </p>
           </div>
@@ -660,11 +660,11 @@ export function PropertiesPanel() {
   };
 
   return (
-    <div className="space-y-4 p-3 text-xs">
+    <div className="space-y-5 p-4 text-xs">
       {/* Header & Quick Toggles */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
         <div className="min-w-0">
-          <span className="inline-block rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+          <span className="inline-block rounded bg-blue-50 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide text-blue-700">
             {obj.type}
           </span>
           <h3 className="mt-1 truncate font-semibold text-slate-900">
@@ -746,7 +746,7 @@ export function PropertiesPanel() {
 
       {/* Wall Properties */}
       {isWallObject(obj) && (
-        <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        <div className="space-y-3 border-t border-slate-100 pt-4">
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Length"
@@ -825,7 +825,7 @@ export function PropertiesPanel() {
 
       {/* Opening Properties (Door, Window, Sliding Door, Opening) */}
       {isOpeningObject(obj) && (
-        <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        <div className="space-y-3 border-t border-slate-100 pt-4">
           <div className="space-y-1">
             <Label>Style</Label>
             <Select
@@ -950,7 +950,7 @@ export function PropertiesPanel() {
           )}
 
           {obj.hostWallId && (
-            <p className="rounded bg-slate-50 px-2 py-1 text-[10px] text-slate-500">
+            <p className="rounded bg-slate-50 px-2 py-1 text-2xs text-slate-500">
               Hosted on wall · moves automatically with host wall
             </p>
           )}
@@ -959,7 +959,7 @@ export function PropertiesPanel() {
 
       {/* Furniture Properties */}
       {isFurnitureObject(obj) && (
-        <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        <div className="space-y-3 border-t border-slate-100 pt-4">
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Width"
@@ -1025,14 +1025,14 @@ export function PropertiesPanel() {
 
       {/* Room Properties */}
       {isRoomObject(obj) && (
-        <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        <div className="space-y-3 border-t border-slate-100 pt-4">
           {obj.floorRegionParentId && (
-            <p className="rounded-md bg-blue-50 px-2 py-1.5 text-[10px] leading-4 text-blue-700">
+            <p className="rounded-md bg-blue-50 px-2 py-1.5 text-2xs leading-4 text-blue-700">
               Finish region cut from its parent floor. Changing this texture affects only this shape; deleting it restores the parent surface.
             </p>
           )}
           {obj.polygonPoints ? (
-            <p className="rounded-md bg-slate-50 px-2 py-1.5 text-[10px] leading-4 text-slate-500">Freeform floor outline · {obj.polygonPoints.length} points</p>
+            <p className="rounded-md bg-slate-50 px-2 py-1.5 text-2xs leading-4 text-slate-500">Freeform floor outline · {obj.polygonPoints.length} points</p>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <DimensionField
@@ -1099,7 +1099,7 @@ export function PropertiesPanel() {
             <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
               <div>
                 <Label>Add 3D floor surface</Label>
-                <p className="mt-0.5 text-[10px] leading-4 text-slate-400">Room outlines have no slab until enabled.</p>
+                <p className="mt-0.5 text-2xs leading-4 text-slate-400">Room outlines have no slab until enabled.</p>
               </div>
               <Switch
                 checked={obj.floorSurfaceEnabled ?? false}
@@ -1117,7 +1117,7 @@ export function PropertiesPanel() {
       )}
 
       {heightLimits && (
-        <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        <div className="space-y-3 border-t border-slate-100 pt-4">
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Height"
@@ -1135,7 +1135,7 @@ export function PropertiesPanel() {
 
       {/* Text / Label Properties */}
       {isTextObject(obj) && (
-        <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        <div className="space-y-3 border-t border-slate-100 pt-4">
           <div className="space-y-1">
             <Label>Label Text</Label>
             <LiveTextField value={obj.text} onChangeValue={(text) => commitPatch({ text })} />
@@ -1170,7 +1170,7 @@ export function PropertiesPanel() {
           !isOpeningObject(obj) &&
           !isFurnitureObject(obj) &&
           !isRoomObject(obj))) && (
-        <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        <div className="space-y-3 border-t border-slate-100 pt-4">
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Width"
@@ -1358,13 +1358,13 @@ export function PropertiesPanel() {
 
             return (
               <div className="space-y-2">
-                <div className="rounded-md bg-slate-50 px-2 py-1.5 text-[10px] text-slate-600">
+                <div className="rounded-md bg-slate-50 px-2 py-1.5 text-2xs text-slate-600">
                   <span className="font-medium">{fromFloor?.name ?? "Start level"}</span>
                   <span className="px-1">→</span>
                   <span className="font-medium">{toFloor?.name ?? "Default story height"}</span>
                   <span className="float-right">{Math.round(stairRiseMm)} mm rise</span>
                 </div>
-                <div className="rounded-md border border-slate-100 px-2 py-1.5 text-[10px] text-slate-600">
+                <div className="rounded-md border border-slate-100 px-2 py-1.5 text-2xs text-slate-600">
                   <span className="font-medium">Detected wall</span>
                   <span className="float-right">{obj.wallAlignmentWallId && project.objects.some((candidate) => candidate.id === obj.wallAlignmentWallId) ? obj.wallAlignmentWallName ?? "Aligned wall" : "No wall snap"}</span>
                 </div>

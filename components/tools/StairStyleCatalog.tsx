@@ -109,7 +109,7 @@ export function StairStyleCatalog() {
       <section className="border-b border-slate-100 py-2" aria-label="Stair styles">
         <div className="flex items-center justify-between px-3">
           <h3 className="text-xs font-semibold text-slate-800">Stair Styles</h3>
-          <span className="text-[10px] text-slate-400">{STAIR_SHAPES.length} shapes</span>
+          <span className="text-2xs text-slate-400">{STAIR_SHAPES.length} shapes</span>
         </div>
         <Button type="button" variant="outline" size="sm" className="mx-2 mt-2 w-[calc(100%-1rem)] justify-start" onClick={() => setDesignerOpen(true)}>
           <PencilRuler className="h-4 w-4" /> Design a stair
@@ -119,11 +119,11 @@ export function StairStyleCatalog() {
           {STAIR_SHAPES.map((shape) => (
             <button key={shape.id} type="button" aria-pressed={config.stairShape === shape.id && activeTool === "stairs"} onClick={() => chooseShape(shape.id)} className={cn("flex min-h-[72px] items-center gap-2 rounded-md border p-1.5 text-left cursor-pointer", config.stairShape === shape.id && activeTool === "stairs" ? "border-blue-400 bg-blue-50" : "border-slate-200 hover:bg-slate-50")}>
               <StairShapePreview shape={shape.id} />
-              <span className="min-w-0"><span className="block text-[10px] font-semibold leading-tight text-slate-800">{shape.name}</span><span className="mt-0.5 block text-[9px] leading-tight text-slate-500">{shape.description}</span></span>
+              <span className="min-w-0"><span className="block text-2xs font-semibold leading-tight text-slate-800">{shape.name}</span><span className="mt-0.5 block text-[9px] leading-tight text-slate-500">{shape.description}</span></span>
             </button>
           ))}
         </div>
-        <p className="px-3 pt-2 text-[10px] text-slate-400">Draw a footprint, or design exact sizes and click once to place.</p>
+        <p className="px-3 pt-2 text-2xs text-slate-400">Draw a footprint, or design exact sizes and click once to place.</p>
       </section>
       {designerOpen && (
         <StairDesignerDialog

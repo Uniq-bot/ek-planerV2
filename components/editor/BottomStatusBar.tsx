@@ -26,9 +26,9 @@ export function BottomStatusBar() {
     : "—";
 
   return (
-    <footer className="flex h-7 shrink-0 items-center justify-between border-t border-slate-200 bg-white px-3 text-[11px] text-slate-600 select-none">
+    <footer className="flex min-h-9 shrink-0 items-center justify-end border-t border-slate-200 bg-white px-2 text-2xs text-slate-600 select-none sm:justify-between sm:px-3">
       {/* Left: Cursor coordinates + active snap indicator */}
-      <div className="flex items-center gap-3">
+      <div className="hidden min-w-0 items-center gap-2 sm:flex lg:gap-3">
         <div className="flex items-center gap-2 font-mono tabular-nums">
           <span className="text-slate-400">X</span>
           <span className="min-w-[54px] text-slate-800">{xDisplay}</span>
@@ -38,10 +38,10 @@ export function BottomStatusBar() {
 
         <div className="h-3.5 w-px bg-slate-200" />
 
-        <div className="hidden sm:flex items-center gap-1.5 text-slate-500">
+        <div className="hidden items-center gap-1.5 text-slate-500 lg:flex">
           <span>Grid: {formatLength(settings.gridSizeMm, settings.unit)}</span>
           {activeSnapLabels.length > 0 && (
-            <span className="rounded bg-blue-50 px-1.5 py-0.2 text-[10px] font-medium text-blue-700">
+            <span className="rounded bg-blue-50 px-1.5 py-0.2 text-2xs font-medium text-blue-700">
               Snap: {activeSnapLabels.join(", ")}
             </span>
           )}
@@ -49,7 +49,7 @@ export function BottomStatusBar() {
       </div>
 
       {/* Right: Unit switcher, Snap status, Grid status, Rulers, Zoom % */}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         <div className="flex items-center rounded border border-slate-200 bg-slate-50 p-0.5">
           {UNITS.map((unit) => (
             <button
@@ -57,7 +57,7 @@ export function BottomStatusBar() {
               type="button"
               onClick={() => updateSettings({ unit })}
               className={cn(
-                "rounded-xs px-1.5 py-0.2 font-mono text-[10px] transition-colors cursor-pointer",
+                "rounded-xs px-1.5 py-0.2 font-mono text-2xs transition-colors cursor-pointer",
                 settings.unit === unit
                   ? "bg-white font-semibold text-blue-600 shadow-2xs"
                   : "text-slate-500 hover:text-slate-800"
@@ -72,6 +72,7 @@ export function BottomStatusBar() {
           type="button"
           onClick={() => updateSettings({ snapEnabled: !settings.snapEnabled })}
           title="Toggle snapping (N)"
+          aria-pressed={settings.snapEnabled}
           className={cn(
             "flex items-center gap-1 rounded px-2 py-0.5 transition-colors cursor-pointer",
             settings.snapEnabled
@@ -80,13 +81,14 @@ export function BottomStatusBar() {
           )}
         >
           <Magnet className="h-3 w-3" />
-          <span>Snap {settings.snapEnabled ? "ON" : "OFF"}</span>
+          <span>Snap <span className="hidden min-[25rem]:inline">{settings.snapEnabled ? "ON" : "OFF"}</span></span>
         </button>
 
         <button
           type="button"
           onClick={() => updateSettings({ showGrid: !settings.showGrid })}
           title="Toggle grid"
+          aria-pressed={settings.showGrid}
           className={cn(
             "flex items-center gap-1 rounded px-2 py-0.5 transition-colors cursor-pointer",
             settings.showGrid
@@ -95,22 +97,24 @@ export function BottomStatusBar() {
           )}
         >
           <Grid3x3 className="h-3 w-3" />
-          <span>Grid {settings.showGrid ? "ON" : "OFF"}</span>
+          <span>Grid <span className="hidden min-[25rem]:inline">{settings.showGrid ? "ON" : "OFF"}</span></span>
         </button>
 
         <button
           type="button"
           onClick={() => updateSettings({ showRulers: !settings.showRulers })}
           title="Toggle rulers"
+          aria-label="Toggle rulers"
+          aria-pressed={settings.showRulers}
           className={cn(
-            "hidden md:flex items-center gap-1 rounded px-2 py-0.5 transition-colors cursor-pointer",
+            "flex items-center gap-1 rounded px-2 py-0.5 transition-colors cursor-pointer",
             settings.showRulers
               ? "bg-slate-100 text-slate-800 font-medium"
               : "text-slate-400 hover:bg-slate-100"
           )}
         >
           <Ruler className="h-3 w-3" />
-          <span>Rulers</span>
+          <span className="hidden md:inline">Rulers</span>
         </button>
 
         <div className="h-3.5 w-px bg-slate-200" />

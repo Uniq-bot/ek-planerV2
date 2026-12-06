@@ -78,15 +78,15 @@ export function WallMaterialPicker({
   return (
     <section className="space-y-3 border-t border-slate-100 pt-3">
       <div className="flex items-center justify-between">
-        <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+        <h4 className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-slate-600">
           <Paintbrush2 className="h-3.5 w-3.5" />
           {heading}
         </h4>
-        <span className="text-[10px] text-slate-400">{surfaceLabel}</span>
+        <span className="text-2xs text-slate-400">{surfaceLabel}</span>
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+        <div className="mb-1.5 text-2xs font-semibold uppercase tracking-wide text-slate-400">
           Selected finish
         </div>
         <div className="flex items-center gap-2.5">
@@ -110,11 +110,11 @@ export function WallMaterialPicker({
             <div className="truncate text-xs font-semibold text-slate-800">
               {selectedTexture?.name ?? "No texture"}
             </div>
-            <div className="mt-0.5 text-[10px] capitalize text-slate-500">
+            <div className="mt-0.5 text-2xs capitalize text-slate-500">
               {selectedTexture?.category ?? "Default surface finish"}
             </div>
             {selectedTexture && (
-              <div className="mt-0.5 text-[10px] text-slate-400">
+              <div className="mt-0.5 text-2xs text-slate-400">
                 {assignment.scaleX} × {assignment.scaleY} m repeat
               </div>
             )}
@@ -130,7 +130,7 @@ export function WallMaterialPicker({
           onChange={(event) => setSearchText(event.target.value)}
           placeholder="Search textures"
           aria-label={`Search ${surfaceLabel.toLowerCase()} textures`}
-          className="h-8 pl-8 text-[11px]"
+          className="h-8 pl-8 text-2xs"
         />
       </div>
 
@@ -141,7 +141,7 @@ export function WallMaterialPicker({
             type="button"
             onClick={() => setCategory(filter.id)}
             aria-pressed={category === filter.id}
-            className={`shrink-0 rounded-full border px-2 py-1 text-[10px] transition-colors ${
+            className={`shrink-0 rounded-full border px-2 py-1 text-2xs transition-colors ${
               category === filter.id
                 ? "border-slate-800 bg-slate-800 text-white"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -164,9 +164,9 @@ export function WallMaterialPicker({
           }`}
         >
           <div className="flex h-[58px] items-center justify-center bg-[linear-gradient(135deg,#eeeae3_25%,#f8f7f4_25%,#f8f7f4_50%,#eeeae3_50%,#eeeae3_75%,#f8f7f4_75%)] bg-[length:14px_14px]">
-            <span className="rounded bg-white/90 px-2 py-0.5 text-[10px] text-slate-500">Plain</span>
+            <span className="rounded bg-white/90 px-2 py-0.5 text-2xs text-slate-500">Plain</span>
           </div>
-          <div className="truncate px-2 py-1.5 text-[10px] font-medium text-slate-700">No texture</div>
+          <div className="truncate px-2 py-1.5 text-2xs font-medium text-slate-700">No texture</div>
         </button>
 
         {filteredTextures.map((texture) => {
@@ -201,7 +201,7 @@ export function WallMaterialPicker({
                 className="h-[58px] w-full object-cover"
               />
               <div className="flex min-w-0 items-center justify-between gap-1 px-2 py-1.5">
-                <span className="truncate text-[10px] font-medium text-slate-700">{texture.name}</span>
+                <span className="truncate text-2xs font-medium text-slate-700">{texture.name}</span>
                 <span className="shrink-0 text-[9px] capitalize text-slate-400">{texture.category}</span>
               </div>
             </button>
@@ -209,20 +209,20 @@ export function WallMaterialPicker({
         })}
       </div>
       {filteredTextures.length === 0 && (
-        <p className="rounded-md bg-slate-50 px-2 py-3 text-center text-[10px] text-slate-500">
+        <p className="rounded-md bg-slate-50 px-2 py-3 text-center text-2xs text-slate-500">
           No textures in this category yet. Add source maps under public/textures.
         </p>
       )}
 
       <div className="space-y-2 rounded-lg border border-slate-200 p-2.5">
         <div>
-          <div className="text-[11px] font-semibold text-slate-700">Texture settings</div>
-          <p className="mt-0.5 text-[10px] text-slate-400">Scale sets the real surface size covered by one repeat.</p>
+          <div className="text-2xs font-semibold text-slate-700">Texture settings</div>
+          <p className="mt-0.5 text-2xs text-slate-400">Scale sets the real surface size covered by one repeat.</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
           {(["scaleX", "scaleY"] as const).map((key) => (
             <label key={`${assignment.materialId}-${key}`} className="space-y-1">
-              <span className="text-[10px] text-slate-500">{key === "scaleX" ? "Scale X (m)" : "Scale Y (m)"}</span>
+              <span className="text-2xs text-slate-500">{key === "scaleX" ? "Scale X (m)" : "Scale Y (m)"}</span>
               <input
                 key={`${assignment.materialId}-${key}-${assignment[key]}`}
                 type="number"
@@ -235,14 +235,14 @@ export function WallMaterialPicker({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.currentTarget.blur();
                 }}
-                className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200"
+                className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 font-mono text-2xs text-slate-800 outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200"
               />
             </label>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
-            <span className="text-[10px] text-slate-500">Roughness</span>
+            <span className="text-2xs text-slate-500">Roughness</span>
             <input
               key={`${assignment.materialId}-roughness-${assignment.roughness}`}
               type="number"
@@ -255,11 +255,11 @@ export function WallMaterialPicker({
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.currentTarget.blur();
               }}
-              className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200"
+              className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 font-mono text-2xs text-slate-800 outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-[10px] text-slate-500">Color tint</span>
+            <span className="text-2xs text-slate-500">Color tint</span>
             <input
               type="color"
               value={assignment.colorTint ?? "#ffffff"}

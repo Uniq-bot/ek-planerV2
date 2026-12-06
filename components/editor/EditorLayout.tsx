@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { Ruler } from "lucide-react";
 
@@ -19,6 +19,7 @@ import { TopToolbar } from "./TopToolbar";
 import { LeftToolbar } from "./LeftToolbar";
 import { RightInspector } from "./RightInspector";
 import { BottomStatusBar } from "./BottomStatusBar";
+import { MobileEditorPanels, type MobilePanel } from "./MobileEditorPanels";
 import { ViewerLoading } from "@/components/ui/ViewerLoading";
 
 const DrawingCanvas = dynamic(
@@ -51,7 +52,22 @@ export function EditorLayout() {
   return <AccountProvider><EditorWorkspace /></AccountProvider>;
 }
 
+const COMPACT_EDITOR = "(width < 64rem)";
+function subscribeToEditorWidth(onChange: () => void) {
+  const query = window.matchMedia(COMPACT_EDITOR);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+const readCompactEditor = () => window.matchMedia(COMPACT_EDITOR).matches;
+const desktopSnapshot = () => false;
+
 function EditorWorkspace() {
+  const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
+  const subscribe = useCallback((onChange: () => void) => subscribeToEditorWidth(() => {
+    setMobilePanel(null);
+    onChange();
+  }), []);
+  const compact = useSyncExternalStore(subscribe, readCompactEditor, desktopSnapshot);
   const workspaceMode = useEditorStore((s) => s.workspaceMode);
   const setWorkspaceMode = useEditorStore((s) => s.setWorkspaceMode);
   const initializeFromStorage = useProjectStore(
@@ -70,19 +86,20 @@ function EditorWorkspace() {
     initializePreferences();
   }, [initializeFromStorage, initializePreferences]);
 
-  useEditorShortcuts(workspaceMode === "2d");
+  useEditorShortcuts(workspaceMode === "2d" && !(compact && mobilePanel));
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
+    <div className="editor-shell flex h-dvh w-full flex-col overflow-hidden text-sm text-slate-900">
       <TopToolbar
         workspaceMode={workspaceMode}
-        onWorkspaceModeChange={setWorkspaceMode}
+        onWorkspaceModeChange={(mode) => { setMobilePanel(null); setWorkspaceMode(mode); }}
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {workspaceMode === "2d" && <LeftToolbar />}
+      {workspaceMode === "2d" && compact && <MobileEditorPanels panel={mobilePanel} setPanel={setMobilePanel} />}
+      <div className={`flex min-h-0 flex-1 overflow-hidden ${workspaceMode === "2d" ? "editor-workspace-frame" : ""}`}>
+        {workspaceMode === "2d" && !compact && <div className="editor-side-panel hidden h-full lg:flex"><LeftToolbar /></div>}
 
-        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F7F5]">
+        <main className={`relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F7F5] ${workspaceMode === "2d" ? "editor-canvas-frame" : ""}`}>
           {workspaceMode === "2d" ? (
             <section
               aria-label="2D floor plan workspace"
@@ -95,7 +112,7 @@ function EditorWorkspace() {
                     type="button"
                     onClick={() => updateSettings({ showRulers: false })}
                     title={`Origin (0,0) · Unit: ${unit} · Click to hide rulers`}
-                    className="flex h-6 w-7 shrink-0 cursor-pointer items-center justify-center border-b border-r border-slate-200 bg-white font-mono text-[9px] font-semibold text-slate-500 hover:bg-slate-50"
+                    className="flex h-6 w-7 shrink-0 cursor-pointer items-center justify-center border-b border-r border-slate-200 bg-white font-mono text-2xs font-semibold text-slate-600 hover:bg-slate-50"
                   >
                     {unit}
                   </button>
@@ -115,7 +132,7 @@ function EditorWorkspace() {
                       type="button"
                       onClick={() => updateSettings({ showRulers: true })}
                       title="Show rulers"
-                      className="absolute left-2 top-2 z-20 flex cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white/95 px-2 py-1 text-[11px] font-medium text-slate-600 shadow-xs hover:bg-white"
+                      className="absolute left-2 top-2 z-20 flex cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white/95 px-2 py-1 text-2xs font-medium text-slate-600 shadow-xs hover:bg-white"
                     >
                       <Ruler className="h-3 w-3" />
                       Rulers
@@ -131,7 +148,7 @@ function EditorWorkspace() {
           )}
         </main>
 
-        {workspaceMode === "2d" && <RightInspector />}
+        {workspaceMode === "2d" && !compact && <div className="editor-side-panel hidden h-full lg:flex"><RightInspector /></div>}
       </div>
 
       {workspaceMode === "2d" && (

@@ -217,7 +217,7 @@ export function StairDesignerDialog({
                 </select>
               </div>
               <div className="space-y-1">
-                <div className="flex items-center justify-between"><Label htmlFor="stair-to-floor">To level</Label><button type="button" className="text-[10px] text-blue-700 hover:underline" onClick={() => setValues((v) => {
+                <div className="flex items-center justify-between"><Label htmlFor="stair-to-floor">To level</Label><button type="button" className="text-2xs text-blue-700 hover:underline" onClick={() => setValues((v) => {
                   if (v.toFloorId) return { ...v, fromFloorId: v.toFloorId, toFloorId: v.fromFloorId };
                   const next = sortedFloors.find((floor) => floor.id !== v.fromFloorId);
                   return next ? { ...v, fromFloorId: next.id, toFloorId: v.fromFloorId } : v;
@@ -234,7 +234,7 @@ export function StairDesignerDialog({
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Shape</h3>
               <div className="grid grid-cols-2 gap-1.5">
                 {STAIR_SHAPES.map((shape) => (
-                  <button key={shape.id} type="button" aria-pressed={values.stairShape === shape.id} onClick={() => setValues((v) => ({ ...v, stairShape: shape.id, ...(shape.id === "helical" ? { centralPoleEnabled: false, innerRailingEnabled: true } : shape.id === "spiral" ? { centralPoleEnabled: true } : {}) }))} className={cn("rounded-md border px-2 py-2 text-left text-[10px] cursor-pointer", values.stairShape === shape.id ? "border-blue-400 bg-blue-50 text-blue-800" : "border-slate-200 hover:bg-slate-50")}>
+                  <button key={shape.id} type="button" aria-pressed={values.stairShape === shape.id} onClick={() => setValues((v) => ({ ...v, stairShape: shape.id, ...(shape.id === "helical" ? { centralPoleEnabled: false, innerRailingEnabled: true } : shape.id === "spiral" ? { centralPoleEnabled: true } : {}) }))} className={cn("rounded-md border px-2 py-2 text-left text-2xs cursor-pointer", values.stairShape === shape.id ? "border-blue-400 bg-blue-50 text-blue-800" : "border-slate-200 hover:bg-slate-50")}>
                     <span className="block font-semibold">{shape.name}</span><span className="text-slate-500">{shape.description}</span>
                   </button>
                 ))}
@@ -247,7 +247,7 @@ export function StairDesignerDialog({
               <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(values.manualPositionOverride)} onChange={(event) => setValues((current) => ({ ...current, manualPositionOverride: event.target.checked }))} /> Manual positioning override</label>
               <div className="space-y-1"><Label htmlFor="stair-wall-side">Alignment side</Label><select id="stair-wall-side" value={values.wallAlignmentMode ?? "auto"} onChange={(event) => setValues((current) => ({ ...current, wallAlignmentMode: event.target.value as NonNullable<StairDesignValues["wallAlignmentMode"]> }))} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs"><option value="auto">Nearest side</option><option value="left">Left wall</option><option value="right">Right wall</option><option value="center">Center / free placement</option></select></div>
               {values.wallAlignmentAuto !== false && values.wallAlignmentMode !== "center" && <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><Label htmlFor="stair-wall-snap">Snap distance (mm)</Label><Input id="stair-wall-snap" type="number" min={0} max={5000} step={50} value={values.wallSnapDistanceMm ?? 700} onChange={(event) => setNumber("wallSnapDistanceMm", Math.max(0, Number(event.target.value) || 0))} /></div><div className="space-y-1"><Label htmlFor="stair-wall-clearance">Wall clearance (mm)</Label><Input id="stair-wall-clearance" type="number" min={0} max={1000} step={10} value={values.wallClearanceMm ?? 80} onChange={(event) => setNumber("wallClearanceMm", Math.max(0, Number(event.target.value) || 0))} /></div></div>}
-              <p className="text-[10px] text-slate-500">If no wall is within range, the stair stays at the chosen position.</p>
+              <p className="text-2xs text-slate-500">If no wall is within range, the stair stays at the chosen position.</p>
             </section>
 
             <section className="space-y-2 rounded-lg border border-slate-200 p-3">
@@ -294,24 +294,24 @@ export function StairDesignerDialog({
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Floor opening</h3>
               <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={values.openingAuto !== false} onChange={(event) => setValues((current) => ({ ...current, openingAuto: event.target.checked }))} /> Cut a matching opening automatically</label>
               {values.openingAuto !== false && <>
-                {(values.stairShape === "spiral" || values.stairShape === "helical") && <div className="space-y-1"><Label htmlFor="stair-opening-shape">Spiral opening shape</Label><select id="stair-opening-shape" value={values.stairOpeningShape ?? "circle"} onChange={(event) => setValues((current) => ({ ...current, stairOpeningShape: event.target.value as NonNullable<StairDesignValues["stairOpeningShape"]> }))} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs"><option value="circle">Circle</option><option value="square">Square</option></select><p className="text-[10px] text-slate-500">A top exit landing reaches the edge of this opening, so the stair meets the upper floor.</p></div>}
+                {(values.stairShape === "spiral" || values.stairShape === "helical") && <div className="space-y-1"><Label htmlFor="stair-opening-shape">Spiral opening shape</Label><select id="stair-opening-shape" value={values.stairOpeningShape ?? "circle"} onChange={(event) => setValues((current) => ({ ...current, stairOpeningShape: event.target.value as NonNullable<StairDesignValues["stairOpeningShape"]> }))} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs"><option value="circle">Circle</option><option value="square">Square</option></select><p className="text-2xs text-slate-500">A top exit landing reaches the edge of this opening, so the stair meets the upper floor.</p></div>}
                 <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><Label htmlFor="stair-opening-clearance">Plan clearance (mm)</Label><Input id="stair-opening-clearance" type="number" min={0} max={500} step={10} value={values.openingClearanceMm ?? 100} onChange={(event) => setNumber("openingClearanceMm", Math.max(0, Math.min(500, Number(event.target.value) || 0)))} /></div><div className="space-y-1"><Label htmlFor="stair-headroom">Headroom (mm)</Label><Input id="stair-headroom" type="number" min={0} max={5000} step={50} value={values.headroomClearanceMm ?? 2100} onChange={(event) => setNumber("headroomClearanceMm", Math.max(0, Number(event.target.value) || 0))} /></div></div>
                 <details className="rounded-md bg-slate-50 p-2"><summary className="cursor-pointer text-xs font-medium">Manual opening adjustment</summary><div className="mt-2 grid grid-cols-3 gap-2"><div className="space-y-1"><Label htmlFor="opening-offset-x">Offset X</Label><Input id="opening-offset-x" type="number" step={10} value={values.openingOffsetXmm ?? 0} onChange={(event) => setNumber("openingOffsetXmm", Number(event.target.value) || 0)} /></div><div className="space-y-1"><Label htmlFor="opening-offset-y">Offset Y</Label><Input id="opening-offset-y" type="number" step={10} value={values.openingOffsetYmm ?? 0} onChange={(event) => setNumber("openingOffsetYmm", Number(event.target.value) || 0)} /></div><div className="space-y-1"><Label htmlFor="opening-rotation">Rotation</Label><Input id="opening-rotation" type="number" step={5} value={values.openingRotationDeg ?? 0} onChange={(event) => setNumber("openingRotationDeg", Number(event.target.value) || 0)} /></div></div></details>
-                <p className="text-[10px] text-slate-500">The polygon follows the flights and landings. Its boundary updates with the stair.</p>
+                <p className="text-2xs text-slate-500">The polygon follows the flights and landings. Its boundary updates with the stair.</p>
               </>}
             </section>
           </div>
 
           <div className="space-y-4">
             <section className="rounded-lg border border-slate-200 bg-slate-50 p-3 md:sticky md:top-0 md:z-10 md:self-start md:shadow-sm">
-              <div className="mb-2 flex items-center justify-between"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">3D preview</h3><span className="rounded-full bg-white px-2 py-1 text-[10px] text-slate-500">{values.stepCount} risers · {Math.round(riserMm)} mm each</span></div>
+              <div className="mb-2 flex items-center justify-between"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">3D preview</h3><span className="rounded-full bg-white px-2 py-1 text-2xs text-slate-500">{values.stepCount} risers · {Math.round(riserMm)} mm each</span></div>
               <div className="h-[360px] rounded-md bg-white xl:h-[400px]"><StairPreview values={values} riseMm={riseMm} /></div>
             </section>
 
             <section className="rounded-lg border border-slate-200 p-3">
-              <div className="flex items-center justify-between"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Design checks</h3><span className={cn("rounded-full px-2 py-1 text-[10px] font-semibold", passing >= 5 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>{passing} of 6 good</span></div>
+              <div className="flex items-center justify-between"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Design checks</h3><span className={cn("rounded-full px-2 py-1 text-2xs font-semibold", passing >= 5 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>{passing} of 6 good</span></div>
               <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {checks.map((check) => <div key={check.name} className="flex items-start gap-2 rounded-md bg-slate-50 p-2"><Check className={cn("mt-0.5 h-3.5 w-3.5", check.good ? "text-emerald-600" : "text-slate-300")} /><div><p className="text-[10px] font-medium text-slate-800">{check.name}</p><p className="text-[9px] text-slate-500">{check.detail}</p></div></div>)}
+                {checks.map((check) => <div key={check.name} className="flex items-start gap-2 rounded-md bg-slate-50 p-2"><Check className={cn("mt-0.5 h-3.5 w-3.5", check.good ? "text-emerald-600" : "text-slate-300")} /><div><p className="text-2xs font-medium text-slate-800">{check.name}</p><p className="text-[9px] text-slate-500">{check.detail}</p></div></div>)}
               </div>
             </section>
           </div>

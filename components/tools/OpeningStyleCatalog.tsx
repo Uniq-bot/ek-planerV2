@@ -114,7 +114,7 @@ export function OpeningStyleCatalog({ kind }: { kind: "door" | "window" }) {
     <section className="border-b border-slate-100 py-2" aria-label={`${kind === "door" ? "Door" : "Window"} styles`}>
       <div className="flex items-center justify-between px-3">
         <h3 className="text-xs font-semibold text-slate-800">{kind === "door" ? "Door Styles" : "Window Styles"}</h3>
-        <span className="text-[10px] text-slate-400">
+        <span className="text-2xs text-slate-400">
           {styles.length} {kind === "door" ? "models · 3D previews" : "styles · exact sizes"}
         </span>
       </div>
@@ -136,7 +136,7 @@ export function OpeningStyleCatalog({ kind }: { kind: "door" | "window" }) {
             aria-pressed={category === item}
             onClick={() => setCategory(item)}
             className={cn(
-              "shrink-0 rounded-full border px-2 py-1 text-[10px] font-medium cursor-pointer",
+              "shrink-0 rounded-full border px-2 py-1 text-2xs font-medium cursor-pointer",
               category === item ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             )}
           >{item}</button>
@@ -162,14 +162,14 @@ export function OpeningStyleCatalog({ kind }: { kind: "door" | "window" }) {
                 <StylePreview style={style} />
               )}
             </div>
-            <span className="block min-h-8 text-[10px] font-semibold leading-tight text-slate-800">{style.name}</span>
+            <span className="block min-h-8 text-2xs font-semibold leading-tight text-slate-800">{style.name}</span>
             <span className="block truncate text-[9px] text-slate-500">{dimensionLabel(style, unit)}</span>
           </button>
         ))}
         {visibleStyles.length === 0 && <p className="col-span-2 px-2 py-4 text-center text-xs text-slate-500">No matching styles.</p>}
       </div>
       {kind === "door" && (
-        <details className="mx-3 mt-2 text-[10px] text-slate-500">
+        <details className="mx-3 mt-2 text-2xs text-slate-500">
           <summary className="cursor-pointer">3D model credits</summary>
           <ul className="mt-1 space-y-1 pl-4">
             {doorStyles.map((style) => (
@@ -192,7 +192,7 @@ export function OpeningStyleCatalog({ kind }: { kind: "door" | "window" }) {
           </ul>
         </details>
       )}
-      <p className="px-3 pt-2 text-[10px] text-slate-400">
+      <p className="px-3 pt-2 text-2xs text-slate-400">
         Select a {kind === "door" ? "model" : "style"}, then click a wall to place it.
       </p>
     </section>

@@ -23,7 +23,7 @@ export function NumberField({ label, value, unit, min = -100000, max = 100000, s
     if (draft !== null && draft.trim() && Number.isFinite(Number(draft))) onChange(Math.min(max, Math.max(min, Number(draft))));
     setDraft(null);
   };
-  return <label htmlFor={id} className="block space-y-1 text-[11px] text-slate-600">
+  return <label htmlFor={id} className="block space-y-1 text-2xs text-slate-600">
     <span className="flex justify-between"><span>{label}</span><span className="text-slate-400">{unit}</span></span>
     <input id={id} type="number" min={min} max={max} step={step} value={draft ?? Number(value.toFixed(4))}
       onChange={(e) => setDraft(e.target.value)} onBlur={commit}
@@ -41,8 +41,8 @@ function NameField({ value, onChange }: { value: string; onChange: (value: strin
 }
 
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return <label className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
-    {label}<span className="flex items-center gap-1.5 font-mono text-[10px] text-slate-400">{value}
+  return <label className="flex items-center justify-between gap-2 text-2xs text-slate-600">
+    {label}<span className="flex items-center gap-1.5 font-mono text-2xs text-slate-400">{value}
       <input aria-label={label} type="color" value={value} onChange={(e) => onChange(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-slate-200 bg-white p-0.5" />
     </span>
   </label>;
@@ -92,9 +92,9 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
     <NumberField label={label} value={value} onChange={onChange} unit={unit} min={min} max={max} />;
   return <div className="space-y-4 p-3 text-xs" data-testid="exterior-properties">
     <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-      <div><div className="text-[10px] font-semibold uppercase tracking-wider text-blue-600">{name}</div>
+      <div><div className="text-2xs font-semibold uppercase tracking-wider text-blue-600">{name}</div>
         <h3 className="mt-1 font-semibold text-slate-900">{obj.name}</h3>
-        <p className="mt-1 text-[11px] text-slate-500">{(polygonAreaMm2(exteriorLocalOutline(obj))/1e6).toFixed(2)} m² · {obj.outline.length} corners</p></div>
+        <p className="mt-1 text-2xs text-slate-500">{(polygonAreaMm2(exteriorLocalOutline(obj))/1e6).toFixed(2)} m² · {obj.outline.length} corners</p></div>
       <div className="flex gap-1">
         <button aria-label={obj.locked ? "Unlock object" : "Lock object"} className="rounded p-1.5 hover:bg-slate-100" onClick={() => commit({ locked: !obj.locked })}>{obj.locked ? <Lock size={13}/> : <Unlock size={13}/>}</button>
         <button aria-label="Duplicate object" disabled={locked} className="rounded p-1.5 hover:bg-slate-100 disabled:opacity-40" onClick={() => { useEditorStore.getState().setSelectedIds([obj.id]); actionDuplicateSelection(); }}><Copy size={13}/></button>
@@ -105,19 +105,19 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
       const editor = useEditorStore.getState(); editor.setSelectedIds([obj.id]); editor.setActiveTool("select"); editor.setWorkspaceMode("3d");
     }}><Box size={14}/>See in 3D</button>}
     <fieldset disabled={locked} className="space-y-4 disabled:opacity-60">
-      <label className="block space-y-1 text-[11px] text-slate-600">Name<NameField key={obj.id} value={obj.name} onChange={(name) => commit({ name })} /></label>
+      <label className="block space-y-1 text-2xs text-slate-600">Name<NameField key={obj.id} value={obj.name} onChange={(name) => commit({ name })} /></label>
       {obj.type === "roof" ? <>
         <div><h4 className="mb-2 font-semibold text-slate-800">Roof catalog</h4><div className="grid grid-cols-2 gap-2">
           {ROOF_STYLES.map((style) => <button key={style.id} type="button" aria-pressed={obj.roofStyle === style.id} onClick={() => commit({ roofStyle: style.id, finish: style.finish, color: style.color })}
             className={`rounded-lg border p-2 text-center transition-colors ${obj.roofStyle === style.id ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500" : "border-slate-200 bg-stone-50 hover:border-slate-400"}`}>
-            <RoofPreview style={style.id} color={style.color}/><span className="block text-[11px] font-semibold text-slate-800">{style.name}</span><span className="mt-1 block text-[9px] leading-3 text-slate-500">{style.description}</span>
+            <RoofPreview style={style.id} color={style.color}/><span className="block text-2xs font-semibold text-slate-800">{style.name}</span><span className="mt-1 block text-[9px] leading-3 text-slate-500">{style.description}</span>
           </button>)}
         </div></div>
         {!["flat-concrete", "timber-deck", "pergola"].includes(obj.roofStyle) && <div className="space-y-2">
           {field("Pitch", obj.pitchDeg, (pitchDeg) => commit({ pitchDeg }), "°", 0, 70)}
           <input aria-label="Roof pitch slider" type="range" min="0" max="70" value={obj.pitchDeg} onChange={(e) => commit({ pitchDeg: Number(e.target.value) })} className="w-full accent-blue-600" />
         </div>}
-        {obj.roofStyle === "gable" && <label className="block space-y-1 text-[11px] text-slate-600">
+        {obj.roofStyle === "gable" && <label className="block space-y-1 text-2xs text-slate-600">
           Ridge direction
           <select aria-label="Ridge direction" value={obj.ridgeAxis ?? "auto"}
             onChange={e => commit({ ridgeAxis: e.target.value === "auto" ? undefined : e.target.value as RoofObject["ridgeAxis"] })}
@@ -125,11 +125,11 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
             <option value="auto">Automatic (longer side)</option><option value="x">Along local width</option><option value="y">Along local depth</option>
           </select>
         </label>}
-        {obj.cutout && <p className="text-[10px] leading-4 text-slate-500">This roof includes a dormer opening. Regenerate the house to resize the dormer and its opening together.</p>}
+        {obj.cutout && <p className="text-2xs leading-4 text-slate-500">This roof includes a dormer opening. Regenerate the house to resize the dormer and its opening together.</p>}
         {field("Overhang", obj.overhangMm/10, (n) => commit({ overhangMm: n*10 }), "cm", 0, 200)}
-        <label className="flex items-center justify-between gap-2 text-[11px] text-slate-600">Match nearby wall height<input type="checkbox" checked={obj.autoElevation} onChange={(e) => commit({ autoElevation: e.target.checked, elevationMm: base - floor.elevationMm })} className="accent-blue-600"/></label>
+        <label className="flex items-center justify-between gap-2 text-2xs text-slate-600">Match nearby wall height<input type="checkbox" checked={obj.autoElevation} onChange={(e) => commit({ autoElevation: e.target.checked, elevationMm: base - floor.elevationMm })} className="accent-blue-600"/></label>
         {field("Eave height above level", (base-floor.elevationMm)/1000, (n) => commit({ autoElevation: false, elevationMm: n*1000 }), "m", -100)}
-        <p className="text-[10px] leading-4 text-slate-500">{obj.autoElevation
+        <p className="text-2xs leading-4 text-slate-500">{obj.autoElevation
           ? "Uses walls along the roof outline, or this level’s ceiling height if none match."
           : "Custom eave height on this level."}</p>
         {fitOutline && <button type="button"
@@ -137,7 +137,7 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
           onClick={() => commit({ ...exteriorOutlineFrame(fitOutline), autoElevation: true })}>
           Fit outline to walls
         </button>}
-        <label className="block space-y-1 text-[11px] text-slate-600">Finish<select aria-label="Roof finish" value={obj.finish} onChange={(e) => commit({ finish: e.target.value as RoofObject["finish"] })} className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
+        <label className="block space-y-1 text-2xs text-slate-600">Finish<select aria-label="Roof finish" value={obj.finish} onChange={(e) => commit({ finish: e.target.value as RoofObject["finish"] })} className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
           <option value="tiles">Roof tiles</option><option value="metal">Metal panels</option><option value="concrete">Concrete</option><option value="timber">Timber boards</option>
         </select></label>
         <ColorField label="Roof colour" value={obj.color} onChange={(color) => commit({ color })}/>
@@ -145,21 +145,21 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
       </> : <>
         <div><h4 className="mb-2 font-semibold text-slate-800">Type</h4><div className="grid grid-cols-3 gap-1">
           {(["auto", "terrace", "balcony"] as const).map((surfaceType) => <button key={surfaceType} aria-pressed={obj.surfaceType === surfaceType} onClick={() => commit({ surfaceType })}
-            className={`rounded-md border px-1 py-2 text-[10px] capitalize ${obj.surfaceType === surfaceType ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200"}`}>{surfaceType === "auto" ? `Auto (${name})` : surfaceType}</button>)}
+            className={`rounded-md border px-1 py-2 text-2xs capitalize ${obj.surfaceType === surfaceType ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200"}`}>{surfaceType === "auto" ? `Auto (${name})` : surfaceType}</button>)}
         </div></div>
         {field("Raised above level", obj.elevationMm/1000, (n) => commit({ elevationMm: n*1000 }))}
         <FloorTexturePicker textureId={obj.floorTextureId} onChange={(floorTextureId) => commit({ floorTextureId })}/>
         <ColorField label="Floor colour" value={obj.color} onChange={(color) => commit({ color })}/>
         <div className="space-y-3 border-t border-slate-100 pt-3"><h4 className="font-semibold text-slate-800">Railing</h4>
-          <label className="block space-y-1 text-[11px] text-slate-600">Style<select aria-label="Railing style" value={obj.railingStyle} onChange={(e) => commit({ railingStyle: e.target.value as TerraceObject["railingStyle"] })} className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
+          <label className="block space-y-1 text-2xs text-slate-600">Style<select aria-label="Railing style" value={obj.railingStyle} onChange={(e) => commit({ railingStyle: e.target.value as TerraceObject["railingStyle"] })} className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
             <option value="none">No railing</option><option value="glass">Frameless glass</option><option value="vertical-metal">Vertical metal</option><option value="horizontal-bars">Horizontal bars</option><option value="wood">Timber balusters</option><option value="solid">Solid parapet</option>
           </select></label>
           {obj.railingStyle !== "none" && <>
             {field("Railing height", obj.railingHeightMm/1000, (n) => commit({ railingHeightMm: n*1000 }), "m", 0.3, 2)}
-            <div className="flex gap-1">{[900,1000,1100].map((h) => <button key={h} aria-pressed={obj.railingHeightMm === h} onClick={() => commit({ railingHeightMm: h })} className={`flex-1 rounded border py-1 text-[10px] ${obj.railingHeightMm === h ? "border-blue-600 bg-blue-50 text-blue-700" : "border-slate-200"}`}>{(h/1000).toFixed(2)} m</button>)}</div>
+            <div className="flex gap-1">{[900,1000,1100].map((h) => <button key={h} aria-pressed={obj.railingHeightMm === h} onClick={() => commit({ railingHeightMm: h })} className={`flex-1 rounded border py-1 text-2xs ${obj.railingHeightMm === h ? "border-blue-600 bg-blue-50 text-blue-700" : "border-slate-200"}`}>{(h/1000).toFixed(2)} m</button>)}</div>
             <ColorField label="Railing colour" value={obj.railingColor} onChange={(railingColor) => commit({ railingColor })}/>
-            <div><p className="mb-2 text-[10px] text-slate-500">Toggle railing on each numbered edge</p><div className="flex flex-wrap gap-1">{obj.outline.map((_, i) => <button key={i} aria-label={`Railing edge ${i+1}`} aria-pressed={obj.railingEdges[i]} onClick={() => commit({ railingEdges: obj.outline.map((_, j) => i === j ? !obj.railingEdges[j] : obj.railingEdges[j] ?? true) })} className={`h-7 w-7 rounded border ${obj.railingEdges[i] ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-400"}`}>{i+1}</button>)}</div></div>
-            {!terraceHasRailing(obj, floor.elevationMm) && <p className="rounded bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">Railing appears from 45 cm above ground, or choose Balcony to show it at any height.</p>}
+            <div><p className="mb-2 text-2xs text-slate-500">Toggle railing on each numbered edge</p><div className="flex flex-wrap gap-1">{obj.outline.map((_, i) => <button key={i} aria-label={`Railing edge ${i+1}`} aria-pressed={obj.railingEdges[i]} onClick={() => commit({ railingEdges: obj.outline.map((_, j) => i === j ? !obj.railingEdges[j] : obj.railingEdges[j] ?? true) })} className={`h-7 w-7 rounded border ${obj.railingEdges[i] ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-400"}`}>{i+1}</button>)}</div></div>
+            {!terraceHasRailing(obj, floor.elevationMm) && <p className="rounded bg-amber-50 p-2 text-2xs leading-4 text-amber-800">Railing appears from 45 cm above ground, or choose Balcony to show it at any height.</p>}
           </>}
         </div>
       </>}
@@ -168,7 +168,7 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
         {field("Thickness", obj.height/1000, (n) => commit({ height: n*1000 }), "m", 0.02, 0.6)}
         <div className="grid grid-cols-2 gap-2">{field("Position X", obj.x/1000, (n) => commit({ x: n*1000 }), "m", -100000)}{field("Position Y", obj.y/1000, (n) => commit({ y: n*1000 }), "m", -100000)}</div>
         {field("Rotation", obj.rotation, (rotation) => commit({ rotation }), "°", -360, 360)}
-        <p className="text-[10px] leading-4 text-slate-400">Drag the outline to move. In 2D, drag corner handles to reshape. In 3D, use G to move, R to rotate and S to scale.</p>
+        <p className="text-2xs leading-4 text-slate-400">Drag the outline to move. In 2D, drag corner handles to reshape. In 3D, use G to move, R to rotate and S to scale.</p>
       </div>
     </fieldset>
   </div>;

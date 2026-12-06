@@ -52,9 +52,9 @@ export function CompassOverlay({
           ref={roseRef}
           className="absolute inset-[9px] origin-center transition-transform duration-100"
         >
-          <span className="absolute left-1/2 top-0 -translate-x-1/2 text-[10px] font-extrabold leading-none text-rose-700">N</span>
+          <span className="absolute left-1/2 top-0 -translate-x-1/2 text-2xs font-extrabold leading-none text-rose-700">N</span>
           <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[8px] font-bold leading-none text-slate-500">E</span>
-          <span className="absolute bottom-0 left-1/2 -translate-x-1/2 text-[10px] font-extrabold leading-none text-slate-600">S</span>
+          <span className="absolute bottom-0 left-1/2 -translate-x-1/2 text-2xs font-extrabold leading-none text-slate-600">S</span>
           <span className="absolute left-0 top-1/2 -translate-y-1/2 text-[8px] font-bold leading-none text-slate-500">W</span>
           <svg aria-hidden="true" viewBox="0 0 36 36" className="absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2">
             <path d="M18 2 24 18 18 15 12 18Z" fill="#E11D48" />

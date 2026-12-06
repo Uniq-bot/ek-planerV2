@@ -233,7 +233,7 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
         <button type="button" onClick={onExit} aria-label="Back to orbit"
           className="pointer-events-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-3 text-xs font-semibold text-slate-900 shadow-md transition-colors hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400">
           <ArrowLeft aria-hidden="true" className="size-3.5" /> Back to orbit
-          <kbd className="ml-1 hidden rounded border border-slate-200 bg-slate-100 px-1 py-0.5 text-[10px] text-slate-500 sm:inline">Esc</kbd>
+          <kbd className="ml-1 hidden rounded border border-slate-200 bg-slate-100 px-1 py-0.5 text-2xs text-slate-500 sm:inline">Esc</kbd>
         </button>
       </div>
       <div className="pointer-events-none absolute inset-x-3 bottom-3 sm:inset-x-auto sm:bottom-4 sm:left-4">
@@ -241,7 +241,7 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
           className="pointer-events-auto flex w-fit max-w-full flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white/95 p-2.5 text-xs text-slate-800 shadow-sm backdrop-blur">
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="ml-1 text-[10px] font-medium text-slate-600">Floor</span>
+              <span className="ml-1 text-2xs font-medium text-slate-600">Floor</span>
               <span className="relative flex min-w-32 items-center">
                 <Layers aria-hidden="true" className="pointer-events-none absolute left-2 size-3.5 text-slate-600" />
                 <select value={floorId} className="min-h-8 w-full appearance-none rounded-lg border border-slate-200 bg-slate-50 py-1 pl-7 pr-7 text-slate-900 focus-visible:outline-2 focus-visible:outline-sky-400"
@@ -274,7 +274,7 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
               )}
             </div>
           )}
-          <p className="px-1 text-[11px] text-slate-600">
+          <p className="px-1 text-2xs text-slate-600">
             WASD or arrows to walk · {mouseLocked ? "Move mouse to look · Esc to unlock" : "Drag to look"}
           </p>
         </div>

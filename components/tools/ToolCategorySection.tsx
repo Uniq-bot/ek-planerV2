@@ -75,7 +75,7 @@ export function ToolCategorySection({
               <TooltipContent side="right" className="flex items-center gap-2">
                 <span>{tool.name}</span>
                 {shortcutDisplay && (
-                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200 border border-slate-700">
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-2xs text-slate-200 border border-slate-700">
                     {shortcutDisplay}
                   </kbd>
                 )}
@@ -91,9 +91,9 @@ export function ToolCategorySection({
     <Collapsible.Root
       open={open}
       onOpenChange={setOpen}
-      className="border-b border-slate-100 py-2 last:border-b-0"
+      className="mx-2 mb-1 rounded-lg last:mb-0"
     >
-      <Collapsible.Trigger className="flex w-full items-center justify-between px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800 cursor-pointer select-none">
+      <Collapsible.Trigger className="flex min-h-9 w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 cursor-pointer select-none">
         <span>{category.label}</span>
         {open ? (
           <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
@@ -102,7 +102,7 @@ export function ToolCategorySection({
         )}
       </Collapsible.Trigger>
 
-      <Collapsible.Content className="mt-1 flex flex-col gap-0.5 px-2">
+      <Collapsible.Content className="mb-2 mt-1 flex flex-col gap-0.5 px-0.5">
         {category.tools.map((tool) => {
           const Icon = icons[tool.id];
           const isActive = activeTool === tool.id;
@@ -114,9 +114,9 @@ export function ToolCategorySection({
               onClick={() => setActiveTool(tool.id)}
               aria-pressed={isActive}
               className={cn(
-                "group flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs transition-colors cursor-pointer text-left",
+                "group flex min-h-9 w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs transition-colors cursor-pointer text-left",
                 isActive
-                  ? "bg-blue-50 text-blue-700 font-medium ring-1 ring-blue-200"
+                  ? "bg-blue-50 text-blue-800 font-medium"
                   : "text-slate-700 hover:bg-slate-100/80 hover:text-slate-900"
               )}
             >
@@ -136,7 +136,7 @@ export function ToolCategorySection({
               {shortcutDisplay && (
                 <kbd
                   className={cn(
-                    "ml-2 shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] leading-none",
+                    "ml-2 shrink-0 rounded border px-1.5 py-0.5 font-mono text-2xs leading-none",
                     isActive
                       ? "border-blue-200 bg-white text-blue-700"
                       : "border-slate-200 bg-slate-50 text-slate-500"
@@ -155,12 +155,12 @@ export function ToolCategorySection({
                 <div className="font-medium text-white flex items-center justify-between gap-2">
                   <span>{tool.name}</span>
                   {shortcutDisplay && (
-                    <span className="font-mono text-[10px] text-slate-300">
+                    <span className="font-mono text-2xs text-slate-300">
                       {shortcutDisplay}
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-[10px] text-slate-300 leading-snug">
+                <p className="mt-0.5 text-2xs text-slate-300 leading-snug">
                   {tool.description}
                 </p>
               </TooltipContent>

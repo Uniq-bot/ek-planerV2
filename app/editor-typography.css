@@ -1,0 +1,23 @@
+/* Rem-based editor type scale: respect browser font preferences and keep
+   dense metadata distinct from the main controls. */
+:root {
+  --text-2xs: clamp(0.75rem, 0.72rem + 0.11vw, 0.8125rem);
+  --text-xs: clamp(0.8125rem, 0.78rem + 0.15vw, 0.875rem);
+  --text-xs--line-height: 1.4;
+  --text-sm: clamp(0.875rem, 0.84rem + 0.16vw, 0.9375rem);
+  --text-sm--line-height: 1.45;
+}
+
+.text-2xs {
+  font-size: var(--text-2xs);
+  line-height: var(--tw-leading, 1.36);
+}
+
+/* Avoid magnifying the whole workspace when focusing text on iOS. */
+@media (width < 40rem) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  textarea,
+  select {
+    font-size: 1rem;
+  }
+}

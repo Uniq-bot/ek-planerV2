@@ -25,9 +25,9 @@ export function CanvasGuidance({ empty, drawing }: { empty: boolean; drawing: bo
     </div>
   );
 
-  if (drawing) return null;
+  if (drawing || (idle && !selectedCount)) return null;
   const hint = idle
-    ? selectedCount ? `${selectedCount} selected · Drag to move · Shift-click to add to selection` : "Select an object to edit · Space + drag to pan · Scroll to zoom"
+    ? `${selectedCount} selected · Drag to move · Shift-click to add to selection`
     : tool.interaction === "box" ? "Click the first corner, then the opposite corner"
     : tool.interaction === "two-point" ? "Click a start point, then an end point · Type a length for precision"
     : tool.interaction === "polyline" ? "Click to add corners · Enter to finish"
@@ -36,7 +36,7 @@ export function CanvasGuidance({ empty, drawing }: { empty: boolean; drawing: bo
 
   return (
     <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
-      <div className="flex max-w-full items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-[11px] text-slate-500 shadow-sm">
+      <div className="flex max-w-full items-center gap-2 rounded-lg border border-slate-200/70 bg-white/95 px-3 py-2 text-2xs text-slate-600 shadow-xs">
         <MousePointer2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
         <span className="min-w-0"><strong className="mr-2 font-semibold text-slate-800">{tool.name}</strong>{hint}</span>
         {!idle && <button type="button" onClick={() => setActiveTool("select")} className="pointer-events-auto shrink-0 rounded border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-50">Done</button>}

@@ -403,7 +403,7 @@ function ObjectTransformPanel({
   ];
   const modeButtons = allModeButtons.filter((button) => !isOpening || button.mode !== "rotate");
   const numericField = (field: TransformField, label: string, unit: "m" | "°", disabled = false) => (
-    <label key={field} className="min-w-0 text-[10px] font-medium text-slate-500">
+    <label key={field} className="min-w-0 text-2xs font-medium text-slate-500">
       {label}
       <span className="relative mt-1 block">
         <input
@@ -429,10 +429,10 @@ function ObjectTransformPanel({
   );
 
   return (
-    <div className="pointer-events-auto absolute right-3 top-[6.25rem] z-20 w-[276px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur">
+    <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-20 max-h-[62%] overflow-y-auto rounded-xl border border-slate-200 bg-white/95 p-3 sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-[6.25rem] sm:w-[18rem] shadow-lg backdrop-blur">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">3D object</div>
+          <div className="text-2xs font-semibold uppercase tracking-[0.12em] text-slate-400">3D object</div>
           <div className="mt-0.5 truncate text-sm font-semibold text-slate-800">{object.name || "Object"}</div>
         </div>
         <div className="flex items-center gap-1">
@@ -458,7 +458,7 @@ function ObjectTransformPanel({
         ))}
       </div>
       <div className="mt-3">
-        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{isOpening ? "Opening position" : "Position"}</div>
+        <div className="mb-1.5 text-2xs font-semibold uppercase tracking-wide text-slate-400">{isOpening ? "Opening position" : "Position"}</div>
         <div className={`grid ${isOpening ? "grid-cols-2" : "grid-cols-3"} gap-2`}>
           {numericField("x", isOpening ? "Along wall" : "X", "m")}
           {numericField("y", isOpening ? "Sill" : "Y", "m")}
@@ -466,7 +466,7 @@ function ObjectTransformPanel({
         </div>
       </div>
       <div className="mt-3">
-        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Size</div>
+        <div className="mb-1.5 text-2xs font-semibold uppercase tracking-wide text-slate-400">Size</div>
         <div className={`grid ${isOpening ? "grid-cols-2" : "grid-cols-3"} gap-2`}>
           {numericField("width", isOpening ? "Width" : "X", "m")}
           {numericField("height", isOpening ? "Height" : "Y", "m", object.type === "stairs")}
@@ -474,10 +474,10 @@ function ObjectTransformPanel({
         </div>
       </div>
       {!isOpening && <div className="mt-3 grid grid-cols-[1fr_2fr] items-end gap-2">
-        <div className="pb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Rotation</div>
+        <div className="pb-2 text-2xs font-semibold uppercase tracking-wide text-slate-400">Rotation</div>
         {numericField("rotation", "Y", "°")}
       </div>}
-      <p className="mt-2 text-[10px] leading-4 text-slate-400">{isOpening ? "Move along its wall or resize the opening. Ctrl+Z undoes edits." : "G move · R rotate · S scale · Ctrl+Z undo. Drag handles or enter values in metres."}</p>
+      <p className="mt-2 text-2xs leading-4 text-slate-400">{isOpening ? "Move along its wall or resize the opening. Ctrl+Z undoes edits." : "G move · R rotate · S scale · Ctrl+Z undo. Drag handles or enter values in metres."}</p>
     </div>
   );
 }
@@ -1326,9 +1326,9 @@ export function Viewer3DWorkspace() {
       />}
 
       {!walking && selectedObject && (isExteriorObject(selectedObject) || selectedObject.type === "fence") && (
-        <aside className="absolute right-3 top-16 bottom-20 z-20 w-[292px] overflow-y-auto rounded-xl border border-slate-200 bg-white/95 shadow-lg backdrop-blur">
+        <aside className="absolute inset-x-3 bottom-3 z-20 max-h-[62%] overflow-y-auto sm:inset-x-auto sm:right-3 sm:top-16 sm:bottom-20 sm:max-h-none sm:w-[18rem] rounded-xl border border-slate-200 bg-white/95 shadow-lg backdrop-blur">
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white p-2">
-            <div className="flex gap-1">{(["translate", "rotate", "scale"] as const).map((mode) => <button key={mode} aria-pressed={transformMode === mode} onClick={() => setTransformMode(mode)} className={`rounded px-2 py-1.5 text-[10px] capitalize ${transformMode === mode ? "bg-blue-50 text-blue-700" : "text-slate-500"}`}>{mode === "translate" ? "Move" : mode}</button>)}</div>
+            <div className="flex gap-1">{(["translate", "rotate", "scale"] as const).map((mode) => <button key={mode} aria-pressed={transformMode === mode} onClick={() => setTransformMode(mode)} className={`rounded px-2 py-1.5 text-2xs capitalize ${transformMode === mode ? "bg-blue-50 text-blue-700" : "text-slate-500"}`}>{mode === "translate" ? "Move" : mode}</button>)}</div>
             <button aria-label="Close selection" onClick={() => setSelectedObjectId(null)} className="px-2 text-slate-500">×</button>
           </div>
           {selectedObject.type === "fence" ? <FenceProperties object={selectedObject} in3D /> : <ExteriorProperties object={selectedObject} in3D />}
@@ -1349,13 +1349,13 @@ export function Viewer3DWorkspace() {
       )}
       {!walking && <>
       {!selectedObject && (
-        <div className="pointer-events-none absolute right-3 top-[6.25rem] z-20 w-[276px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white/90 p-3 text-xs text-slate-600 shadow-sm backdrop-blur">
+        <div className="pointer-events-none absolute right-3 top-[6.25rem] z-20 hidden w-[276px] sm:block max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white/90 p-3 text-xs text-slate-600 shadow-sm backdrop-blur">
           <div className="font-semibold text-slate-800">Edit in 3D</div>
           <p className="mt-1 leading-5">Select a wall or object, then use G to move, R to rotate, S to scale, or Delete to remove it. Ctrl+Z undoes changes.</p>
         </div>
       )}
 
-      <div className="pointer-events-none absolute left-3 top-[4rem] z-20 flex flex-col items-start gap-1.5 sm:top-3">
+      <div className="pointer-events-none absolute left-3 top-[5.75rem] z-20 flex flex-col items-start gap-1.5 sm:top-3">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" aria-label="Focus on a floor"
@@ -1393,7 +1393,7 @@ export function Viewer3DWorkspace() {
                 <span className="w-4 shrink-0">{command.roomId === room.id && <Check className="h-3 w-3" />}</span>
                 <span className="min-w-0">
                   <span className="block truncate">{room.label}</span>
-                  <span className="block truncate text-[10px] text-slate-500">{floors.find((floor) => floor.id === room.floorId)?.name}</span>
+                  <span className="block truncate text-2xs text-slate-500">{floors.find((floor) => floor.id === room.floorId)?.name}</span>
                 </span>
               </DropdownMenuItem>
             ))}
@@ -1416,7 +1416,7 @@ export function Viewer3DWorkspace() {
             <DropdownMenuCheckboxItem checked={showGroundPlatform} onCheckedChange={setShowGroundPlatform}
               onSelect={(event) => event.preventDefault()}>Ground platform</DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
-            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-500">Visible levels</div>
+            <div className="px-2.5 py-1.5 text-2xs font-semibold text-slate-500">Visible levels</div>
             {sortedFloors.map((floor) => (
               <DropdownMenuCheckboxItem key={floor.id} checked={visibleFloorIds.includes(floor.id)}
                 onCheckedChange={(checked) => {
@@ -1639,13 +1639,13 @@ export function Viewer3DWorkspace() {
         </div>
       </div>
 
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-md border border-slate-200 bg-white/90 px-2.5 py-1.5 text-[11px] text-slate-600 shadow-sm">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-md border border-slate-200 bg-white/90 px-2.5 py-1.5 text-2xs text-slate-600 shadow-sm">
         <span className="font-medium text-slate-800">{scene.floorName}</span>
         <span className="mx-2 text-slate-300">·</span>
         {freePlacement ? "Free placement" : "3D editor"}
       </div>
 
-      <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-md bg-slate-900/75 px-2.5 py-1.5 text-[10px] text-white/90">
+      <div className="pointer-events-none absolute bottom-3 right-3 z-10 hidden rounded-md bg-slate-900/75 sm:block px-2.5 py-1.5 text-2xs text-white/90">
         Drag to orbit · Right-drag to pan · Scroll to zoom
       </div>
       </>}
