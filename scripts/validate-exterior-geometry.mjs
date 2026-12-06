@@ -43,6 +43,14 @@ try {
     }
   }
   for(const roofStyle of ["flat-concrete","timber-deck","pergola"]) assert.ok(roofSurfaceFacets({...roof,roofStyle}).flat().every((p)=>p.height===0));
+  const {buildHouse,houseDefaults}=await import(pathToFileURL(compile("lib/house/houseBuilder.ts")).href);
+  const {roofLocalCutout,exteriorLocalOutline}=await import(pathToFileURL(compile("lib/geometry/exterior.ts")).href);
+  const houseRoof=buildHouse(houseDefaults("farmhouse")).objects.find(o=>o.id==="house-main-gable");
+  assert.equal(houseRoof.ridgeAxis,"x");
+  assert.equal(houseRoof.cutout.length,4);
+  close(area(houseRoof), polygonAreaMm2(exteriorLocalOutline(houseRoof))-polygonAreaMm2(roofLocalCutout(houseRoof)));
+  const deep=roofProfile({...houseRoof,width:3000,depth:9000});
+  assert.ok(deep.heightAt({x:0,y:0})>deep.heightAt({x:0,y:3000}));
   const triangle={...createExteriorObject("roof",[{x:0,y:0},{x:6000,y:0},{x:3000,y:4000}],"ground"),overhangMm:0};
   close(area(triangle),12e6);
   const concave={...createExteriorObject("roof",[{x:0,y:0},{x:6000,y:0},{x:6000,y:2000},{x:2000,y:2000},{x:2000,y:5000},{x:0,y:5000}],"ground"),overhangMm:0};

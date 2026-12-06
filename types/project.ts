@@ -55,7 +55,17 @@ export interface PlanReferenceImage {
   visible: boolean;
 }
 
+export interface SunStudySettings {
+  latitude: number;
+  longitude: number;
+  utcOffsetHours: number;
+  date: string;
+  time: string;
+  northRotationDeg: number;
+}
+
 export interface ProjectSettings {
+  sunStudy?: SunStudySettings;
   unit: MeasurementUnit;
   gridSizeMm: number;
   showGrid: boolean;

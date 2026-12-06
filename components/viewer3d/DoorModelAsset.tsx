@@ -13,6 +13,7 @@ interface DoorModelObjectProps {
   widthMm: number;
   heightMm: number;
   depthMm: number;
+  liftMm?: number;
 }
 
 export function DoorModelObject({
@@ -22,6 +23,7 @@ export function DoorModelObject({
   widthMm,
   heightMm,
   depthMm,
+  liftMm = 0,
 }: DoorModelObjectProps) {
   const { scene } = useGLTF(modelPath, "/draco/", true);
   const fittedModel = useMemo(() => {
@@ -33,14 +35,14 @@ export function DoorModelObject({
     orientedModel.add(upAxisModel);
     orientedModel.updateMatrixWorld(true);
 
-    const bounds = new Box3().setFromObject(orientedModel);
+    const bounds = new Box3().setFromObject(orientedModel, true);
     if (bounds.isEmpty()) return new Group();
 
     const size = bounds.getSize(new Vector3());
     const center = bounds.getCenter(new Vector3());
-    const targetWidth = Math.max(0.2, widthMm) / 1000;
-    const targetHeight = Math.max(0.2, heightMm) / 1000;
-    const targetDepth = Math.max(0.04, depthMm) / 1000;
+    const targetWidth = Math.max(1, widthMm) / 1000;
+    const targetHeight = Math.max(1, heightMm) / 1000;
+    const targetDepth = Math.max(1, depthMm) / 1000;
     const safeSize = {
       x: Math.max(size.x, 0.001),
       y: Math.max(size.y, 0.001),
@@ -55,7 +57,7 @@ export function DoorModelObject({
     fitted.scale.set(scale.x, scale.y, scale.z);
     fitted.position.set(
       -center.x * scale.x,
-      -bounds.min.y * scale.y,
+      liftMm / 1000 - bounds.min.y * scale.y,
       -center.z * scale.z
     );
     orientedModel.traverse((object) => {
@@ -66,7 +68,7 @@ export function DoorModelObject({
     });
     fitted.add(orientedModel);
     return fitted;
-  }, [depthMm, heightMm, modelRotationDeg, modelUpAxis, scene, widthMm]);
+  }, [depthMm, heightMm, liftMm, modelRotationDeg, modelUpAxis, scene, widthMm]);
 
   return <primitive object={fittedModel} dispose={null} />;
 }

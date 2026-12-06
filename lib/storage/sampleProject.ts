@@ -476,3 +476,25 @@ export function createLinenBedroomProject(): ProjectData {
   add("pouf", "boucle-ottoman", 3630, 1560);
   return project;
 }
+
+/** A warm, fully editable library lounge, with a separate reading corner and a clear entry path. */
+export function createJuniperReadingRoomProject(): ProjectData {
+  const { project, add } = buildCollectionRoom({
+    name: "Juniper Reading Room", prefix: "juniper", width: 6200, depth: 4820, height: 2820,
+    category: "living", wall: "#DED2BE", accent: "#516451", floorTexture: "diagonal-parquet",
+    windowWidth: 2760, windowHeight: 1740, windowSill: 620, windowOffset: 160,
+    windowStyle: "window-steel-gallery",
+  });
+  add("rug", "washed-rug", 3270, 2520, 0, 1, 8, { width: 3750, depth: 2620 });
+  add("library", "juniper-library", 3200, 4500);
+  add("sofa", "linen-sofa", 5350, 2650, -90, .92);
+  add("reading-chair", "ember-reading-chair", 1450, 3110, 61);
+  add("guest-chair", "cane-lounge-chair", 1720, 1560, 114);
+  add("low-table", "walnut-plinth-table", 3310, 2580, 90, .82);
+  add("floor-lamp", "black-reading-lamp", 1050, 3900, -30);
+  add("pouf", "boucle-ottoman", 2300, 3480, -15, .95);
+  add("framed-art", "gallery-abstract", 6070, 2590, -90, .92, 1460);
+  add("tall-plant", "rhyzome-plant", 5400, 4250, 15, .94);
+  add("reading-plant", "pothos-plant", 905, 1290, 12, .7);
+  return project;
+}

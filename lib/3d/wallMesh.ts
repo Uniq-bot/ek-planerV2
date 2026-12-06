@@ -331,13 +331,15 @@ export function wallWithEmbeddedSlabEdges(wall: SceneWall): SceneWall {
     heightMm: wall.heightMm + floorExtensionMm + ceilingExtensionMm,
     openings: floorExtensionMm === 0
       ? wall.openings
-      : wall.openings.map((opening) => ({
-          ...opening,
-          // Floor-level openings continue through the added wall base; raised
-          // openings keep their saved world elevation after the wall moves down.
-          sillFromWallBaseMm: opening.sillFromWallBaseMm > 0
-            ? opening.sillFromWallBaseMm + floorExtensionMm
-            : 0,
-        })),
+      : wall.openings.map((opening) => {
+          // Doorways and open passages can cut through the extra wall below the
+          // floor, but their head must still line up with the installed door.
+          const throughBase = opening.sillFromWallBaseMm <= 0 && opening.type !== "window";
+          return {
+            ...opening,
+            sillFromWallBaseMm: throughBase ? 0 : opening.sillFromWallBaseMm + floorExtensionMm,
+            heightMm: opening.heightMm + (throughBase ? floorExtensionMm : 0),
+          };
+        }),
   };
 }

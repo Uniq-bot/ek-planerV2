@@ -1,6 +1,6 @@
 import { type PlanObject, type Point2D, type RoofObject, type RoofStyle, type TerraceObject } from "@/types/objects";
 import type { ProjectFloor } from "@/types/project";
-import { rectanglePolygon } from "./floorOpening";
+import { pointInPolygon, rectanglePolygon } from "./floorOpening";
 import { rotatePoint } from "./math";
 
 export const ROOF_STYLES: { id: RoofStyle; name: string; description: string; finish: RoofObject["finish"]; color: string }[] = [
@@ -15,6 +15,13 @@ export const ROOF_STYLES: { id: RoofStyle; name: string; description: string; fi
 
 export function exteriorLocalOutline(object: RoofObject | TerraceObject): Point2D[] {
   return object.outline.map((point) => ({
+    x: point.x * object.width * (object.flippedX ? -1 : 1),
+    y: point.y * object.depth * (object.flippedY ? -1 : 1),
+  }));
+}
+
+export function roofLocalCutout(object: RoofObject): Point2D[] {
+  return (object.cutout ?? []).map(point => ({
     x: point.x * object.width * (object.flippedX ? -1 : 1),
     y: point.y * object.depth * (object.flippedY ? -1 : 1),
   }));
@@ -44,23 +51,50 @@ export function exteriorBoxPoints(a: Point2D, b: Point2D): Point2D[] {
   return rectanglePolygon((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(a.x - b.x), Math.abs(a.y - b.y), 0);
 }
 
-/** Auto roofs sit above the whole building, independently of the floor currently being edited. */
-export function buildingTopElevation(objects: PlanObject[], floors: ProjectFloor[], activeFloorId: string): number {
-  const tops = objects.flatMap((object) => {
-    if (object.type !== "wall" && (object.type !== "room" || object.manualFloor)) return [];
-    const floor = floors.find((candidate) => candidate.id === (object.floorId ?? activeFloorId));
-    if (!floor) return [];
-    return [floor.elevationMm + object.elevationMm + (object.type === "wall" ? object.height : floor.defaultCeilingHeightMm) + floor.ceilingThicknessMm];
+/** Match walls to the drawn roof edge, not to unrelated structures on the lot. */
+function roofSupports(roof: RoofObject, objects: PlanObject[]) {
+  const perimeter = exteriorWorldOutline(roof);
+  return objects.filter((object) => {
+    if (object.type !== "wall" || !object.visible) return false;
+    const angle = object.rotation * Math.PI / 180;
+    const wx = Math.cos(angle), wy = Math.sin(angle);
+    return perimeter.some((a, i) => {
+      const b = perimeter[(i + 1) % perimeter.length];
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length < 1) return false;
+      const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+      if (Math.abs(wx * uy - wy * ux) > 0.04) return false;
+      const dx = object.x - a.x, dy = object.y - a.y;
+      if (Math.abs(dx * uy - dy * ux) > object.depth / 2 + 120) return false;
+      const center = dx * ux + dy * uy;
+      const half = object.width * Math.abs(wx * ux + wy * uy) / 2;
+      const overlap = Math.min(length, center + half) - Math.max(0, center - half);
+      return overlap >= Math.min(length, object.width, 250) * 0.8;
+    });
   });
-  // A slab-only upper floor is already the top of the building.
-  tops.push(...floors.filter((floor) => floor.slabSourceFloorId).map((floor) => floor.elevationMm));
-  const active = floors.find((floor) => floor.id === activeFloorId) ?? floors[0];
-  return tops.length ? Math.max(...tops) : (active?.elevationMm ?? 0) + (active?.defaultCeilingHeightMm ?? 2700);
 }
 
 export function exteriorBaseElevation(object: RoofObject | TerraceObject, objects: PlanObject[], floors: ProjectFloor[], activeFloorId: string): number {
-  if (object.type === "roof" && object.autoElevation) return buildingTopElevation(objects, floors, activeFloorId);
-  return (floors.find((floor) => floor.id === (object.floorId ?? activeFloorId))?.elevationMm ?? 0) + object.elevationMm;
+  const stableFloor = floors.find((floor) => floor.id === object.floorId) ?? floors[0];
+  if (object.type === "roof" && object.autoElevation) {
+    const tops = roofSupports(object, objects).flatMap((wall) => {
+      const floor = floors.find((floor) => floor.id === wall.floorId) ?? floors[0];
+      return floor ? [floor.elevationMm + wall.elevationMm + wall.height] : [];
+    });
+    if (tops.length) return Math.max(...tops);
+    return (stableFloor?.elevationMm ?? 0) + (stableFloor?.defaultCeilingHeightMm ?? 2700);
+  }
+  const floor = floors.find((floor) => floor.id === (object.floorId ?? activeFloorId));
+  return (floor?.elevationMm ?? 0) + object.elevationMm;
+}
+
+/** The terrace mesh extends downward from its saved elevation. Use the top of
+ * the highest visible platform at the stamp anchor, not the slab underside. */
+export function terracePlacementElevation(point: Point2D, visibleFloorObjects: PlanObject[]): number | undefined {
+  return visibleFloorObjects.reduce<number | undefined>((height, object) => {
+    if (object.type !== "terrace" || !object.visible || !pointInPolygon(point, exteriorWorldOutline(object))) return height;
+    return height === undefined ? object.elevationMm : Math.max(height, object.elevationMm);
+  }, undefined);
 }
 
 export function terraceKind(object: TerraceObject, floorElevationMm = 0): "terrace" | "balcony" {

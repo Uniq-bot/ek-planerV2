@@ -48,7 +48,7 @@ function RoofMesh({ object }: { object:RoofObject }) {
   const metal=object.finish === "metal";
   return <>
     <mesh castShadow receiveShadow><primitive object={surface} attach="geometry" dispose={null}/><meshStandardMaterial color={object.color} map={texture} roughness={metal?0.38:0.85} metalness={metal?0.45:0} side={DoubleSide}/></mesh>
-    {["gable","shed","metal-sheet"].includes(object.roofStyle) && <mesh castShadow receiveShadow><primitive object={infill} attach="geometry" dispose={null}/><meshStandardMaterial color="#dedbd4" roughness={0.85} side={DoubleSide}/></mesh>}
+    {(["gable","shed","metal-sheet"].includes(object.roofStyle) || (object.autoElevation && object.roofStyle === "hip")) && <mesh castShadow receiveShadow><primitive object={infill} attach="geometry" dispose={null}/><meshStandardMaterial color="#dedbd4" roughness={0.85} side={DoubleSide}/></mesh>}
     <mesh castShadow receiveShadow><primitive object={edges} attach="geometry" dispose={null}/><meshStandardMaterial color={object.edgeColor} roughness={0.7} side={DoubleSide}/></mesh>
   </>;
 }

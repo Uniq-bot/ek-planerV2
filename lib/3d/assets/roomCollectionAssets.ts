@@ -8,7 +8,7 @@ function local(
   const modelPath = `/models/furniture/room-collection/${id}.glb`;
   return {
     id, name, objectTypes: [type], subcategory: id,
-    category: type === "bed" || type === "wardrobe" ? "bedroom" : type === "lamp" ? "lighting" : "living",
+    category: id === "juniper-library" ? "living" : type === "bed" || type === "wardrobe" ? "bedroom" : type === "lamp" ? "lighting" : "living",
     defaultDimensionsMm: { width, depth, height }, placementSettings: { elevationMm },
     shape, material, color, explicitAssetOnly: true, status: "installed", defaultScale: [1, 1, 1],
     thumbnail: `/models/furniture/previews/${id}.svg`, modelPath,
@@ -18,6 +18,8 @@ function local(
 }
 
 export const ROOM_COLLECTION_ASSETS: readonly FurnitureAsset[] = [
+  local("juniper-library", "Walnut library wall", "wardrobe", [2590, 407, 2220], "wood", "#704632"),
+  local("ember-reading-chair", "Ember reading chair", "chair", [875, 805, 925], "fabric", "#A85843", "rounded"),
   local("gallery-sofa", "Stone upholstered sofa", "sofa", [3070, 960, 925], "fabric", "#C9C8C0", "rounded"),
   local("ivory-barrel-chair", "Ivory barrel chair", "chair", [765, 747, 850], "fabric", "#E9E2D3", "rounded"),
   local("walnut-plinth-table", "Walnut table with dried grasses", "table", [1720, 790, 1070], "wood", "#97603A"),

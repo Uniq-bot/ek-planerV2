@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import { ALL_TOOLS, TOOL_CATEGORIES, type ToolDefinition } from "@/types/tools";
 import { TOOL_ICONS } from "@/lib/tools/toolIcons";
+import { useAccount } from "@/components/auth/AccountProvider";
 import { exportProjectAsJson } from "@/lib/export/exportJson";
 import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
@@ -55,6 +56,8 @@ function getCategoryLabel(tool: ToolDefinition): string {
 }
 
 function ToolSearchContent({ onClose }: { onClose: () => void }) {
+  const { account, checkFileAccess } = useAccount();
+  const isArchitect = account?.role === "ARCHITECT";
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -127,32 +130,36 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
             showWallDimensions: !project.settings.showWallDimensions,
           }),
       },
-      {
-        kind: "action",
-        id: "act-export-png",
-        name: "Export Canvas as PNG",
-        categoryLabel: "Export",
-        description: "Download high-resolution PNG snapshot of floor plan",
-        icon: Download,
-        run: () => {
-          if (stageRef) {
-            exportStageAsPng(stageRef, project.name);
-            toast.success("Exported floor plan as PNG");
-          }
+      ...(isArchitect ? [
+        {
+          kind: "action",
+          id: "act-export-png",
+          name: "Export Canvas as PNG",
+          categoryLabel: "Export",
+          description: "Download high-resolution PNG snapshot of floor plan",
+          icon: Download,
+          run: async () => {
+            if (!await checkFileAccess("ARCHITECT")) return;
+            if (stageRef) {
+              exportStageAsPng(stageRef, project.name);
+              toast.success("Exported floor plan as PNG");
+            }
+          },
         },
-      },
-      {
-        kind: "action",
-        id: "act-export-json",
-        name: "Export Project as JSON",
-        categoryLabel: "Export",
-        description: "Download project JSON file",
-        icon: Download,
-        run: () => {
-          exportProjectAsJson(project);
-          toast.success("Exported project JSON");
-        },
-      },
+        {
+          kind: "action",
+          id: "act-export-json",
+          name: "Export Project as JSON",
+          categoryLabel: "Export",
+          description: "Download project JSON file",
+          icon: Download,
+          run: async () => {
+            if (!await checkFileAccess("ARCHITECT")) return;
+            exportProjectAsJson(project);
+            toast.success("Exported project JSON");
+          },
+        }
+      ] satisfies QuickActionEntry[] : []),
       {
         kind: "action",
         id: "act-help",
@@ -165,6 +172,8 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
       },
     ],
     [
+      isArchitect,
+      checkFileAccess,
       fitToScreen,
       project,
       setShortcutsDialogOpen,

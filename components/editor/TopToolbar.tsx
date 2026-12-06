@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import {
   AlertCircle,
+  House,
   Check,
   ChevronDown,
   Download,
@@ -26,7 +27,11 @@ import {
 import { toast } from "sonner";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { exportProjectAsJson } from "@/lib/export/exportJson";
-import { createGardenHouseProject, createGalleryLoungeProject, createLinenBedroomProject, createSunlitLoungeProject } from "@/lib/storage/sampleProject";
+import { createGardenHouseProject, createGalleryLoungeProject, createJuniperReadingRoomProject, createLinenBedroomProject, createSunlitLoungeProject } from "@/lib/storage/sampleProject";
+import { useAccount } from "@/components/auth/AccountProvider";
+import { AccountControls } from "@/components/auth/AccountControls";
+import { SharePlanDialog, SharedPlansDialog } from "./PlanShareDialogs";
+import { HouseBuilderDialog } from "./HouseBuilderDialog";
 import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
@@ -104,6 +109,8 @@ function FloorDimensionInput({
 export type WorkspaceMode = "2d" | "3d";
 
 const INTERIOR_TEMPLATES = [
+  { name: "Juniper Reading Room", description: "A juniper-green feature wall, walnut library, and an ember-coloured reading chair.",
+    preview: "/models/furniture/previews/juniper-library.svg", create: createJuniperReadingRoomProject },
   { name: "Gallery Lounge", description: "Stone upholstery, ivory barrel chairs and tall black-framed glazing.",
     preview: "/models/furniture/previews/gallery-sofa.svg", create: createGalleryLoungeProject },
   { name: "Linen & Oak Bedroom", description: "A slatted oak bed, a sage wall and matching nightstands.",
@@ -119,13 +126,18 @@ export function TopToolbar({
   workspaceMode: WorkspaceMode;
   onWorkspaceModeChange: (mode: WorkspaceMode) => void;
 }) {
+  const { account, setPrompt, checkFileAccess } = useAccount();
+  const isArchitect = account?.role === "ARCHITECT";
+  const isClient = account?.role === "CLIENT";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const referenceFileInputRef = useRef<HTMLInputElement | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
+  const [sharedPlansOpen, setSharedPlansOpen] = useState(false);
   const [floorCreationOpen, setFloorCreationOpen] = useState(false);
   const [floorSettingsOpen, setFloorSettingsOpen] = useState(false);
+  const [houseOpen, setHouseOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [pendingInterior, setPendingInterior] = useState<(typeof INTERIOR_TEMPLATES)[number] | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
@@ -149,6 +161,7 @@ export function TopToolbar({
   const addFloor = useProjectStore((s) => s.addFloor);
   const patchFloor = useProjectStore((s) => s.patchFloor);
 
+  const freePlacement = useEditorStore((s) => s.freePlacement);
   const zoom = useEditorStore((s) => s.zoom);
   const zoomByFactor = useEditorStore((s) => s.zoomByFactor);
   const setZoomExact = useEditorStore((s) => s.setZoomExact);
@@ -290,6 +303,19 @@ export function TopToolbar({
     else toast.warning(`Loaded ${next.name}, but browser storage could not save it.`);
   };
 
+  const openEditablePlan = (next: ProjectData) => {
+    clearHistory();
+    setProject(next);
+    const saved = useProjectStore.getState().saveNow();
+    const editor=useEditorStore.getState();
+    editor.setWorkspaceMode("2d");
+    editor.setActiveTool("select");
+    editor.clearSelection();
+    setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
+    if (saved) toast.success(`Opened ${next.name}`);
+    else toast.warning(`Opened ${next.name}, but browser storage could not save it.`);
+  };
+
   const openReferenceSettings = () => {
     const reference = project.referenceImage;
     setReferenceWidthDraft(Number(mmToUnit(reference?.widthMm ?? 8000, project.settings.unit).toFixed(2)));
@@ -299,10 +325,23 @@ export function TopToolbar({
     setReferenceOpen(true);
   };
 
+  const chooseImport = (kind: "json" | "image") => {
+    if (account) {
+      (kind === "json" ? fileInputRef : referenceFileInputRef).current?.click();
+      return;
+    }
+    setPrompt({
+      mode: "signin",
+      reason: kind === "json"
+        ? "Sign in to open an EK Planner JSON file. You can still build as a guest."
+        : "Sign in to import a reference image. You can still build as a guest.",
+    });
+  };
+
   const handleImportReferenceImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file) return;
+    if (!file || !account) return;
     if (!file.type.startsWith("image/")) {
       toast.error("Choose a floor-plan image or photo");
       return;
@@ -340,7 +379,8 @@ export function TopToolbar({
         opacity: 0.4,
         visible: true,
       };
-      setProject({ ...project, referenceImage }, true);
+      if (!await checkFileAccess()) return;
+      setProject({ ...useProjectStore.getState().project, referenceImage }, true);
       setReferenceWidthDraft(Number(mmToUnit(referenceImage.widthMm, project.settings.unit).toFixed(2)));
       setReferenceXDraft(0);
       setReferenceYDraft(0);
@@ -380,7 +420,7 @@ export function TopToolbar({
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || !account) return;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
@@ -389,6 +429,7 @@ export function TopToolbar({
         toast.error("Invalid EK Planner JSON file");
         return;
       }
+      if (!await checkFileAccess()) return;
       clearHistory();
       setProject(result.data as ProjectData, true);
       useEditorStore.getState().clearSelection();
@@ -399,7 +440,8 @@ export function TopToolbar({
     }
   };
 
-  const handleExportPng = () => {
+  const handleExportPng = async () => {
+    if (!await checkFileAccess("ARCHITECT")) return;
     if (!stageRef) {
       toast.error("Canvas is not ready yet");
       return;
@@ -408,18 +450,10 @@ export function TopToolbar({
     toast.success("Exported floor plan as PNG");
   };
 
-  const handleExportJson = () => {
+  const handleExportJson = async () => {
+    if (!await checkFileAccess("ARCHITECT")) return;
     exportProjectAsJson(project);
     toast.success("Exported project JSON");
-  };
-
-  const handleCopyProjectJson = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(project, null, 2));
-      toast.success("Project JSON copied to clipboard");
-    } catch {
-      toast.error("Clipboard write unavailable");
-    }
   };
 
   return (
@@ -456,6 +490,10 @@ export function TopToolbar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
+            <DropdownMenuItem onClick={() => setHouseOpen(true)}>
+              <House className="h-3.5 w-3.5" />
+              Build a House...
+            </DropdownMenuItem>
             {workspaceMode === "2d" && (
               <>
                 <DropdownMenuItem onClick={handleNewBlank}>
@@ -467,9 +505,10 @@ export function TopToolbar({
                   Browse Starter Templates...
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => referenceFileInputRef.current?.click()}>
+                <DropdownMenuItem onClick={() => chooseImport("image")}>
                   <ImagePlus className="h-3.5 w-3.5" />
                   {project.referenceImage ? "Replace Plan Reference Image..." : "Import Plan Reference Image..."}
+                  {!account && <span className="ml-auto text-xs text-slate-500">Sign in</span>}
                 </DropdownMenuItem>
                 {project.referenceImage && (
                   <DropdownMenuItem onClick={openReferenceSettings}>
@@ -478,9 +517,10 @@ export function TopToolbar({
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+                <DropdownMenuItem onClick={() => chooseImport("json")}>
                   <FolderOpen className="h-3.5 w-3.5" />
                   Import Project JSON...
+                  {!account && <span className="ml-auto text-xs text-slate-500">Sign in</span>}
                 </DropdownMenuItem>
               </>
             )}
@@ -497,20 +537,24 @@ export function TopToolbar({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={handleImportJson}
-        />
-        <input
-          ref={referenceFileInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/*"
-          className="hidden"
-          onChange={handleImportReferenceImage}
-        />
+        {account && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={handleImportJson}
+            />
+            <input
+              ref={referenceFileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/*"
+              className="hidden"
+              onChange={handleImportReferenceImage}
+            />
+          </>
+        )}
 
         {/* Project Name */}
         {editingName && workspaceMode === "2d" ? (
@@ -523,19 +567,19 @@ export function TopToolbar({
               if (e.key === "Enter") commitRename();
               if (e.key === "Escape") setEditingName(false);
             }}
-            className="h-7 w-48 text-xs font-medium"
+            className="h-7 min-w-0 w-48 text-xs font-medium"
           />
         ) : workspaceMode === "2d" ? (
           <button
             type="button"
             onClick={startRename}
             title="Click to rename project"
-            className="max-w-[190px] truncate rounded px-2 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+            className="min-w-0 max-w-[190px] truncate rounded px-2 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
           >
             {project.name}
           </button>
         ) : (
-          <span className="max-w-[190px] truncate px-2 py-1 text-xs font-medium text-slate-800">
+          <span className="min-w-0 max-w-[190px] truncate px-2 py-1 text-xs font-medium text-slate-800">
             {project.name}
           </span>
         )}
@@ -546,7 +590,7 @@ export function TopToolbar({
               <button
                 type="button"
                 aria-label={`Select floor, current floor ${activeFloor.name}`}
-                className="flex max-w-[150px] shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                className="flex min-w-[3rem] max-w-[150px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
               >
                 <Layers className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                 <span className="truncate">{activeFloor.name}</span>
@@ -590,7 +634,7 @@ export function TopToolbar({
         )}
 
         {/* Save Status */}
-        <div className="hidden lg:flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-600">
+        <div className="hidden xl:flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-600">
           {saveStatus === "saving" && (
             <>
               <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
@@ -619,8 +663,8 @@ export function TopToolbar({
       </div>
 
       {/* Center: Undo/Redo + Zoom */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5">
+      <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 p-0.5">
           {(["2d", "3d"] as const).map((mode) => (
             <button
               key={mode}
@@ -637,6 +681,17 @@ export function TopToolbar({
             </button>
           ))}
         </div>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" aria-pressed={freePlacement}
+              onClick={() => useEditorStore.getState().setFreePlacement(!freePlacement)}
+              className={`whitespace-nowrap rounded border px-2 py-1 text-[11px] font-medium ${freePlacement ? "border-blue-300 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>
+              Free Placement
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Place without terrace or stair snapping, and allow 3D overlaps.</TooltipContent>
+        </Tooltip>
 
         {workspaceMode === "2d" && (
           <>
@@ -783,7 +838,7 @@ export function TopToolbar({
               className="flex h-7 items-center gap-2 rounded-md border border-slate-200 bg-slate-50/80 px-2.5 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
             >
               <Search className="h-3.5 w-3.5 text-slate-400" />
-              <span className="hidden lg:inline">Search commands...</span>
+              <span className="hidden xl:inline">Search commands...</span>
               <kbd className="hidden sm:inline-block rounded border border-slate-200 bg-white px-1.5 py-0.2 font-mono text-[10px] text-slate-500">
                 Ctrl+K
               </kbd>
@@ -808,35 +863,41 @@ export function TopToolbar({
           </>
         )}
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShareOpen(true)}
-          className="hidden sm:inline-flex"
-        >
-          <Share2 className="h-3.5 w-3.5" />
-          Share
-        </Button>
+        {isClient && (
+          <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
+            <Share2 className="h-3.5 w-3.5" />
+            Share
+          </Button>
+        )}
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" className="gap-1.5">
-              <Download className="h-3.5 w-3.5" />
-              <span>Export</span>
-              <ChevronDown className="h-3 w-3 opacity-80" />
+        {isArchitect && (
+          <>
+            <Button variant="outline" size="sm" onClick={() => setSharedPlansOpen(true)}>
+              Shared plans
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {workspaceMode === "2d" && (
-              <DropdownMenuItem onClick={handleExportPng}>
-                Export Canvas as PNG
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={handleExportJson}>
-              Export Project as JSON
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" className="gap-1.5">
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export</span>
+                  <ChevronDown className="h-3 w-3 opacity-80" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {workspaceMode === "2d" && (
+                  <DropdownMenuItem onClick={handleExportPng}>
+                    Export Canvas as PNG
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={handleExportJson}>
+                  Export Project as JSON
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+        <AccountControls />
       </div>
 
       <Dialog open={floorCreationOpen} onOpenChange={setFloorCreationOpen}>
@@ -1008,34 +1069,15 @@ export function TopToolbar({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={shareOpen} onOpenChange={setShareOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Share Project</DialogTitle>
-            <DialogDescription>
-              Prototype 1 stores projects locally in your browser. Share your
-              floor plan by copying or exporting the project JSON.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-1">
-              <div className="font-medium text-slate-800">{project.name}</div>
-              <div className="text-slate-500">
-                {project.objects.length} objects · {project.layers.length} layers
-                · Unit: {project.settings.unit}
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={handleExportJson}>
-                Download .json
-              </Button>
-              <Button size="sm" onClick={handleCopyProjectJson}>
-                Copy Project JSON
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {isClient && <SharePlanDialog open={shareOpen} onOpenChange={setShareOpen} project={project} />}
+      {isArchitect && <SharedPlansDialog
+        key={account.id}
+        open={sharedPlansOpen}
+        onOpenChange={setSharedPlansOpen}
+        onLoad={(next) => { setSharedPlansOpen(false); openEditablePlan(next); }}
+      />}
+
+      <HouseBuilderDialog open={houseOpen} onOpenChange={setHouseOpen} currentProject={project} onLoad={openEditablePlan} />
 
       <Dialog open={templateOpen} onOpenChange={(open) => {
         setTemplateOpen(open);
@@ -1046,14 +1088,14 @@ export function TopToolbar({
             <DialogTitle>{pendingInterior ? `Load ${pendingInterior.name}?` : "Start from a template"}</DialogTitle>
             <DialogDescription>
               {pendingInterior
-                ? "EK Planner keeps one local plan. Loading this template replaces the open plan on this browser. Download a copy first if you want to keep it."
+                ? `This replaces the open plan in this browser. ${isArchitect ? "Download a backup first if you want to keep it." : "This cannot be undone."}`
                 : "Choose a starter layout, then adjust the rooms and dimensions to fit your project."}
             </DialogDescription>
           </DialogHeader>
           {pendingInterior ? (
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => setPendingInterior(null)}>Back</Button>
-              <Button variant="outline" onClick={() => exportProjectAsJson(project)}>Download current plan</Button>
+              {isArchitect && <Button variant="outline" onClick={handleExportJson}>Download current plan</Button>}
               <Button onClick={handleLoadInterior}>Replace with template</Button>
             </div>
           ) : (

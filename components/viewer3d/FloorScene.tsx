@@ -449,24 +449,3 @@ function StructuralSlab({ slab, openings }: { slab: SceneStructuralSlab; opening
     />
   );
 }
-
-export function GroundPlane({
-  bounds,
-}: {
-  bounds: { minX: number; maxX: number; minY: number; minZ: number; maxZ: number };
-}) {
-  const width = Math.max(4, bounds.maxX - bounds.minX + 3);
-  const depth = Math.max(4, bounds.maxZ - bounds.minZ + 3);
-  const centerX = (bounds.minX + bounds.maxX) / 2;
-  const centerZ = (bounds.minZ + bounds.maxZ) / 2;
-  return (
-    <mesh
-      position={[centerX, bounds.minY - 0.012, centerZ]}
-      rotation={[-Math.PI / 2, 0, 0]}
-      receiveShadow
-    >
-      <planeGeometry args={[width, depth]} />
-      <shadowMaterial transparent opacity={0.16} />
-    </mesh>
-  );
-}

@@ -1,6 +1,6 @@
-import type { PlanObject, StairDesignValues, WallObject } from "@/types/objects";
-import type { ProjectFloor } from "@/types/project";
-import { getFloorSlabFootprints, resolveStairPlacement, type StairPlacementSettings } from "./stairPlacement";
+import type { PlanObject, StairDesignValues, StructureObject, WallObject } from "@/types/objects";
+import { DEFAULT_LAYERS, type ProjectFloor } from "@/types/project";
+import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement, type StairPlacementSettings } from "./stairPlacement";
 
 const floors: ProjectFloor[] = [
   { id: "ground", name: "Ground", elevationMm: 0, floorToFloorHeightMm: 3000, defaultCeilingHeightMm: 2700, slabThicknessMm: 150, ceilingThicknessMm: 120, slabInsetMm: 0 },
@@ -87,4 +87,21 @@ describe("intelligent stair placement", () => {
     expect(result.warnings.some((warning) => warning.includes("headroom"))).toBe(true);
     expect(result.warnings.some((warning) => warning.includes("Opening clearance"))).toBe(true);
   });
+});
+
+test("validates an edited stair against actual slabs, including an out-of-slab edit", () => {
+  const slabs: PlanObject[] = [room("ground", "ground"), room("first", "first")]
+    .map((object) => ({ ...object, floorSurfaceEnabled: true, manualFloor: true }));
+  const stair: StructureObject = {
+    id: "stair", type: "stairs", name: "Stair", x: 0, y: 0, width: 1800, depth: 1100,
+    height: 3000, elevationMm: 0, rotation: 0, layerId: "walls", visible: true, locked: false,
+    floorId: "ground", fromFloorId: "ground", toFloorId: "first", openingAuto: true, material: "wood",
+    stairShape: "straight", stepCount: 14, stepDepthMm: 240, landingCount: 0, openingClearanceMm: 100,
+  };
+  const check = (candidate: StructureObject) => resolveExistingStairPlacement(
+    candidate, [...slabs, stair], floors, "ground", DEFAULT_LAYERS
+  );
+  expect(check(stair).valid).toBe(true);
+  expect(check({ ...stair, x: 18000 }).valid).toBe(false);
+  expect(check({ ...stair, x: 18000 }).openingWithinSlab).toBe(false);
 });

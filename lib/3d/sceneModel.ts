@@ -1356,7 +1356,7 @@ export function deriveSceneModel({
     const outline = offsetPolygon(exteriorWorldOutline(object), -overhang);
     const rise = object.type === "roof"
       ? (["flat-concrete", "timber-deck", "pergola"].includes(object.roofStyle) ? 0 :
-        (object.roofStyle === "shed" || object.roofStyle === "metal-sheet" ? object.depth + overhang*2 : Math.min(object.width,object.depth)/2 + overhang) * Math.tan(object.pitchDeg*Math.PI/180))
+        (object.roofStyle === "shed" || object.roofStyle === "metal-sheet" ? object.depth + overhang*2 : (object.roofStyle === "gable" && object.ridgeAxis ? (object.ridgeAxis === "x" ? object.depth : object.width) : Math.min(object.width,object.depth))/2 + overhang) * Math.tan(object.pitchDeg*Math.PI/180))
       : terraceHasRailing(object, floorElevationMm) ? object.railingHeightMm : 0;
     for (const point of outline) {
       addPointBounds(bounds,point,baseElevationMm-object.height);

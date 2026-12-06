@@ -1,8 +1,8 @@
 import { BufferGeometry, Float32BufferAttribute, ShapeUtils, Vector2 } from "three";
 import type { Point2D, RoofObject } from "@/types/objects";
-import { exteriorLocalOutline } from "@/lib/geometry/exterior";
+import { exteriorLocalOutline, roofLocalCutout } from "@/lib/geometry/exterior";
 import { offsetPolygon } from "@/lib/geometry/insetPolygon";
-import { signedPolygonArea } from "@/lib/geometry/floorOpening";
+import { isPolygonContained, signedPolygonArea } from "@/lib/geometry/floorOpening";
 
 interface Plane { x: number; y: number; c: number }
 export interface RoofVertex extends Point2D { height: number }
@@ -42,7 +42,7 @@ export function roofProfile(object: RoofObject) {
     return { x, y, c: -a.x*x-a.y*y };
   }).filter((plane, index, all) => all.findIndex((other) => Math.abs(plane.x-other.x)<1e-8 && Math.abs(plane.y-other.y)<1e-8 && Math.abs(plane.c-other.c)<1e-5) === index);
   const convex = hipPlanes.every((_, i) => perimeter.every((p) => evaluate(p, hipPlanes[i]) >= -1e-5));
-  const alongY = object.width >= object.depth;
+  const alongY = object.ridgeAxis ? object.ridgeAxis === "x" : object.width >= object.depth;
   let planes: Plane[];
   if (object.roofStyle === "hip") planes = hipPlanes;
   else if (object.roofStyle === "gable") planes = alongY
@@ -58,8 +58,13 @@ export function roofProfile(object: RoofObject) {
 /** Convex hip/gable roofs are split at their exact ridges; concave hip outlines use a refined boundary-distance surface. */
 export function roofSurfaceFacets(object: RoofObject): RoofVertex[][] {
   const { perimeter, planes, heightAt, approximateHip } = roofProfile(object);
-  const indices = ShapeUtils.triangulateShape(perimeter.map((p) => new Vector2(p.x, p.y)), []);
-  const triangles = indices.map((face) => face.map((i) => perimeter[i]));
+  const cutout = roofLocalCutout(object);
+  const hole = isPolygonContained(cutout, perimeter) ? cutout : [];
+  const indices = ShapeUtils.triangulateShape(
+    perimeter.map(p => new Vector2(p.x, p.y)), hole.length ? [hole.map(p => new Vector2(p.x,p.y))] : [],
+  );
+  const vertices = [...perimeter, ...hole];
+  const triangles = indices.map((face) => face.map((i) => vertices[i]));
   const polygons: Point2D[][] = [];
   if (approximateHip) {
     const refine = (triangle: Point2D[], depth: number) => {

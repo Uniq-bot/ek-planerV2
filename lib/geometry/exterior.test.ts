@@ -1,7 +1,7 @@
 jest.mock("nanoid", () => ({ nanoid: () => "exterior-id" }));
 
 import { createExteriorObject } from "./exteriorFactory";
-import { exteriorBoxPoints, exteriorWorldOutline, buildingTopElevation, exteriorBaseElevation, terraceHasRailing } from "./exterior";
+import { exteriorBoxPoints, exteriorWorldOutline, exteriorBaseElevation, terraceHasRailing, terracePlacementElevation } from "./exterior";
 import { PlanObjectSchema } from "@/lib/validation/projectSchema";
 import { DEFAULT_LAYERS, DEFAULT_PROJECT_SETTINGS, type ProjectFloor } from "@/types/project";
 import type { RoofObject, TerraceObject, WallObject } from "@/types/objects";
@@ -27,13 +27,33 @@ test("outline survives resizing, rotation and mirroring with its actual footprin
 
 test("auto roof follows the top storey and manual eave height uses its host level",()=>{
   const roof=makeRoof();
-  expect(buildingTopElevation([wall,roof],[ground,upper],"ground")).toBe(6150);
-  expect(exteriorBaseElevation(roof,[wall],[ground,upper],"ground")).toBe(6150);
+  expect(exteriorBaseElevation(roof,[wall],[ground,upper],"ground")).toBe(6000);
   expect(exteriorBaseElevation({...roof,autoElevation:false,elevationMm:3200},[wall],[ground,upper],"ground")).toBe(3200);
   const scene=deriveSceneModel({objects:[wall,roof],layers:DEFAULT_LAYERS,floors:[ground,upper],activeFloorId:"ground"});
-  expect(scene.exteriors[0].baseElevationMm).toBe(6150);
+  expect(scene.exteriors[0].baseElevationMm).toBe(6000);
   expect(scene.bounds.maxY).toBeGreaterThan(7);
   expect(deriveSceneModel({objects:[roof],layers:DEFAULT_LAYERS,floors:[ground,upper],activeFloorId:"ground",visibleFloorIds:["upper"]}).exteriors).toEqual([]);
+});
+
+
+test("auto roof uses a stable host floor with no walls and ignores a remote taller wall", () => {
+  const roof = makeRoof();
+  expect(exteriorBaseElevation(roof, [], [ground, upper], "ground")).toBe(2800);
+  expect(exteriorBaseElevation(roof, [], [ground, upper], "upper")).toBe(2800);
+  const remoteWall = { ...wall, id: "remote", y: 20000, height: 9000 };
+  expect(exteriorBaseElevation(roof, [remoteWall], [ground, upper], "upper")).toBe(2800);
+  expect(exteriorBaseElevation(roof, [wall, remoteWall], [ground, upper], "ground")).toBe(6000);
+  expect(exteriorBaseElevation(roof, [{ ...wall, height: 3400 }], [ground, upper], "upper")).toBe(6400);
+  expect(exteriorBaseElevation({ ...roof, floorId: undefined }, [], [ground, upper], "upper")).toBe(2800);
+});
+
+test("placing an object uses the highest visible terrace surface, including rotated outlines", () => {
+  const terrace = { ...makeTerrace(), elevationMm: 1200, rotation: 90 };
+  const shallow = { ...terrace, elevationMm: 600 };
+  const hidden = { ...terrace, elevationMm: 3000, visible: false };
+  expect(terracePlacementElevation({ x: 3000, y: 4700 }, [shallow, terrace, hidden])).toBe(1200);
+  expect(terracePlacementElevation({ x: 5500, y: 2000 }, [terrace])).toBeUndefined();
+  expect(terracePlacementElevation({ x: 3000, y: 2000 }, [{ ...terrace, elevationMm: -200 }])).toBe(-200);
 });
 
 test("railing threshold, explicit balcony and no-railing settings are respected",()=>{

@@ -309,7 +309,7 @@ function getHeightLimits(
 
   if (isFurnitureObject(obj)) return { minMm: 60, maxMm: 10_000 };
   if (isStructureObject(obj)) {
-    return obj.type === "line" ? null : { minMm: 50, maxMm: MAX_OBJECT_HEIGHT_MM };
+    return obj.type === "line" ? null : { minMm: 50, maxMm: obj.siteContext ? 100_000 : MAX_OBJECT_HEIGHT_MM };
   }
   if (isLandscapeObject(obj)) {
     return obj.type === "path"
@@ -623,9 +623,13 @@ export function PropertiesPanel() {
           project.layers
         );
         if (!placement.openingWithinSlab) {
-          toast.error(placement.warnings.find((warning) => warning.includes("Opening extends beyond")) ??
-            "Keep the stair opening inside the connected floor slab.");
-          return false;
+          const warning = placement.warnings.find((message) => message.includes("Opening extends beyond")) ??
+            "The stair opening does not fit inside the connected floor slab.";
+          if (!useEditorStore.getState().freePlacement) {
+            toast.error(warning, { description: "Free Placement allows this as a design choice." });
+            return false;
+          }
+          toast.warning(warning);
         }
       }
     }

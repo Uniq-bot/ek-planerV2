@@ -3,6 +3,7 @@
 import { mmRound } from "@/lib/geometry/precision";
 
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAccount } from "@/components/auth/AccountProvider";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { ComponentRef, RefObject } from "react";
@@ -20,7 +21,7 @@ import { CompassOverlay } from "@/components/ui/CompassOverlay";
 import { getCompassRotation, SCENE_NORTH } from "@/lib/3d/compass";
 import { ViewerLoading } from "@/components/ui/ViewerLoading";
 import { wallsOverlapAlongLane } from "@/lib/geometry/wallOverlap";
-import { createUpdateObjectsCommand } from "@/lib/commands/historyCommands";
+import { createAddObjectsCommand, createUpdateObjectsCommand } from "@/lib/commands/historyCommands";
 import { actionRedo, actionUndo } from "@/lib/interactions/editorActions";
 import {
   isExteriorObject,
@@ -35,7 +36,7 @@ import {
 } from "@/types/objects";
 import { isPolygonContained, polygonsOverlap, rectanglePolygon } from "@/lib/geometry/floorOpening";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
-import { getFloorSlabFootprints, resolveStairPlacement } from "@/lib/floors/stairPlacement";
+import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
 import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
 import { syncWallGeometryFields } from "@/lib/geometry/wall";
 import {
@@ -46,6 +47,9 @@ import {
   type SceneModel,
   type SceneRoom,
 } from "@/lib/3d/sceneModel";
+import { defaultSunStudy, getStudySun } from "@/lib/3d/sunStudy";
+import { createNeighborBuilding } from "@/lib/3d/siteContext";
+import { SunStudyPanel } from "./SunStudyPanel";
 import { SceneRoot } from "./SceneRoot";
 import type { LightingPreset, WallViewMode } from "./viewerTypes";
 import {
@@ -330,6 +334,8 @@ function transformIsPlaceable(
       return polygonsOverlap(stairFootprint, rectanglePolygon(other.x, other.y, other.width, other.depth, other.rotation));
     });
   }
+
+  if (candidate.type === "rectangle" && candidate.siteContext) return true;
 
   if (isWallObject(candidate)) return !objects.some((other) =>
     isWallObject(other) && other.id !== candidate.id && wallsOverlapAlongLane(candidate, other, activeFloorId)
@@ -847,6 +853,13 @@ const WALL_MODE_BUTTONS: Array<{ mode: WallViewMode; label: string }> = [
 ];
 
 export function Viewer3DWorkspace() {
+  const { account, checkFileAccess } = useAccount();
+  const isArchitect = account?.role === "ARCHITECT";
+  const savedStudy = useProjectStore(state => state.project.settings.sunStudy);
+  const [initialStudy] = useState(defaultSunStudy);
+  const [studyOpen, setStudyOpen] = useState(false);
+  const study = savedStudy ?? initialStudy;
+  const realSun = useMemo(() => getStudySun(study), [study]);
   const [sceneReady, setSceneReady] = useState(false);
   const compassRoseRef = useRef<HTMLDivElement | null>(null);
   const projectId = useProjectStore((state) => state.project.id);
@@ -857,6 +870,7 @@ export function Viewer3DWorkspace() {
   const activeFloorId = useProjectStore((state) => state.project.activeFloorId);
   const [floorDisplayMode, setFloorDisplayMode] = useState<"all" | "active">("all");
   const [hiddenFloorIds, setHiddenFloorIds] = useState<string[]>([]);
+  const freePlacement = useEditorStore((state) => state.freePlacement);
   const [transformMode, setTransformMode] = useState<TransformMode>("translate");
   const [transformPreview, setTransformPreview] = useState<{ id: string; transform: ObjectTransform } | null>(null);
   const lastTransformPreviewAtRef = useRef(0);
@@ -933,6 +947,7 @@ export function Viewer3DWorkspace() {
   const [showLabels, setShowLabels] = useState(true);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [showFloorSurfaces, setShowFloorSurfaces] = useState(true);
+  const [showGroundPlatform, setShowGroundPlatform] = useState(true);
   const selectedObjectId = useEditorStore((s) => s.selectedIds[0] ?? null);
   const setSelectedObjectId = (id: string | null) => useEditorStore.getState().setSelectedIds(id ? [id] : []);
   const [transformRevision, setTransformRevision] = useState(0);
@@ -1005,7 +1020,9 @@ export function Viewer3DWorkspace() {
     setHiddenFloorIds([]);
     selectPreset("reset");
   };
-  const captureImage = (scale: number) => actionsRef.current.captureImage?.(scale);
+  const captureImage = async (scale: number) => {
+    if (await checkFileAccess("ARCHITECT")) actionsRef.current.captureImage?.(scale);
+  };
   const diagnosticsSignature = JSON.stringify(scene.diagnostics);
 
   const commitObjectPatch = (
@@ -1015,7 +1032,7 @@ export function Viewer3DWorkspace() {
     if (object.type === "fence" && !PlanObjectSchema.safeParse({ ...object, ...patch }).success) {
       toast.error("Keep fence height between 0.3 and 4 m, with segments between 0.1 and 200 m.");
       setTransformRevision((revision) => revision + 1);
-      return;
+      return false;
     }
     const objectRecord = object as unknown as Record<string, unknown>;
     const patchRecord = patch as Record<string, unknown>;
@@ -1028,7 +1045,31 @@ export function Viewer3DWorkspace() {
       }
       return !Object.is(before, after);
     });
-    if (!hasChanges) return;
+    if (!hasChanges) return true;
+
+    if (object.type === "stairs") {
+      const project = useProjectStore.getState().project;
+      const candidate = { ...object, ...patch } as typeof object;
+      const placement = resolveExistingStairPlacement(
+        candidate, project.objects, project.floors, project.activeFloorId, project.layers
+      );
+      const floorId = candidate.fromFloorId ?? floorIdOfObject(candidate, project.activeFloorId);
+      const furnitureCollision = project.objects.some((other) =>
+        other.visible && (isFurnitureObject(other) || isLandscapeObject(other)) &&
+        floorIdOfObject(other, project.activeFloorId) === floorId &&
+        polygonsOverlap(placement.footprint, rectanglePolygon(other.x, other.y, other.width, other.depth, other.rotation))
+      );
+      const openingCollision = placement.warnings.find((warning) => warning.startsWith("Opening clearance overlaps"));
+      const blocked = !placement.valid || !!openingCollision || furnitureCollision;
+      const reason = placement.warnings[0] ??
+        (furnitureCollision ? "The stair overlaps furniture or landscaping." : "The opening does not fit the connected slab.");
+      if (blocked && !useEditorStore.getState().freePlacement) {
+        toast.error(reason, { description: "Turn on Free Placement to keep intentional overlaps or stairs outside the slab." });
+        setTransformRevision((revision) => revision + 1);
+        return false;
+      }
+      if (blocked || placement.warnings.length) toast.warning(reason);
+    }
 
     const before = Object.fromEntries(keys.map((key) => [key, objectRecord[key]])) as Partial<PlanObject>;
     useHistoryStore.getState().executeCommand(createUpdateObjectsCommand(
@@ -1036,6 +1077,7 @@ export function Viewer3DWorkspace() {
       `Transform ${object.name || object.type}`
     ));
     setTransformRevision((revision) => revision + 1);
+    return true;
   };
 
   const commitObjectField = (id: string, field: TransformField, value: number) => {
@@ -1085,18 +1127,17 @@ export function Viewer3DWorkspace() {
   const commitObjectTransform = (id: string, transform: ObjectTransform) => {
     const project = useProjectStore.getState().project;
     const object = project.objects.find((candidate) => candidate.id === id);
-    if (!isEditable3DObject(object)) return;
+    if (!isEditable3DObject(object)) return false;
     if (isOpeningObject(object)) {
       const host = project.objects.find((candidate) => isWallObject(candidate) && candidate.id === object.hostWallId);
-      if (!host || !isWallObject(host)) return;
+      if (!host || !isWallObject(host)) return false;
       const renderedHost = scene.walls.find((wall) => wall.id === host.id);
-      commitObjectPatch(object, {
+      return commitObjectPatch(object, {
         offsetFromWallCenter: mmRound(transform.x * 1000),
         sillHeight: Math.max(0, mmRound(transform.y * 1000 + host.elevationMm - (renderedHost?.floorSlabEmbedMm ?? 0))),
         width: Math.max(1, mmRound(object.width * transform.scaleX)),
         height: Math.max(1, mmRound(object.height * transform.scaleY)),
       });
-      return;
     }
     const floor = project.floors.find((candidate) => candidate.id === object.floorId) ??
       project.floors.find((candidate) => candidate.id === project.activeFloorId);
@@ -1124,7 +1165,7 @@ export function Viewer3DWorkspace() {
         y: mmRound(point.y * transform.scaleZ),
       }));
     }
-    commitObjectPatch(object, patch);
+    return commitObjectPatch(object, patch);
   };
 
   useEffect(() => {
@@ -1200,10 +1241,12 @@ export function Viewer3DWorkspace() {
             showCeilings={showCeilings}
             showRoofs={showRoofs}
             showFloorSurfaces={showFloorSurfaces}
+            showGroundPlatform={showGroundPlatform}
             showFurniture={showFurniture}
             showLabels={showLabels}
             doorsOpen={doorsOpen}
             lighting={lighting}
+            realSun={studyOpen ? realSun : undefined}
             wallMode={wallMode}
             selectedObjectId={selectedObjectId}
             transformMode={transformMode}
@@ -1211,7 +1254,11 @@ export function Viewer3DWorkspace() {
             onTransformCommit={commitObjectTransform}
             onTransformPreviewValidate={(id, transform) => {
               const object = objects.find((candidate) => candidate.id === id);
-              return Boolean(object && transformIsPlaceable(
+              if (!object) return false;
+              if (freePlacement && !isOpeningObject(object) && object.type !== "fence") {
+                return Object.values(transform).every(Number.isFinite);
+              }
+              return transformIsPlaceable(
                 object,
                 transform,
                 objects,
@@ -1219,7 +1266,7 @@ export function Viewer3DWorkspace() {
                 activeFloorId,
                 scene.walls,
                 slabFootprints
-              ));
+              );
             }}
             onTransformPreviewChange={(id, transform) => {
               if (!transform) {
@@ -1308,6 +1355,13 @@ export function Viewer3DWorkspace() {
               className="justify-between"
             >
               Floor surfaces
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={showGroundPlatform}
+              onCheckedChange={setShowGroundPlatform}
+              onSelect={(event) => event.preventDefault()}
+            >
+              Ground platform
             </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-500">Show levels</div>
@@ -1404,16 +1458,29 @@ export function Viewer3DWorkspace() {
         )}
       </div>
 
+      {studyOpen && <SunStudyPanel
+        study={study}
+        sun={realSun}
+        onClose={() => setStudyOpen(false)}
+        onChange={patch => useProjectStore.getState().updateSettings({sunStudy: {...study, ...patch}})}
+        onAdd={(side, height) => {
+          const { project } = useProjectStore.getState();
+          const neighbor = createNeighborBuilding(project, scene.bounds, side, height);
+          useHistoryStore.getState().executeCommand(createAddObjectsCommand([neighbor], "Add neighbor building"));
+          setSelectedObjectId(neighbor.id);
+        }}
+      />}
+
       <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
         <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-200 bg-white/95 p-1.5 shadow-lg backdrop-blur">
           {LIGHTING_BUTTONS.map(({ preset, label, icon: Icon }) => (
             <button
               key={preset}
               type="button"
-              onClick={() => setLighting(preset)}
-              aria-pressed={lighting === preset}
+              onClick={() => { setStudyOpen(false); setLighting(preset); }}
+              aria-pressed={!studyOpen && lighting === preset}
               className={`flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
-                lighting === preset
+                !studyOpen && lighting === preset
                   ? "bg-slate-900 text-white"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
@@ -1424,6 +1491,21 @@ export function Viewer3DWorkspace() {
           ))}
 
           <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-slate-200" />
+
+          <button type="button" aria-pressed={studyOpen}
+            className="flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium hover:bg-slate-100 aria-pressed:bg-amber-100"
+            onClick={() => {
+              if (!studyOpen) {
+                setWallMode("full");
+                setShowRoofs(true);
+                setShowCeilings(true);
+                setFloorDisplayMode("all");
+                setHiddenFloorIds([]);
+              }
+              setStudyOpen(!studyOpen);
+            }}>
+            <Sun className="h-3.5 w-3.5" />Sun Study
+          </button>
 
           {WALL_MODE_BUTTONS.map(({ mode, label }) => (
             <button
@@ -1524,22 +1606,26 @@ export function Viewer3DWorkspace() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <button
-            type="button"
-            onClick={() => captureImage(1)}
-            className="flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100"
-          >
-            <CameraIcon className="h-3.5 w-3.5" />
-            Screenshot
-          </button>
-          <button
-            type="button"
-            onClick={() => captureImage(2)}
-            className="flex shrink-0 items-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Render
-          </button>
+          {isArchitect && (
+            <>
+              <button
+                type="button"
+                onClick={() => captureImage(1)}
+                className="flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100"
+              >
+                <CameraIcon className="h-3.5 w-3.5" />
+                Screenshot
+              </button>
+              <button
+                type="button"
+                onClick={() => captureImage(2)}
+                className="flex shrink-0 items-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Render
+              </button>
+            </>
+          )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -1581,7 +1667,7 @@ export function Viewer3DWorkspace() {
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-md border border-slate-200 bg-white/90 px-2.5 py-1.5 text-[11px] text-slate-600 shadow-sm">
         <span className="font-medium text-slate-800">{scene.floorName}</span>
         <span className="mx-2 text-slate-300">·</span>
-        Viewer only
+        {freePlacement ? "Free placement" : "3D editor"}
       </div>
 
       <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-md bg-slate-900/75 px-2.5 py-1.5 text-[10px] text-white/90">

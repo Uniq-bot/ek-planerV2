@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Share the template only; keep database credentials and generated Prisma code out of Git.
+!.env.example
+/lib/generated/prisma/

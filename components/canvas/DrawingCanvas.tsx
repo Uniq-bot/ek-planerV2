@@ -6,6 +6,8 @@ import { Group, Layer, Stage } from "react-konva";
 import { toast } from "sonner";
 import {
   isRoomObject,
+  isFurnitureObject,
+  isLandscapeObject,
   isWallObject,
   type FurnitureObject,
   type PlanObject,
@@ -51,7 +53,7 @@ import type { Layer as ProjectLayer, ProjectFloor } from "@/types/project";
 import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
 import { createFence } from "@/lib/fences/factory";
 import { isGateStyle } from "@/lib/fences/catalog";
-import { exteriorBoxPoints, isExteriorTool } from "@/lib/geometry/exterior";
+import { exteriorBoxPoints, isExteriorTool, terracePlacementElevation } from "@/lib/geometry/exterior";
 import { createAddObjectsCommand } from "@/lib/commands/historyCommands";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
@@ -196,6 +198,7 @@ export function DrawingCanvas() {
   const viewportSize = useEditorStore((s) => s.viewportSize);
   const isSpacePressed = useEditorStore((s) => s.isSpacePressed);
   const isCtrlPressed = useEditorStore((s) => s.isCtrlPressed);
+  const freePlacement = useEditorStore((s) => s.freePlacement);
   const isAltPressed = useEditorStore((s) => s.isAltPressed);
   const isPanning = useEditorStore((s) => s.isPanning);
   const isAltZooming = useEditorStore((s) => s.isAltZooming);
@@ -539,13 +542,13 @@ export function DrawingCanvas() {
   const resolveStairPreview = useCallback((point: Point2D, config: typeof stairPlacementConfig) =>
     resolveStairPlacement(
       point,
-      config,
+      freePlacement ? { ...config, wallAlignmentAuto: false, manualPositionOverride: true } : config,
       project.objects.filter(isWallObject),
       project.objects,
       project.floors,
       project.activeFloorId,
       stairSlabFootprints
-    ), [project.objects, project.floors, project.activeFloorId, stairSlabFootprints]);
+    ), [freePlacement, project.objects, project.floors, project.activeFloorId, stairSlabFootprints]);
 
   const getPointerScreenAndWorld = (): {
     screen: Point2D;
@@ -643,7 +646,7 @@ export function DrawingCanvas() {
       activeTool === "sliding-door" ||
       activeTool === "opening";
 
-    const snap = activeTool === "furniture-asset"
+    const snap = activeTool === "furniture-asset" || (freePlacement && activeTool === "stairs")
       ? null
       : computeSnap({
           rawPoint: coords.rawWorld,
@@ -698,6 +701,10 @@ export function DrawingCanvas() {
         );
       }
       if (newObj) {
+        if (!freePlacement && (isFurnitureObject(newObj) || isLandscapeObject(newObj))) {
+          const surface = terracePlacementElevation(targetPt, visibleObjects);
+          if (surface !== undefined) newObj.elevationMm += surface;
+        }
         useHistoryStore
           .getState()
           .executeCommand(
@@ -774,10 +781,13 @@ export function DrawingCanvas() {
     // Configured stairs use their exact footprint and place with one click.
     if (activeTool === "stairs" && stairPlacementConfig.configuredPlacement) {
       const placement = resolveStairPreview(targetPt, stairPlacementConfig);
-      if (!placement.valid) {
+      if (!placement.valid && !freePlacement) {
         toast.error(placement.warnings[0] ?? "Move the stair inside the connected floor slab.");
         setStairPreview(placement);
         return;
+      }
+      if (!placement.valid || placement.warnings.length) {
+        toast.warning(placement.warnings[0] ?? "Stair placed without a matching slab.");
       }
       const halfWidth = stairPlacementConfig.widthMm / 2;
       const halfDepth = stairPlacementConfig.depthMm / 2;
@@ -909,10 +919,13 @@ export function DrawingCanvas() {
               rotationDeg: created.rotation,
             };
             const placement = resolveStairPreview({ x: created.x, y: created.y }, resolvedConfig);
-            if (!placement.valid) {
+            if (!placement.valid && !freePlacement) {
               toast.error(placement.warnings[0] ?? "Move the stair inside the connected floor slab.");
               setStairPreview(placement);
               return;
+            }
+            if (!placement.valid || placement.warnings.length) {
+              toast.warning(placement.warnings[0] ?? "Stair placed without a matching slab.");
             }
             created.x = placement.x;
             created.y = placement.y;
@@ -1027,7 +1040,7 @@ export function DrawingCanvas() {
         activeTool === "sliding-door" ||
         activeTool === "opening";
 
-      const snap = activeTool === "furniture-asset"
+      const snap = activeTool === "furniture-asset" || (freePlacement && activeTool === "stairs")
         ? null
         : computeSnap({
             rawPoint: coords.rawWorld,

@@ -14,6 +14,7 @@ import { VerticalRuler } from "@/components/canvas/VerticalRuler";
 import { KeyboardShortcutsDialog } from "@/components/panels/KeyboardShortcutsDialog";
 import { ToolSearchDialog } from "@/components/panels/ToolSearchDialog";
 
+import { AccountProvider } from "@/components/auth/AccountProvider";
 import { TopToolbar } from "./TopToolbar";
 import { LeftToolbar } from "./LeftToolbar";
 import { RightInspector } from "./RightInspector";
@@ -47,6 +48,10 @@ const Viewer3DWorkspace = dynamic(
 );
 
 export function EditorLayout() {
+  return <AccountProvider><EditorWorkspace /></AccountProvider>;
+}
+
+function EditorWorkspace() {
   const workspaceMode = useEditorStore((s) => s.workspaceMode);
   const setWorkspaceMode = useEditorStore((s) => s.setWorkspaceMode);
   const initializeFromStorage = useProjectStore(

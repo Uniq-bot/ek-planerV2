@@ -278,9 +278,13 @@ export interface TerraceObject extends ExteriorOutlineObject {
 export interface RoofObject extends ExteriorOutlineObject {
   type: "roof";
   roofStyle: RoofStyle;
+  /** Local ridge direction for gables; omitted preserves the automatic longer-axis choice. */
+  ridgeAxis?: "x" | "y";
+  /** Optional dormer opening, stored in the same normalized frame as the roof outline. */
+  cutout?: Point2D[];
   pitchDeg: number;
   overhangMm: number;
-  /** Follows the building's highest wall/ceiling until an explicit eave height is set. */
+  /** Uses supporting walls along the roof outline, or the host level's ceiling height. */
   autoElevation: boolean;
   color: string;
   edgeColor: string;
@@ -292,6 +296,8 @@ export function isExteriorObject(obj: PlanObject): obj is TerraceObject | RoofOb
 }
 
 export interface StructureObject extends BasePlanObject {
+  /** A surrounding building volume used for site and shadow context. */
+  siteContext?: boolean;
   type: "rectangle" | "line" | "column" | "beam" | "stairs";
   material: WallMaterial | "steel";
   columnShape?: "square" | "round";

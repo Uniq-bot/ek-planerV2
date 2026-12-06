@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import type { Group } from "three";
 import { DoubleSide, Shape } from "three";
+import { doorLayout, slidingDoorPanels } from "@/lib/3d/doorLayout";
 import { wallWithEmbeddedSlabEdges } from "@/lib/3d/wallMesh";
 import { getDefaultOpeningStyle, getOpeningStyleById } from "@/lib/openings/styles";
 import { isWallHiddenByCutaway } from "@/lib/3d/wallVisibility";
@@ -40,17 +41,20 @@ function OpeningTrim({
   depth,
   cutShape,
   color = "#8B6847",
+  frameWidth = FRAME_WIDTH,
 }: {
   width: number;
   height: number;
   depth: number;
   cutShape?: "round" | "arch" | "triangle";
   color?: string;
+  frameWidth?: number;
 }) {
   if (cutShape === "round") {
-    return <mesh position={[0, height / 2, 0]}><torusGeometry args={[Math.min(width, height) / 2 - FRAME_WIDTH / 2, FRAME_WIDTH / 2, 8, 40]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>;
+    return <mesh position={[0, height / 2, 0]}><torusGeometry args={[Math.min(width, height) / 2 - frameWidth / 2, frameWidth / 2, 8, 40]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>;
   }
   const spring = cutShape === "arch" ? height * 0.58 : height;
+  const jambHeight = cutShape === undefined ? height - frameWidth : spring;
   const topAt = (x: number) => cutShape === "triangle"
     ? height * (1 - Math.abs(x) / Math.max(width / 2, 0.001))
     : cutShape === "arch"
@@ -68,11 +72,11 @@ function OpeningTrim({
   return (
     <>
       {cutShape !== "triangle" && <>
-        <mesh position={[-width / 2 + FRAME_WIDTH / 2, spring / 2, 0]} castShadow><boxGeometry args={[FRAME_WIDTH, spring, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
-        <mesh position={[width / 2 - FRAME_WIDTH / 2, spring / 2, 0]} castShadow><boxGeometry args={[FRAME_WIDTH, spring, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
+        <mesh position={[-width / 2 + frameWidth / 2, jambHeight / 2, 0]} castShadow><boxGeometry args={[frameWidth, jambHeight, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
+        <mesh position={[width / 2 - frameWidth / 2, jambHeight / 2, 0]} castShadow><boxGeometry args={[frameWidth, jambHeight, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
       </>}
       {cutShape === undefined ? (
-        <mesh position={[0, height - FRAME_WIDTH / 2, 0]} castShadow><boxGeometry args={[width, FRAME_WIDTH, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
+        <mesh position={[0, height - frameWidth / 2, 0]} castShadow><boxGeometry args={[width, frameWidth, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
       ) : curveBars.map((bar, index) => (
         <mesh key={index} position={[bar.x, bar.y, 0]} rotation={[0, 0, bar.rotation]} castShadow><boxGeometry args={[bar.length + FRAME_WIDTH * 0.2, FRAME_WIDTH, depth]} /><meshStandardMaterial color={color} roughness={0.62} /></mesh>
       ))}
@@ -102,8 +106,14 @@ function OpeningFrame({
   const centerS = opening.offsetFromWallCenterMm / 1000;
   const style = getOpeningStyleById(opening.styleId) ?? getDefaultOpeningStyle(opening.type);
   const visual = style?.visual ?? (opening.type === "window" ? "mullions" : "flush");
+  const twoLeaves = visual === "double-leaf" || visual === "glazed-double";
   const hasDoorModel = opening.type !== "window" && Boolean(style?.modelPath);
   const renderDoorModel = hasDoorModel && !doorsOpen;
+  const door = doorLayout(width, height, twoLeaves ? 2 : 1, visual === "transom");
+  const framedAsset = Boolean(style?.modelHasFrame);
+  const sliding = slidingDoorPanels(door, doorsOpen);
+  const doorLeafDepth = Math.min(0.11, wallDepth);
+
   const paneCutShape = style?.cutShape === "rectangular" ? undefined : style?.cutShape;
   const paneWidth = Math.max(0.04, width - FRAME_WIDTH * 2);
   const paneHeight = Math.max(0.04, height - FRAME_WIDTH * 2);
@@ -137,7 +147,8 @@ function OpeningFrame({
       >
       {((opening.type !== "opening" && (!renderDoorModel || !style?.modelHasFrame)) ||
         (opening.type === "opening" && paneCutShape === "arch")) && (
-        <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} color={style?.frameColor} />
+        <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} color={style?.frameColor}
+          frameWidth={opening.type === "door" || opening.type === "sliding-door" ? door.jamb : undefined} />
       )}
 
         {renderDoorModel && style?.modelPath && (
@@ -145,9 +156,10 @@ function OpeningFrame({
               modelPath={style.modelPath}
               modelUpAxis={style.modelUpAxis}
               modelRotationDeg={style.modelRotationDeg}
-              widthMm={opening.widthMm}
-              heightMm={opening.heightMm}
-              depthMm={opening.wallDepthMm + 25}
+              widthMm={framedAsset ? opening.widthMm : door.leafWidth * 1000}
+              heightMm={framedAsset ? opening.heightMm : door.leafHeight * 1000}
+              depthMm={Math.min(framedAsset ? 220 : doorLeafDepth * 1000, opening.wallDepthMm + 25)}
+              liftMm={framedAsset ? 0 : door.bottom * 1000}
             />
         )}
 
@@ -193,22 +205,54 @@ function OpeningFrame({
           </>
         )}
 
-        {opening.type === "door" && !renderDoorModel && (
+        {opening.type === "door" && !renderDoorModel && visual === "sectional-garage" && !doorsOpen && (
+          <group>
+            <mesh position={[0, door.leafCenterY, -0.035]} castShadow>
+              <boxGeometry args={[door.leafWidth, door.leafHeight, .04]} />
+              <meshStandardMaterial color="#444F55" roughness={.64} />
+            </mesh>
+            {Array.from({ length: 5 }, (_, i) => <mesh key={i} position={[0, door.bottom + door.leafHeight / 5 * (i + .5), 0]} castShadow>
+              <boxGeometry args={[door.leafWidth, door.leafHeight / 5 * .985, .071]} />
+              <meshStandardMaterial color={i===4?"#667C80":"#637078"} roughness={.57} />
+            </mesh>)}
+            {[-.25,0,.25].map(x => <mesh key={x} position={[width*x, height*.90, .057]}>
+              <boxGeometry args={[.035, height*.18, .025]} /><meshStandardMaterial color="#30393D" />
+            </mesh>)}
+          </group>
+        )}
+
+        {opening.type === "door" && !renderDoorModel && visual !== "sectional-garage" && (
           <>
-            {visual === "transom" && <mesh position={[0, height * 0.86, 0]}><boxGeometry args={[width - FRAME_WIDTH * 2, height * 0.25, 0.018]} /><meshStandardMaterial color="#A9DCEB" roughness={0.16} transparent opacity={0.45} /></mesh>}
-            {Array.from({ length: visual === "double-leaf" ? 2 : 1 }, (_, index) => {
-              const leafWidth = visual === "double-leaf" ? width / 2 : width;
-              const leafCenter = visual === "double-leaf" ? (index === 0 ? -leafWidth / 2 : leafWidth / 2) : 0;
-              const hingeX = visual === "double-leaf" ? (index === 0 ? -width / 2 : width / 2) : (hingeRight ? width / 2 : -width / 2);
-              const direction = visual === "double-leaf" ? (index === 0 ? 1 : -1) : (hingeRight ? -1 : 1) * (swingOut ? -1 : 1);
-              const leafHeight = visual === "transom" ? height * 0.72 : height;
+            {visual === "transom" && <>
+              <mesh position={[0, door.leafTop + door.jamb / 2, 0]}>
+                <boxGeometry args={[door.insideWidth, door.jamb, wallDepth]} />
+                <meshStandardMaterial color={style?.frameColor ?? "#8B6847"} roughness={0.62} />
+              </mesh>
+              <mesh position={[0, (door.leafTop + door.jamb + door.top) / 2, 0]}>
+                <boxGeometry args={[door.leafWidth, Math.max(.001, door.top - door.leafTop - door.jamb), 0.018]} />
+                <meshStandardMaterial color="#A9DCEB" roughness={0.16} transparent opacity={0.45} />
+              </mesh>
+            </>}
+            {Array.from({ length: twoLeaves ? 2 : 1 }, (_, index) => {
+              const { leafWidth, leafHeight } = door;
+              const leafCenter = twoLeaves ? (index === 0 ? door.left + leafWidth / 2 : door.right - leafWidth / 2) : 0;
+              const rightHinge = twoLeaves ? index === 1 : hingeRight;
+              const hingeX = rightHinge ? door.right : door.left;
+              const direction = (rightHinge ? -1 : 1) * (swingOut ? -1 : 1);
               return (
-                <group key={`door-leaf-${index}`} position={[hingeX, 0, 0]} rotation={[0, doorsOpen ? direction * Math.PI / 2 : 0, 0]}>
-                  <mesh position={[leafCenter - hingeX, leafHeight / 2, 0]} castShadow receiveShadow>
-                    <boxGeometry args={[leafWidth - 0.025, leafHeight, 0.045]} />
+                <group key={`door-leaf-${index}`} position={[hingeX, door.bottom, 0]} rotation={[0, doorsOpen ? direction * Math.PI / 2 : 0, 0]}>
+                  {visual === "glazed-double" ? <group position={[leafCenter - hingeX, 0, 0]}>
+                    <mesh position={[0, leafHeight/2, 0]}><boxGeometry args={[Math.max(.01,leafWidth-.10), Math.max(.001,leafHeight-.11), .025]} />
+                      <meshStandardMaterial color="#779394" roughness={.16} transparent opacity={.41} depthWrite={false} /></mesh>
+                    {[-1,1].map(side => <mesh key={side} position={[side*(leafWidth/2-.031),leafHeight/2,0]} castShadow>
+                      <boxGeometry args={[.054,leafHeight,.071]}/><meshStandardMaterial color="#292C29" /></mesh>)}
+                    {[.036,leafHeight*.40,leafHeight*.70,leafHeight-.042].map(y=><mesh key={y} position={[0,y,0]} castShadow>
+                      <boxGeometry args={[Math.max(.001,leafWidth-.012),.050,.071]} /><meshStandardMaterial color="#292C29" /></mesh>)}
+                  </group> : <mesh position={[leafCenter - hingeX, leafHeight / 2, 0]} castShadow receiveShadow>
+                    <boxGeometry args={[leafWidth, leafHeight, 0.045]} />
                     <meshStandardMaterial color="#A9835D" roughness={0.72} />
-                  </mesh>
-                  {(visual === "french" || style?.visual === "french") && <mesh position={[leafCenter - hingeX, leafHeight / 2, 0.025]}><boxGeometry args={[leafWidth * 0.64, leafHeight * 0.68, 0.012]} /><meshStandardMaterial color="#A9DCEB" roughness={0.15} transparent opacity={0.52} /></mesh>}
+                  </mesh>}
+                  {visual === "french" && <mesh position={[leafCenter - hingeX, leafHeight / 2, 0.025]}><boxGeometry args={[leafWidth * 0.64, leafHeight * 0.68, 0.012]} /><meshStandardMaterial color="#A9DCEB" roughness={0.15} transparent opacity={0.52} /></mesh>}
                   {visual.startsWith("panels-") && Array.from({ length: Number(visual.slice(-1)) / 2 }, (_, panelIndex) => {
                     const panelCount = Number(visual.slice(-1)) / 2;
                     const panelHeight = leafHeight * 0.58 / panelCount;
@@ -223,14 +267,12 @@ function OpeningFrame({
 
         {opening.type === "sliding-door" && !renderDoorModel && (
           <>
-            <mesh position={[doorsOpen ? -width * 0.25 : -width * 0.23, height / 2, 0]} castShadow>
-              <boxGeometry args={[width * 0.54, height - FRAME_WIDTH, 0.025]} />
-              <meshStandardMaterial color="#A9DCEB" roughness={0.18} transparent opacity={0.48} />
-            </mesh>
-            <mesh position={[doorsOpen ? -width * 0.75 : width * 0.23, height / 2, -0.025]} castShadow>
-              <boxGeometry args={[width * 0.54, height - FRAME_WIDTH, 0.025]} />
-              <meshStandardMaterial color="#A9DCEB" roughness={0.18} transparent opacity={0.48} />
-            </mesh>
+            {[sliding.fixedX, sliding.movingX].map((x, index) => (
+              <mesh key={index} position={[x, door.leafCenterY, index === 0 ? 0.018 : -0.018]} castShadow>
+                <boxGeometry args={[sliding.width, door.leafHeight, 0.022]} />
+                <meshStandardMaterial color="#A9DCEB" roughness={0.18} transparent opacity={0.48} />
+              </mesh>
+            ))}
           </>
         )}
       </group>

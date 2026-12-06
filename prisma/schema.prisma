@@ -1,0 +1,47 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountRole {
+  CLIENT
+  ARCHITECT
+}
+
+model Account {
+  id            String        @id @default(cuid())
+  email         String        @unique @db.VarChar(254)
+  passwordHash  String
+  role          AccountRole   @default(CLIENT)
+  createdAt     DateTime      @default(now())
+  sessions      AuthSession[]
+  sentPlans     PlanShare[]   @relation("SentPlans")
+  receivedPlans PlanShare[]   @relation("ReceivedPlans")
+}
+
+model AuthSession {
+  tokenHash String   @id @db.Char(64)
+  accountId String
+  expiresAt DateTime
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
+}
+
+model PlanShare {
+  id          String   @id @default(cuid())
+  senderId    String
+  recipientId String
+  title       String   @db.VarChar(160)
+  project     Json
+  createdAt   DateTime @default(now())
+  sender      Account  @relation("SentPlans", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient   Account  @relation("ReceivedPlans", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, createdAt])
+  @@index([senderId, createdAt])
+}

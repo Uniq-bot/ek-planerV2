@@ -32,6 +32,46 @@ function curvedShell() {
   return new T.ExtrudeGeometry(shape,{depth:.206,bevelEnabled:true,bevelThickness:.030,bevelSize:.029,bevelSegments:3,curveSegments:26,steps:1});
 }
 const builders={
+  'juniper-library':()=>{
+    const frame='#704632', accent='#875940', interior='#563c30', brass='#b58a54';
+    const spines=['#d4b47d','#3c5350','#ac664e','#a69b86','#4e3e36','#c7bdaa','#7b7466'];
+    for(const x of [-1.263,1.263])box(x,1.11,0,.06,2.22,.39,frame,.008);
+    box(0,1.134,-.173,2.49,2.11,.028,interior,0);
+    for(const y of [.09,.48,.884,1.28,1.67,2.20])box(0,y,0,2.48,.036,.392,accent,.005);
+    for(const x of [-.414,.414])box(x,1.116,.002,.043,2.13,.347,frame,.004);
+    for(const x of [-.827,0,.827]) {
+      box(x,.283,.191,.76,.333,.027,frame,.012);
+      box(x,.284,.207,.725,.298,.011,accent,.008);
+      box(x,.442,.221,.096,.012,.017,brass,.004);
+    }
+    for(let row=0;row<4;row++)for(let bay=0;bay<3;bay++){
+      if((row+bay)%4===2)continue;
+      const low=[.499,.903,1.299,1.689][row];
+      let left=-1.172+bay*.826+((row*3+bay*4)%5)*.026;
+      for(let j=0;j<7+(bay%2);j++){
+        const k=row*17+bay*11+j, w=.033+(k%4)*.009, h=.137+(k%6)*.024;
+        box(left+w/2,low+h/2,.064,w,h,.206+(k%3)*.01,spines[k%spines.length],0);
+        if(k%3===0)box(left+w/2,low+h*.74,.175,w*.72,.009,.004,brass,0);
+        left+=w+.006;
+      }
+    }
+    for(const [x,y,c] of [[.876,.499,'#c9bca4'],[-.847,.903,'#b77b5c'],[0,1.689,'#889684']]){
+      const profile=[[0,0],[.047,0],[.078,.048],[.071,.118],[.035,.153],[.032,.174],[.026,.174],[.026,.145]].map(p=>new T.Vector2(...p));
+      mesh(new T.LatheGeometry(profile,18),c,x,y,.045);
+    }
+  },
+  'ember-reading-chair':()=>{
+    const dark='#5d3c2d', woven='#a85843', piping='#b76d54', pillow='#d1bda1';
+    box(0,.272,0,.749,.155,.748,dark,.035);
+    for(const x of [-.302,.302])for(const z of [-.287,.291])box(x,.123,z,.063,.246,.063,dark,.009,0,0,x*.12);
+    box(0,.412,.088,.699,.166,.668,woven,.07);
+    box(0,.645,-.274,.741,.533,.176,woven,.073,-.13);
+    for(const x of [-.37,.37]){
+      box(x,.486,.015,.135,.344,.78,woven,.053);
+      box(x,.646,.038,.128,.071,.725,piping,.037);
+    }
+    box(.109,.562,-.147,.345,.272,.099,pillow,.045,-.22,0,-.12);
+  },
   'gallery-sofa':()=>{
     const pale='#c9c8c0', gray='#acada6';
     box(0,.235,0,3.04,.28,.96,gray,.065);
@@ -118,6 +158,8 @@ const builders={
   },
 };
 const icons={
+ 'juniper-library':'<rect x="23" y="12" width="74" height="54" rx="2"/><path d="M23 25h74m-74 14h74m-74 14h74m-49-41v54m24-54v54M30 17v8m6-11v11m22 7v7m7-11v11m14 3v11m6-8v8M32 59h8m16 0h8m16 0h8"/>',
+ 'ember-reading-chair':'<path d="M28 60V43q0-5 7-5h5V24q0-7 7-7h26q7 0 7 7v14h5q7 0 7 5v17H28zm12-8V38m40 14V38M40 52h40m-44 8v7m48-7v7"/>',
  'gallery-sofa':'<rect x="16" y="22" width="88" height="40" rx="8"/><path d="M16 46h88M45 24v18m30-18v18M25 62v4m70-4v4"/>',
  'ivory-barrel-chair':'<path d="M34 59V38a26 19 0 0 1 52 0v21M34 43q26-16 52 0M43 56v9m34-9v9"/>',
  'walnut-plinth-table':'<path d="M20 33h80v7H20zM38 40v21m44-21v21m-32-29 2-10 5 2 3 8m-6-10-5-8m5 8 5-9"/>',
@@ -130,8 +172,11 @@ const output=new URL('../public/models/furniture/room-collection/',import.meta.u
 const previews=new URL('../public/models/furniture/previews/',import.meta.url);
 await mkdir(output,{recursive:true});
 await mkdir(previews,{recursive:true});
-await writeFile(new URL('license.txt',output),'Original procedural geometry created for EK Planner. No third-party source models or images are included.\n');
+const requested = process.argv.slice(2);
+if (requested.some(id => !Object.hasOwn(builders, id))) throw new Error('Unknown room collection model.');
+if (!requested.length) await writeFile(new URL('license.txt',output),'Original procedural geometry created for EK Planner. No third-party source models or images are included.\n');
 for(const [id,build] of Object.entries(builders)){
+  if(requested.length && !requested.includes(id))continue;
   group=new T.Group();build();group.updateMatrixWorld(true);
   const materials=new Map();
   for(const obj of group.children){

@@ -6,6 +6,8 @@ export type OpeningStyleVisual =
   | "panels-4"
   | "panels-6"
   | "double-leaf"
+  | "glazed-double"
+  | "sectional-garage"
   | "transom"
   | "french"
   | "sliding"
@@ -81,7 +83,7 @@ export const doorStyles: OpeningStyleDefinition[] = [
     sillMm: 0,
     visual: "panels-2",
     modelPath: "/models/doors/door_with_frame/scene.gltf",
-    modelUpAxis: "z",
+    modelUpAxis: "y",
     modelHasFrame: true,
     modelCreator: "witnessk",
     modelSourceUrl: "https://sketchfab.com/3d-models/door-with-frame-2f2f149f3ec44d658a02c1f924dfa449",
@@ -97,7 +99,7 @@ export const doorStyles: OpeningStyleDefinition[] = [
     sillMm: 0,
     visual: "double-leaf",
     modelPath: "/models/doors/emergency_glass_double_door/scene.gltf",
-    modelUpAxis: "z",
+    modelUpAxis: "y",
     modelHasFrame: true,
     modelCreator: "1-3D.com",
     modelSourceUrl: "https://sketchfab.com/3d-models/emergency-glass-double-door-bdfe83823bd145c6a9642f5d31963b96",
@@ -113,7 +115,7 @@ export const doorStyles: OpeningStyleDefinition[] = [
     sillMm: 0,
     visual: "french",
     modelPath: "/models/doors/hospital_door/scene.gltf",
-    modelUpAxis: "z",
+    modelUpAxis: "y",
     modelHasFrame: true,
     modelCreator: "anasrar",
     modelSourceUrl: "https://sketchfab.com/3d-models/hospital-door-46e99d254ff34f45ad8ae7cb40321406",
@@ -177,7 +179,7 @@ export const doorStyles: OpeningStyleDefinition[] = [
     sillMm: 0,
     visual: "double-leaf",
     modelPath: "/models/doors/white_double_windowed_door/scene.gltf",
-    modelUpAxis: "z",
+    modelUpAxis: "y",
     modelHasFrame: true,
     modelCreator: "TastyShed",
     modelSourceUrl: "https://sketchfab.com/3d-models/white-double-windowed-door-2d842a0f609245fb9bbe922669891ba4",
@@ -196,6 +198,7 @@ export function getDefaultOpeningStyle(type: OpeningObject["type"]): OpeningStyl
 }
 
 const baseWindowStyles: OpeningStyleDefinition[] = [
+  { id: "window-steel-single", name: "Black Steel Single Window", category: "Rectangular", objectType: "window", widthMm: 1050, heightMm: 1550, sillMm: 600, visual: "casement", gridColumns: 1, gridRows: 2, frameColor: "#252727" },
   { id: "window-steel-gallery", name: "Black Steel Gallery Window", category: "Rectangular", objectType: "window", widthMm: 3200, heightMm: 2450, sillMm: 100, visual: "casement", gridColumns: 3, frameColor: "#252727" },
   { id: "window-single-light", name: "Single-Light Window", category: "Rectangular", objectType: "window", widthMm: 1100, heightMm: 1500, sillMm: 900, visual: "casement", gridColumns: 1 },
   { id: "window-twin-casement", name: "Twin Casement Window", category: "Rectangular", objectType: "window", widthMm: 1500, heightMm: 1500, sillMm: 900, visual: "casement", gridColumns: 2 },
@@ -211,6 +214,8 @@ const baseWindowStyles: OpeningStyleDefinition[] = [
   { id: "window-arched", name: "Arched Window", category: "Arched", objectType: "window", widthMm: 1200, heightMm: 1800, sillMm: 900, visual: "arched-window", cutShape: "arch" },
   { id: "window-triangular", name: "Triangular Window", category: "Triangular", objectType: "window", widthMm: 1600, heightMm: 1000, sillMm: 1800, visual: "arched-window", cutShape: "triangle" },
   { id: "window-bay", name: "Bay Window", category: "Various", objectType: "window", widthMm: 1800, heightMm: 1500, sillMm: 900, visual: "mullions", gridColumns: 3 },
+  { id: "door-glazed-black-double", name: "Black Glazed Double Door", category: "Glass", objectType: "door", widthMm: 1500, heightMm: 2190, sillMm: 0, visual: "glazed-double", frameColor: "#292C29" },
+  { id: "door-sectional-garage", name: "Sectional Garage Door", category: "Sliding", objectType: "door", widthMm: 4600, heightMm: 2250, sillMm: 0, visual: "sectional-garage", frameColor: "#30393D" },
 ];
 
 interface WindowVariant {

@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Environment, TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import type { Euler, Material, Mesh, Object3D } from "three";
-import { BoxHelper, CanvasTexture, PMREMGenerator, SRGBColorSpace, Vector3 } from "three";
+import type { Euler, Material, Mesh } from "three";
+import { BoxHelper, CanvasTexture, Object3D, PMREMGenerator, SRGBColorSpace, Vector3 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
   RoomCeilings,
@@ -12,8 +12,8 @@ import {
   LoopCeilings,
   LoopFloors,
   StructuralSlabs,
-  GroundPlane,
 } from "./FloorScene";
+import { GroundPlatform } from "./GroundPlatform";
 import { WallScene } from "./WallScene";
 import { OpeningScene } from "./OpeningScene";
 import { FurnitureScene } from "./FurnitureScene";
@@ -21,11 +21,12 @@ import { StructureScene } from "./StructureScene";
 import { ExteriorScene } from "./ExteriorScene";
 import { FenceScene } from "./FenceScene";
 import { LandscapeScene } from "./LandscapeScene";
+import type { getStudySun } from "@/lib/3d/sunStudy";
 import type { SceneModel } from "@/lib/3d/sceneModel";
 import type { LightingPreset, WallViewMode } from "./viewerTypes";
 import { addSelectionTargets, selectionId } from "@/lib/3d/selection";
 
-function MaterialLighting({ lighting }: { lighting: LightingPreset }) {
+function MaterialLighting({ lighting, study }: { lighting: LightingPreset; study?: boolean }) {
   const gl = useThree((state) => state.gl);
   const environment = useMemo(() => {
     // Generate soft studio reflections locally, without an HDR download.
@@ -37,7 +38,7 @@ function MaterialLighting({ lighting }: { lighting: LightingPreset }) {
     return result;
   }, [gl]);
   useEffect(() => () => environment.dispose(), [environment]);
-  return <Environment map={environment.texture} environmentIntensity={lighting === "night" ? 0.35 : lighting === "golden" ? 0.8 : 1} />;
+  return <Environment map={environment.texture} environmentIntensity={study ? 0.18 : lighting === "night" ? 0.35 : lighting === "golden" ? 0.8 : 1} />;
 }
 
 function SelectionHighlight({ object }: { object: Object3D }) {
@@ -185,15 +186,41 @@ function endDragTint(entries: DragTintEntry[]) {
   });
 }
 
+function StudyDirectLight({sun, center, radius}: {
+  sun: ReturnType<typeof getStudySun>; center: [number, number, number]; radius: number;
+}) {
+  const target = useMemo(() => new Object3D(), []);
+  if (!sun.aboveHorizon) return null;
+  const [x, y, z] = center;
+  const [dx, dy, dz] = sun.direction;
+  const distance = radius * 3;
+  return <>
+    <primitive object={target} position={center} />
+    <directionalLight
+      position={[x + dx*distance, y + dy*distance, z + dz*distance]}
+      target={target}
+      color={sun.elevationDeg < 12 ? "#FFE0AD" : "#FFF5E5"}
+      intensity={1.7 + .6 * dy}
+      castShadow
+      shadow-mapSize-width={2048} shadow-mapSize-height={2048}
+      shadow-bias={-0.00015} shadow-normalBias={0.016}
+    >
+      <orthographicCamera attach="shadow-camera" args={[-radius, radius, radius, -radius, 0.1, radius * 7]} />
+    </directionalLight>
+  </>;
+}
+
 export function SceneRoot({
   scene,
   showCeilings,
   showRoofs,
   showFloorSurfaces,
+  showGroundPlatform,
   showFurniture,
   showLabels,
   doorsOpen,
   lighting,
+  realSun,
   wallMode,
   selectedObjectId,
   transformMode,
@@ -206,10 +233,12 @@ export function SceneRoot({
   showCeilings: boolean;
   showRoofs: boolean;
   showFloorSurfaces: boolean;
+  showGroundPlatform: boolean;
   showFurniture: boolean;
   showLabels: boolean;
   doorsOpen: boolean;
   lighting: LightingPreset;
+  realSun?: ReturnType<typeof getStudySun>;
   wallMode: WallViewMode;
   selectedObjectId: string | null;
   transformMode: "translate" | "rotate" | "scale";
@@ -222,7 +251,7 @@ export function SceneRoot({
     scaleX: number;
     scaleY: number;
     scaleZ: number;
-  }) => void;
+  }) => boolean;
   onTransformPreviewValidate: (id: string, transform: {
     x: number;
     y: number;
@@ -274,9 +303,14 @@ export function SceneRoot({
     scene.bounds.maxX - scene.bounds.minX,
     scene.bounds.maxZ - scene.bounds.minZ
   );
+  const studyRadius = Math.max(7, Math.hypot(
+    scene.bounds.maxX - scene.bounds.minX,
+    scene.bounds.maxY - scene.bounds.minY,
+    scene.bounds.maxZ - scene.bounds.minZ
+  ) * .82);
   const lightingStyle = {
     day: {
-      background: "#DCE8EF",
+      background: "#F3EBDF",
       ambientColor: "#FFFFFF",
       ambient: 0.82,
       sky: "#EAF4FF",
@@ -341,7 +375,7 @@ export function SceneRoot({
   };
 
   const commitTransform = () => {
-    if (!selectedObject || !selectedObjectId) return;
+    if (!selectedObject || !selectedObjectId) return false;
     const transform = {
       x: selectedObject.position.x,
       y: selectedObject.position.y,
@@ -352,7 +386,7 @@ export function SceneRoot({
       scaleZ: Math.max(0.01, selectedObject.scale.z),
     };
     selectedObject.scale.set(1, 1, 1);
-    onTransformCommit(selectedObjectId, transform);
+    return onTransformCommit(selectedObjectId, transform);
   };
 
   const captureSelectedTransform = () => {
@@ -397,9 +431,7 @@ export function SceneRoot({
   const finishTransformDrag = () => {
     const snapshot = dragSnapshotRef.current.transform;
     if (!snapshot || !selectedObject) return;
-    if (dragSnapshotRef.current.valid) {
-      commitTransform();
-    } else {
+    if (!dragSnapshotRef.current.valid || !commitTransform()) {
       selectedObject.position.copy(snapshot.position);
       selectedObject.rotation.copy(snapshot.rotation);
       selectedObject.scale.copy(snapshot.scale);
@@ -412,11 +444,12 @@ export function SceneRoot({
 
   return (
     <>
-      <color attach="background" args={[lightingStyle.background]} />
-      <MaterialLighting lighting={lighting} />
+      <color attach="background" args={[realSun ? (realSun.aboveHorizon ? "#DDEAF0" : "#131E2D") : lightingStyle.background]} />
+      <MaterialLighting lighting={lighting} study={Boolean(realSun)} />
       <group onClick={handleSceneClick}>
-        <ambientLight color={lightingStyle.ambientColor} intensity={lightingStyle.ambient} />
-        <hemisphereLight args={[lightingStyle.sky, lightingStyle.hemisphereGround, lightingStyle.hemisphere]} />
+        <ambientLight color={lightingStyle.ambientColor} intensity={realSun ? (realSun.aboveHorizon ? .17 : .1) : lightingStyle.ambient} />
+        <hemisphereLight args={[lightingStyle.sky, lightingStyle.hemisphereGround, realSun ? (realSun.aboveHorizon ? .34 : .12) : lightingStyle.hemisphere]} />
+        {realSun ? <StudyDirectLight sun={realSun} center={[centerX, centerY, centerZ]} radius={studyRadius} /> : <>
         <directionalLight position={[centerX - lightRadius, scene.bounds.maxY + 3, centerZ - lightRadius]} color="#EAF2FF" intensity={lighting === "night" ? 0.3 : 1.1} />
         <directionalLight
           color={lightingStyle.sun}
@@ -433,7 +466,8 @@ export function SceneRoot({
           />
           <object3D attach="target" position={[centerX, centerY, centerZ]} />
         </directionalLight>
-        {roomLights.map((light) => (
+        </>}
+        {!realSun && roomLights.map((light) => (
           <pointLight
             key={`room-light:${light.id}`}
             position={[light.x, light.y, light.z]}
@@ -444,9 +478,15 @@ export function SceneRoot({
           />
         ))}
 
+        {showGroundPlatform && (
+          <GroundPlatform
+            bounds={scene.bounds}
+            lighting={lighting}
+            sunStudy={realSun ? (realSun.aboveHorizon ? "day" : "night") : null}
+          />
+        )}
         {showFloorSurfaces && (
           <>
-            <GroundPlane bounds={scene.bounds} />
             <RoomFloors rooms={scene.rooms} openings={scene.floorOpenings} />
             <LoopFloors loops={scene.loopFloors} openings={scene.floorOpenings} rooms={scene.rooms} />
             <StructuralSlabs slabs={scene.structuralSlabs} openings={scene.floorOpenings} />

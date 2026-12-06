@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Group, Line, Text } from "react-konva";
 import type { RoofObject, TerraceObject } from "@/types/objects";
-import { exteriorLocalOutline, terraceHasRailing } from "@/lib/geometry/exterior";
+import { exteriorLocalOutline, roofLocalCutout, terraceHasRailing } from "@/lib/geometry/exterior";
 import { polygonAreaMm2 } from "@/lib/geometry/math";
 import { formatArea } from "@/lib/measurements/units";
 import { useProjectStore } from "@/store/projectStore";
@@ -29,6 +29,10 @@ export function ExteriorNode({ obj, scale, isSelected }: { obj: RoofObject | Ter
       fillPatternScale={{ x: 2.6, y: 2.6 }} opacity={obj.type === "roof" ? 0.25 : 0.72}
       stroke={isSelected ? "#2563eb" : obj.type === "roof" ? "#9a654f" : "#78716c"}
       strokeWidth={sw} dash={obj.type === "roof" ? [8 / scale, 4 / scale] : undefined} />
+    {obj.type === "roof" && obj.cutout && (
+      <Line points={roofLocalCutout(obj).flatMap(p => [p.x,p.y])} closed listening={false}
+        stroke="#9a654f" strokeWidth={sw} dash={[4 / scale, 3 / scale]} />
+    )}
     {obj.type === "terrace" && points.map((a, index) => {
       const b = points[(index + 1) % points.length];
       return <Group key={index}>

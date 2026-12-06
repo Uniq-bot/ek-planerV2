@@ -1,5 +1,7 @@
 jest.mock("nanoid", () => ({ nanoid: () => "test-project-id" }));
 
+import { existsSync } from "node:fs";
+import { getFurnitureAssetById } from "@/lib/furniture/library";
 import { createBlankProject } from "@/lib/storage/sampleProject";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { useProjectStore } from "@/store/projectStore";
@@ -24,27 +26,34 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "window");
 });
 
-test("seeds Sunlit Lounge only on initial startup with no saved project", () => {
+test("seeds Juniper Reading Room only on initial startup with no saved project", () => {
   const storage = mockStorage();
   useProjectStore.getState().initializeFromStorage();
   const project = useProjectStore.getState().project;
-  expect(project.name).toBe("Sunlit Lounge");
-  expect(ProjectDataSchema.parse(project).objects).toHaveLength(19);
-  expect(project.objects.find((object) => object.id === "lounge-window")).toMatchObject({
-    type: "window", hostWallId: "lounge-window-wall",
+  expect(project.name).toBe("Juniper Reading Room");
+  expect(ProjectDataSchema.parse(project).objects).toHaveLength(18);
+  expect(project.objects.find((object) => object.id === "juniper-window")).toMatchObject({
+    type: "window", hostWallId: "juniper-window-wall",
   });
-  expect(project.objects.filter((object) => object.type === "chair")).toHaveLength(2);
-  expect(project.objects.find((object) => object.id === "lounge-coffee-table")).toMatchObject({
-    type: "table", assetId: "woven-coffee-table",
+  expect(project.objects.find((object) => object.id === "juniper-door")).toMatchObject({
+    type: "door", hostWallId: "juniper-entry-wall",
   });
+  for (const [id, assetId] of [["library", "juniper-library"], ["reading-chair", "ember-reading-chair"]]) {
+    expect(project.objects.find((object) => object.id === ("juniper-" + id))).toMatchObject({ assetId, locked: false });
+    const asset = getFurnitureAssetById(assetId);
+    expect(asset?.modelPath).toBeTruthy();
+    expect(existsSync("public" + asset?.modelPath)).toBe(true);
+  }
   expect(project.floors.map((floor) => floor.name)).toEqual(["Ground Floor"]);
-  expect(project.objects.filter((object) => object.type === "floor-opening" && object.surface === "floor")).toHaveLength(0);
   expect(storage.setItem).toHaveBeenCalledTimes(1);
   expect(storage.setItem.mock.calls[0][0]).toBe(storageKey);
   expect(ProjectDataSchema.parse(JSON.parse(storage.setItem.mock.calls[0][1]))).toMatchObject({
-    id: project.id, name: "Sunlit Lounge",
+    id: project.id, name: "Juniper Reading Room",
   });
+  // Simulate a fresh page load on the same browser, not another initialization of the hydrated store.
+  useProjectStore.setState(useProjectStore.getInitialState(), true);
   useProjectStore.getState().initializeFromStorage();
+  expect(useProjectStore.getState().project).toEqual(project);
   expect(storage.setItem).toHaveBeenCalledTimes(1);
 });
 

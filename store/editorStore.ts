@@ -78,6 +78,8 @@ interface EditorState {
   isCtrlPressed: boolean;
   isShiftPressed: boolean;
   isAltPressed: boolean;
+  freePlacement: boolean;
+  setFreePlacement: (enabled: boolean) => void;
   isPanning: boolean;
   isAltZooming: boolean;
   leftSidebarOpen: boolean;
@@ -219,6 +221,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isCtrlPressed: false,
   isShiftPressed: false,
   isAltPressed: false,
+  freePlacement: false,
   isPanning: false,
   isAltZooming: false,
   leftSidebarOpen: true,
@@ -425,6 +428,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setSpacePressed: (pressed) => set({ isSpacePressed: pressed }),
   setCtrlPressed: (pressed) => set({ isCtrlPressed: pressed }),
   setShiftPressed: (pressed) => set({ isShiftPressed: pressed }),
+  setFreePlacement: (enabled) => set({ freePlacement: enabled }),
   setAltPressed: (pressed) => set({ isAltPressed: pressed }),
   setIsPanning: (panning) => set({ isPanning: panning }),
   setIsAltZooming: (zooming) => set({ isAltZooming: zooming }),

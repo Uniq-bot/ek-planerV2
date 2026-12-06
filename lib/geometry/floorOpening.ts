@@ -74,7 +74,7 @@ function pointOnSegment(point: Point2D, a: Point2D, b: Point2D): boolean {
   return dot <= lengthSq + EPSILON;
 }
 
-function pointInPolygon(point: Point2D, polygon: Point2D[]): boolean {
+export function pointInPolygon(point: Point2D, polygon: Point2D[]): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i];

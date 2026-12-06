@@ -111,10 +111,24 @@ describe("createWallGeometryAtHeight", () => {
 
     const renderedWall = wallWithEmbeddedSlabEdges(wall);
     const geometry = createWallGeometryAtHeight(renderedWall, renderedWall.heightMm);
+    const raised = wallWithEmbeddedSlabEdges({
+      ...wall,
+      openings: [{ ...wall.openings[0], sillFromWallBaseMm: 200, sillFromFloorMm: 200 }],
+    });
+    expect(raised.openings[0].sillFromWallBaseMm).toBe(350);
+    expect(raised.openings[0].heightMm).toBe(2100);
 
     expect(renderedWall.elevationMm).toBe(-150);
     expect(renderedWall.heightMm).toBe(2970);
     expect(renderedWall.openings[0].sillFromWallBaseMm).toBe(0);
+    expect(renderedWall.elevationMm + renderedWall.openings[0].heightMm).toBe(2100);
+    expect(wall.openings[0].heightMm).toBe(2100);
+    // The front face over the doorway starts at the installed frame's head
+    // (2.25 m from the embedded base), not 150 mm lower.
+    const positions = Array.from(geometry.attributes.position.array);
+    const doorwayHead = positions.some((x, i) => i % 3 === 0 && x < -0.44 &&
+      Math.abs(positions[i + 1] - 2.25) < 0.00001 && Math.abs(positions[i + 2]) > 0.074);
+    expect(doorwayHead).toBe(true);
     expect(renderedWall.openings[1].sillFromWallBaseMm).toBe(1050);
     expect(geometry.boundingBox?.min.y).toBe(0);
     expect(geometry.boundingBox?.max.y).toBeCloseTo(2.97);

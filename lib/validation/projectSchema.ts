@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FENCE_STYLES } from "@/types/objects";
-import { isSimplePolygon } from "@/lib/geometry/floorOpening";
+import { isPolygonContained, isSimplePolygon } from "@/lib/geometry/floorOpening";
 import {
   DEFAULT_CEILING_THICKNESS_MM,
   DEFAULT_FLOOR_TO_FLOOR_HEIGHT_MM,
@@ -73,6 +73,14 @@ const PlanReferenceImageSchema = z.object({
 });
 
 const ProjectSettingsSchema = z.object({
+  sunStudy: z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    utcOffsetHours: z.number().min(-12).max(14),
+    date: z.iso.date(),
+    time: z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/),
+    northRotationDeg: z.number().min(-180).max(180),
+  }).optional(),
   unit: z.enum(["mm", "cm", "m"]),
   gridSizeMm: z.number().positive(),
   showGrid: z.boolean(),
@@ -165,9 +173,13 @@ const TerraceSchema = z.object({
 const RoofSchema = z.object({
   ...ExteriorFields, type: z.literal("roof"),
   roofStyle: z.enum(["hip", "gable", "shed", "flat-concrete", "timber-deck", "metal-sheet", "pergola"]),
+  ridgeAxis: z.enum(["x", "y"]).optional(),
+  cutout: z.array(Point2DSchema).min(3).max(24).optional(),
   pitchDeg: z.number().min(0).max(70), overhangMm: z.number().min(0).max(2000),
   autoElevation: z.boolean(), edgeColor: z.string().regex(/^#[\da-f]{6}$/i),
   finish: z.enum(["tiles", "metal", "concrete", "timber"]),
+}).refine((obj) => !obj.cutout || isPolygonContained(obj.cutout, obj.outline), {
+  message: "Roof opening must sit inside the roof outline", path: ["cutout"],
 });
 
 const FenceSchema = z.object({
@@ -190,6 +202,7 @@ const FenceSchema = z.object({
 const StructureSchema = z.object({
   ...BaseObjectFields,
   type: z.enum(["rectangle", "line", "column", "beam", "stairs"]),
+  siteContext: z.boolean().optional(),
   material: z.enum(["concrete", "brick", "drywall", "wood", "stone", "glass", "steel"]),
   columnShape: z.enum(["square", "round"]).optional(),
   stepCount: z.number().optional(),

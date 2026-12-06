@@ -1,7 +1,7 @@
 import type { ProjectData } from "@/types/project";
-import { createSunlitLoungeProject } from "./sampleProject";
+import { createJuniperReadingRoomProject } from "./sampleProject";
 
-/** Seed new browsers with Sunlit Lounge; existing saved projects are preserved. */
+/** Seed new browsers with Juniper Reading Room; existing saved projects are preserved. */
 export function createInitialPlannerProject(): ProjectData {
-  return createSunlitLoungeProject();
+  return createJuniperReadingRoomProject();
 }

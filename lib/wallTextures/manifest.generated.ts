@@ -96,5 +96,35 @@ export const WALL_TEXTURES: WallTextureAsset[] = [
     "defaultRoughness": 0.88,
     "normalMapUrl": "/wall-materials/snow-02-normal.webp",
     "roughnessMapUrl": "/wall-materials/snow-02-roughness.webp"
+  },
+  {
+    "id": "stone-stacked-slate",
+    "name": "Stacked Slate",
+    "category": "stone",
+    "baseColorUrl": "/wall-materials/stone-stacked-slate-base.webp",
+    "previewUrl": "/wall-materials/stone-stacked-slate-preview.webp",
+    "defaultScaleX": 2,
+    "defaultScaleY": 2,
+    "defaultRoughness": 0.88
+  },
+  {
+    "id": "wood-warm-slats",
+    "name": "Warm Slats",
+    "category": "wood",
+    "baseColorUrl": "/wall-materials/wood-warm-slats-base.webp",
+    "previewUrl": "/wall-materials/wood-warm-slats-preview.webp",
+    "defaultScaleX": 2,
+    "defaultScaleY": 0.8,
+    "defaultRoughness": 0.82
+  },
+  {
+    "id": "wood-white-board-and-batten",
+    "name": "White Board And Batten",
+    "category": "wood",
+    "baseColorUrl": "/wall-materials/wood-white-board-and-batten-base.webp",
+    "previewUrl": "/wall-materials/wood-white-board-and-batten-preview.webp",
+    "defaultScaleX": 2,
+    "defaultScaleY": 0.8,
+    "defaultRoughness": 0.82
   }
 ];

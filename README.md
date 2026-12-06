@@ -1,24 +1,25 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# EK Planner
 
-## Getting Started
+## Local development
 
-First, run the development server:
+Requires Node.js 22.12 or newer and a PostgreSQL database for client accounts.
 
 ```bash
+npm ci
+cp -n .env.example .env
+# Set DATABASE_URL in .env to your local PostgreSQL connection.
+npm run db:generate
+npm run db:migrate
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [the local editor](http://localhost:3000/editor). Use **Sign in** or **Sign up** in the toolbar, or edit immediately as a guest. Sign in to import a project or reference image. Clients can send a snapshot to an existing architect by their EK Planner email. Architects can open incoming plans as editable local copies and export them. Signing in does not upload your plans or change local saving. Only client accounts can be created through public sign-up.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Auth notes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `/api/auth` uses Next.js Route Handlers, Prisma, and PostgreSQL. It returns the current account via GET and handles sign-up, sign-in, and sign-out via POST.
+- Sessions expire after seven days. Sign-out revokes the session in the database. Passwords and session tokens are stored only as hashes.
+- Use HTTPS in production. Configure a strong database password and use shared rate limiting before a multi-instance deployment. This first pass does not include password reset, email verification, paid architect onboarding, or architect verification. The architect role must be assigned by a trusted administrator. Role restrictions apply to the app’s own tools; local editor data is still available in the browser.
 
 ## Learn More
 

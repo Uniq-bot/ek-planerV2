@@ -1,9 +1,11 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Box, Copy, Lock, Trash2, Unlock } from "lucide-react";
-import type { PlanObject, RoofObject, RoofStyle, TerraceObject } from "@/types/objects";
-import { exteriorBaseElevation, exteriorLocalOutline, ROOF_STYLES, terraceHasRailing, terraceKind } from "@/lib/geometry/exterior";
+import { isWallObject, type PlanObject, type RoofObject, type RoofStyle, type TerraceObject } from "@/types/objects";
+import { exteriorBaseElevation, exteriorLocalOutline, exteriorOutlineFrame, ROOF_STYLES, terraceHasRailing, terraceKind } from "@/lib/geometry/exterior";
+import { pointInPolygon } from "@/lib/geometry/floorOpening";
+import { detectClosedWallLoops } from "@/lib/geometry/wallJoins";
 import { polygonAreaMm2 } from "@/lib/geometry/math";
 import { createUpdateObjectsCommand } from "@/lib/commands/historyCommands";
 import { actionDeleteSelection, actionDuplicateSelection } from "@/lib/interactions/editorActions";
@@ -68,6 +70,16 @@ export function RoofPreview({ style, color = "#9b4b35" }: { style: RoofStyle; co
 export function ExteriorProperties({ object: obj, in3D = false }: { object: RoofObject | TerraceObject; in3D?: boolean }) {
   const project = useProjectStore((s) => s.project);
   const floor = project.floors.find((f) => f.id === (obj.floorId ?? project.activeFloorId)) ?? project.floors[0];
+  const fitOutline = useMemo(() => {
+    if (obj.type !== "roof" || obj.cutout) return undefined;
+    const visibleLayerIds = new Set(project.layers.filter(layer => layer.visible).map(layer => layer.id));
+    const walls = project.objects.filter(isWallObject).filter(wall =>
+      wall.visible && visibleLayerIds.has(wall.layerId) && (wall.floorId ?? floor.id) === floor.id
+    );
+    return detectClosedWallLoops(walls)
+      .filter(loop => pointInPolygon(obj, loop.centerlinePolygon))
+      .sort((a, b) => b.areaMm2 - a.areaMm2)[0]?.centerlinePolygon;
+  }, [obj, floor.id, project.layers, project.objects]);
   const layerLocked = project.layers.find((l) => l.id === obj.layerId)?.locked;
   const locked = obj.locked || layerLocked;
   const commit = (patch: Partial<RoofObject> | Partial<TerraceObject>) => {
@@ -105,10 +117,26 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
           {field("Pitch", obj.pitchDeg, (pitchDeg) => commit({ pitchDeg }), "°", 0, 70)}
           <input aria-label="Roof pitch slider" type="range" min="0" max="70" value={obj.pitchDeg} onChange={(e) => commit({ pitchDeg: Number(e.target.value) })} className="w-full accent-blue-600" />
         </div>}
+        {obj.roofStyle === "gable" && <label className="block space-y-1 text-[11px] text-slate-600">
+          Ridge direction
+          <select aria-label="Ridge direction" value={obj.ridgeAxis ?? "auto"}
+            onChange={e => commit({ ridgeAxis: e.target.value === "auto" ? undefined : e.target.value as RoofObject["ridgeAxis"] })}
+            className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
+            <option value="auto">Automatic (longer side)</option><option value="x">Along local width</option><option value="y">Along local depth</option>
+          </select>
+        </label>}
+        {obj.cutout && <p className="text-[10px] leading-4 text-slate-500">This roof includes a dormer opening. Regenerate the house to resize the dormer and its opening together.</p>}
         {field("Overhang", obj.overhangMm/10, (n) => commit({ overhangMm: n*10 }), "cm", 0, 200)}
-        <label className="flex items-center justify-between gap-2 text-[11px] text-slate-600">Place on building top<input type="checkbox" checked={obj.autoElevation} onChange={(e) => commit({ autoElevation: e.target.checked, elevationMm: base - floor.elevationMm })} className="accent-blue-600"/></label>
+        <label className="flex items-center justify-between gap-2 text-[11px] text-slate-600">Match nearby wall height<input type="checkbox" checked={obj.autoElevation} onChange={(e) => commit({ autoElevation: e.target.checked, elevationMm: base - floor.elevationMm })} className="accent-blue-600"/></label>
         {field("Eave height above level", (base-floor.elevationMm)/1000, (n) => commit({ autoElevation: false, elevationMm: n*1000 }), "m", -100)}
-        <p className="text-[10px] leading-4 text-slate-400">{obj.autoElevation ? "Follows the top of the building as floors and walls change." : "Custom eave height on this level."}</p>
+        <p className="text-[10px] leading-4 text-slate-500">{obj.autoElevation
+          ? "Uses walls along the roof outline, or this level’s ceiling height if none match."
+          : "Custom eave height on this level."}</p>
+        {fitOutline && <button type="button"
+          className="w-full rounded-md border border-slate-200 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          onClick={() => commit({ ...exteriorOutlineFrame(fitOutline), autoElevation: true })}>
+          Fit outline to walls
+        </button>}
         <label className="block space-y-1 text-[11px] text-slate-600">Finish<select aria-label="Roof finish" value={obj.finish} onChange={(e) => commit({ finish: e.target.value as RoofObject["finish"] })} className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
           <option value="tiles">Roof tiles</option><option value="metal">Metal panels</option><option value="concrete">Concrete</option><option value="timber">Timber boards</option>
         </select></label>

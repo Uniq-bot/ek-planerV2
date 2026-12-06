@@ -14,16 +14,16 @@ import {
   type WallObject,
 } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
-import { distanceBetween, normalizeAngleDeg } from "@/lib/geometry/math";
+import { distanceBetween, normalizeAngleDeg, rotatePoint } from "@/lib/geometry/math";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import {
   buildHostedOpeningUpdates,
   getWallEndpoints,
   wallGeometryFromEndpoints,
 } from "@/lib/geometry/wall";
-import { exteriorWorldOutline, exteriorOutlineFrame } from "@/lib/geometry/exterior";
+import { exteriorWorldOutline, exteriorOutlineFrame, roofLocalCutout } from "@/lib/geometry/exterior";
 import { fenceWorldPath, fencePathFrame, validFencePath } from "@/lib/fences/geometry";
-import { isSimplePolygon } from "@/lib/geometry/floorOpening";
+import { isPolygonContained, isSimplePolygon } from "@/lib/geometry/floorOpening";
 import { polygonAreaMm2 } from "@/lib/geometry/math";
 import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
 import { computeSnap, DRAG_SNAP_GRID_MM } from "@/lib/snapping/snapEngine";
@@ -421,9 +421,23 @@ export function SelectionLayer({
           if (!isSimplePolygon(points) || polygonAreaMm2(points) < 40000) {
             e.target.position(point); toast.error("Keep the outline simple and at least 0.04 m²."); return;
           }
-          const after = exteriorOutlineFrame(points);
+          const frame = exteriorOutlineFrame(points);
           const before = { x: singleExterior.x, y: singleExterior.y, width: singleExterior.width, depth: singleExterior.depth, rotation: singleExterior.rotation, outline: singleExterior.outline, flippedX: singleExterior.flippedX, flippedY: singleExterior.flippedY };
-          useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([{ id: singleExterior.id, before, after }], `Reshape ${singleExterior.name}`));
+          const oldCutout = singleExterior.type === "roof" ? singleExterior.cutout : undefined;
+          if (singleExterior.type === "roof" && oldCutout) {
+            const worldCutout = roofLocalCutout(singleExterior).map(p => rotatePoint(
+              { x: p.x + singleExterior.x, y: p.y + singleExterior.y }, singleExterior.rotation, singleExterior,
+            ));
+            if (!isPolygonContained(worldCutout, points)) {
+              e.target.position(point); toast.error("Keep the roof outline outside its dormer opening."); return;
+            }
+            const cutout = worldCutout.map(p=>({ x:(p.x-frame.x)/frame.width, y:(p.y-frame.y)/frame.depth }));
+            useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([{
+              id: singleExterior.id, before: { ...before, cutout: oldCutout }, after: { ...frame, cutout },
+            }], `Reshape ${singleExterior.name}`));
+            return;
+          }
+          useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([{ id: singleExterior.id, before, after: frame }], `Reshape ${singleExterior.name}`));
         }}
       />)}
 
