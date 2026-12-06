@@ -1,0 +1,46 @@
+"use client";
+
+import { MousePointer2, Square, PencilRuler } from "lucide-react";
+import { useEditorStore } from "@/store/editorStore";
+import { getToolDefinition } from "@/types/tools";
+
+export function CanvasGuidance({ empty, drawing }: { empty: boolean; drawing: boolean }) {
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const setActiveTool = useEditorStore((s) => s.setActiveTool);
+  const selectedCount = useEditorStore((s) => s.selectedIds.length);
+  const tool = getToolDefinition(activeTool);
+  const idle = activeTool === "select" || activeTool === "pan";
+
+  if (empty && idle) return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+      <div className="pointer-events-auto max-w-sm rounded-xl border border-slate-200 bg-white/95 p-6 text-center shadow-sm">
+        <PencilRuler className="mx-auto mb-3 h-7 w-7 text-blue-600" />
+        <h2 className="text-base font-semibold text-slate-900">Start with a room</h2>
+        <p className="mt-2 text-xs leading-5 text-slate-500">Place two opposite corners to create a room with walls. Add doors, then make it yours with furniture.</p>
+        <div className="mt-4 flex justify-center gap-2">
+          <button type="button" onClick={() => setActiveTool("room")} className="flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700"><Square className="h-3.5 w-3.5" />Draw a room</button>
+          <button type="button" onClick={() => setActiveTool("wall")} className="rounded-md border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Draw walls</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (drawing) return null;
+  const hint = idle
+    ? selectedCount ? `${selectedCount} selected · Drag to move · Shift-click to add to selection` : "Select an object to edit · Space + drag to pan · Scroll to zoom"
+    : tool.interaction === "box" ? "Click the first corner, then the opposite corner"
+    : tool.interaction === "two-point" ? "Click a start point, then an end point · Type a length for precision"
+    : tool.interaction === "polyline" ? "Click to add corners · Enter to finish"
+    : ["door", "window", "sliding-door", "opening"].includes(activeTool) ? "Click a wall to place · R to change orientation"
+    : "Click in the plan to place";
+
+  return (
+    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
+      <div className="flex max-w-full items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-[11px] text-slate-500 shadow-sm">
+        <MousePointer2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+        <span className="min-w-0"><strong className="mr-2 font-semibold text-slate-800">{tool.name}</strong>{hint}</span>
+        {!idle && <button type="button" onClick={() => setActiveTool("select")} className="pointer-events-auto shrink-0 rounded border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-50">Done</button>}
+      </div>
+    </div>
+  );
+}

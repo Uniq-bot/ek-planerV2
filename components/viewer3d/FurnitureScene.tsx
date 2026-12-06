@@ -129,7 +129,11 @@ function FurniturePlaceholder({ item }: { item: SceneFurniture }) {
   );
 }
 
-function LoadedFurnitureAsset({ item, asset }: { item: SceneFurniture; asset: FurnitureAsset }) {
+function LoadedFurnitureAsset({ item, asset, emitFixtureLight }: {
+  item: SceneFurniture;
+  asset: FurnitureAsset;
+  emitFixtureLight: boolean;
+}) {
   const { scene } = useGLTF(asset.modelPath, "/draco/", true);
   const { widthMm, heightMm, depthMm } = item;
   const fitted = useMemo(() => {
@@ -158,6 +162,7 @@ function LoadedFurnitureAsset({ item, asset }: { item: SceneFurniture; asset: Fu
   }, [asset, depthMm, heightMm, scene, widthMm]);
 
   const base = (item.floorElevationMm + item.elevationMm) / 1000;
+  const light = emitFixtureLight ? asset.fixtureLight : undefined;
   return (
     <group
       position={[item.xMm / 1000, base, -item.yMm / 1000]}
@@ -168,6 +173,10 @@ function LoadedFurnitureAsset({ item, asset }: { item: SceneFurniture; asset: Fu
         {/* GLTFLoader caches the source scene; clones share its geometry/materials. */}
         <primitive object={fitted.model} dispose={null} />
       </group>
+      {light && (
+        <pointLight position={[0, -0.04, 0]} color={light.color}
+          intensity={light.intensity} distance={light.distance} decay={2} />
+      )}
     </group>
   );
 }
@@ -200,21 +209,20 @@ class FurnitureAssetErrorBoundary extends Component<
   }
 }
 
-function FurnitureItem({ item }: { item: SceneFurniture }) {
+function FurnitureItem({ item, emitFixtureLight }: { item: SceneFurniture; emitFixtureLight: boolean }) {
   const asset = resolveFurnitureAsset(item);
   if (!asset) return <FurniturePlaceholder item={item} />;
-
   return (
     <FurnitureAssetErrorBoundary key={`${item.id}:${asset.id}`} item={item}>
-      <LoadedFurnitureAsset item={item} asset={asset} />
+      <LoadedFurnitureAsset item={item} asset={asset} emitFixtureLight={emitFixtureLight} />
     </FurnitureAssetErrorBoundary>
   );
 }
 
-export function FurnitureScene({ items }: { items: SceneFurniture[] }) {
+export function FurnitureScene({ items, emitFixtureLights = true }: { items: SceneFurniture[]; emitFixtureLights?: boolean }) {
   return (
     <group>
-      {items.map((item) => <FurnitureItem key={item.id} item={item} />)}
+      {items.map((item) => <FurnitureItem key={item.id} item={item} emitFixtureLight={emitFixtureLights} />)}
     </group>
   );
 }

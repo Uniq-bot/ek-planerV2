@@ -311,7 +311,8 @@ describe("deriveSceneModel vertical dimensions", () => {
     });
     expect(sceneRoom.ceilingElevationMm).toBe(2700);
     expect(scene.walls.every((item) => item.floorSlabEmbedMm === 150)).toBe(true);
-    expect(scene.walls.every((item) => item.ceilingSlabEmbedMm === 120)).toBe(true);
+    expect(scene.walls.every((item) => item.ceilingSlabEmbedMm === 0)).toBe(true);
+    expect(scene.ceilingSurfaces).toHaveLength(0);
     expect(planObjects).toEqual(originalPlanObjects);
   });
 
@@ -380,6 +381,45 @@ describe("deriveSceneModel vertical dimensions", () => {
 
     expect(scene.rooms.find((item) => item.floorId === "ground")?.hasSlabAbove).toBe(true);
     expect(scene.rooms.find((item) => item.floorId === "upper")?.hasSlabAbove).toBe(false);
+  });
+
+  test("shows the finish at the slab underside on every storey except the top", () => {
+    const ground = { ...floors[0], ceilingTextureId: "warm-slats", ceilingThicknessMm: 400 };
+    const middle = { ...floors[0], id: "middle", elevationMm: 3000, parentFloorId: ground.id,
+      slabThicknessMm: 150, ceilingTextureId: "white-board-and-batten" };
+    const top = { ...floors[0], id: "top-storey", elevationMm: 6000, parentFloorId: middle.id, slabThicknessMm: 220 };
+    const objects = [
+      room("ground-room", { floorId: ground.id }),
+      room("middle-room", { floorId: middle.id, width: 3200 }),
+      room("top-room", { floorId: top.id }),
+    ];
+    const derive = (visibleFloorIds?: string[]) => deriveSceneModel({
+      objects, layers, floors: [ground, middle, top], activeFloorId: ground.id, visibleFloorIds,
+    });
+    expect(derive().ceilingSurfaces).toEqual([
+      expect.objectContaining({ floorId: ground.id, undersideMm: 2850, textureId: "warm-slats", previewOnly: false }),
+      expect.objectContaining({ floorId: middle.id, undersideMm: 5780, textureId: "white-board-and-batten", previewOnly: false }),
+    ]);
+    const [groundCeiling] = derive().ceilingSurfaces;
+    expect(groundCeiling.visibleFromAbove).toBe(false);
+    // Hiding the upper slab must keep the same ceiling, visible from the
+    // standard elevated orbit camera. Reopening the slab shows its top finish.
+    expect(derive([ground.id]).ceilingSurfaces).toEqual([{ ...groundCeiling, visibleFromAbove: true }]);
+    expect(derive([ground.id, top.id]).ceilingSurfaces).toEqual([{ ...groundCeiling, visibleFromAbove: true }]);
+    expect(derive([top.id]).ceilingSurfaces).toEqual([]);
+    expect(derive().structuralSlabs).toEqual([]);
+  });
+
+  test("leaves an empty next storey with a flat ceiling preview but no second slab", () => {
+    const upper = { ...floors[0], id: "upper", parentFloorId: "ground", elevationMm: 3000 };
+    const scene = deriveSceneModel({
+      objects: [room("ground-room", { floorId: "ground" })],
+      layers, floors: [floors[0], upper], activeFloorId: "ground",
+    });
+    expect(scene.ceilingSurfaces).toEqual([
+      expect.objectContaining({ floorId: "ground", undersideMm: 2850, previewOnly: true }),
+    ]);
+    expect(scene.structuralSlabs).toEqual([]);
   });
 
   test("extends full-height lower walls to meet the underside of the next floor slab", () => {
@@ -491,6 +531,7 @@ describe("deriveSceneModel vertical dimensions", () => {
       linkedStaircaseId: "stair-up",
     });
     expect(scene.floorOpenings[0].points).toHaveLength(4);
+    expect(scene.ceilingSurfaces[0].holes).toEqual([scene.floorOpenings[0].points]);
   });
 
   test("omits hidden floor openings from the 3D scene", () => {

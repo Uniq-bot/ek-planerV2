@@ -1,0 +1,1 @@
+Original procedural fixtures for EK Planner. No third-party models or textures are included.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Circle, Group, Line, Rect, Text } from "react-konva";
 import type {
   ElectricalObject,
@@ -29,11 +29,6 @@ export function RoomNode({
 }) {
   const hw = obj.width / 2;
   const hd = obj.depth / 2;
-  const areaMm2 = obj.polygonPoints
-    ? polygonAreaMm2(obj.polygonPoints)
-    : obj.width * obj.depth;
-  const titleSize = 12 / Math.max(scale, 0.01);
-  const subSize = 10 / Math.max(scale, 0.01);
   const textureAsset = getFloorTextureById(obj.floorTextureId);
   const [loadedPattern, setLoadedPattern] = useState<{ id: string; image: HTMLImageElement } | null>(null);
   const patternImage = textureAsset && loadedPattern?.id === textureAsset.id
@@ -85,32 +80,35 @@ export function RoomNode({
           dash={isSelected ? [6 / scale, 4 / scale] : undefined}
         />
       )}
-      <Text
-        x={-hw}
-        y={-titleSize * 0.9}
-        width={obj.width}
-        align="center"
-        text={obj.name}
-        fontSize={titleSize}
-        fontStyle="600"
-        fill="#334155"
-        listening={false}
-      />
-      {obj.showArea && (
-        <Text
-          x={-hw}
-          y={titleSize * 0.35}
-          width={obj.width}
-          align="center"
-          text={formatArea(areaMm2)}
-          fontSize={subSize}
-          fill="#64748B"
-          listening={false}
-        />
-      )}
+
     </Group>
   );
 }
+
+/** Labels live above furniture so a bed or rug cannot obscure the room name. */
+export const RoomLabel = memo(function RoomLabel({
+  obj, scale, isSelected, showName, showAreaLabel,
+}: { obj: RoomObject; scale: number; isSelected: boolean; showName: boolean; showAreaLabel: boolean }) {
+  const widthPx = obj.width * scale;
+  const depthPx = obj.depth * scale;
+  if (!isSelected && (widthPx < 64 || depthPx < 30)) return null;
+  const area = obj.polygonPoints ? polygonAreaMm2(obj.polygonPoints) : obj.width * obj.depth;
+  const labelWidth = Math.max(64, widthPx - 24) / scale;
+  const showArea = showAreaLabel && obj.showArea && (depthPx >= 50 || isSelected);
+  if (!showName && !showArea) return null;
+  return (
+    <Group x={obj.x} y={obj.y} rotation={obj.rotation} listening={false}>
+      {showName && <Text x={-labelWidth / 2} y={-13 / scale} width={labelWidth}
+        text={obj.name} align="center" wrap="none" ellipsis
+        fontSize={12 / scale} fontStyle="600" fill={isSelected ? "#1D4ED8" : "#1E293B"}
+        stroke="#FFFFFF" strokeWidth={3 / scale} fillAfterStrokeEnabled />}
+      {showArea && <Text x={-labelWidth / 2} y={(showName ? 4 : -5) / scale} width={labelWidth}
+        text={formatArea(area)} align="center" wrap="none"
+        fontSize={10 / scale} fill="#475569"
+        stroke="#FFFFFF" strokeWidth={3 / scale} fillAfterStrokeEnabled />}
+    </Group>
+  );
+});
 
 export function MeasurementNode({
   obj,

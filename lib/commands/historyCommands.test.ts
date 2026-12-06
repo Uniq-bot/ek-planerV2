@@ -4,6 +4,8 @@ jest.mock("nanoid", () => ({ nanoid: () => "test-command-id" }));
 
 import { createAddObjectsCommand, createDeleteObjectsCommand, createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
 import { useHistoryStore } from "@/store/historyStore";
+import { useEditorStore } from "@/store/editorStore";
+import { actionDeleteObjects } from "@/lib/interactions/editorActions";
 import { useProjectStore } from "@/store/projectStore";
 
 const testWall: WallObject = {
@@ -24,6 +26,7 @@ const testWall: WallObject = {
 };
 
 describe("height history commands", () => {
+  const originalLayers = useProjectStore.getState().project.layers;
   beforeEach(() => {
     jest.useFakeTimers();
     const project = useProjectStore.getState().project;
@@ -41,6 +44,12 @@ describe("height history commands", () => {
   });
 
   afterEach(() => {
+    const store = useProjectStore.getState();
+    useProjectStore.setState({ project: {
+      ...store.project,
+      layers: originalLayers,
+    } });
+    useEditorStore.getState().setSelectedIds([]);
     jest.clearAllTimers();
     jest.useRealTimers();
   });
@@ -67,6 +76,29 @@ describe("height history commands", () => {
     expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.y).toBe(1000);
     useHistoryStore.getState().redo();
     expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.rotation).toBe(90);
+  });
+
+  test("explicit 3D deletion removes only its target, supports undo/redo and skips locked objects", () => {
+    const locked = { ...testWall, id: "locked", y: 2000, locked: true };
+    const store = useProjectStore.getState();
+    const layers = store.project.layers;
+    const layerId = layers.find((layer) => layer.id !== testWall.layerId)!.id;
+    const protectedByLayer = { ...testWall, id: "layer-locked", y: 4000, layerId };
+    useProjectStore.setState({ project: {
+      ...store.project,
+      objects: [testWall, locked, protectedByLayer],
+      layers: layers.map((layer) => layer.id === layerId ? { ...layer, locked: true } : layer),
+    } });
+    useEditorStore.getState().setSelectedIds([locked.id]);
+    expect(actionDeleteObjects([locked.id, protectedByLayer.id])).toBe(false);
+    expect(useHistoryStore.getState().past).toHaveLength(0);
+    expect(actionDeleteObjects([testWall.id])).toBe(true);
+    expect(useProjectStore.getState().project.objects.map(({ id }) => id)).toEqual([locked.id, protectedByLayer.id]);
+    expect(useEditorStore.getState().selectedIds).toEqual([locked.id]);
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.objects.some(({ id }) => id === testWall.id)).toBe(true);
+    useHistoryStore.getState().redo();
+    expect(useProjectStore.getState().project.objects.some(({ id }) => id === testWall.id)).toBe(false);
   });
 
   test("object height edits undo and redo through the shared project store", () => {

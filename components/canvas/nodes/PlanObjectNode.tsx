@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import type Konva from "konva";
 import { Group } from "react-konva";
 import { toast } from "sonner";
@@ -53,7 +53,7 @@ interface PlanObjectNodeProps {
   wallRenderGeometry?: WallRenderGeometry;
 }
 
-export function PlanObjectNode({
+export const PlanObjectNode = memo(function PlanObjectNode({
   obj,
   scale,
   settings,
@@ -396,4 +396,4 @@ export function PlanObjectNode({
       )}
     </Group>
   );
-}
+});

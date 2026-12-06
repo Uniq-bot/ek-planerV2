@@ -63,6 +63,8 @@ import { Grid } from "./Grid";
 import { ReferenceImageLayer } from "./ReferenceImageLayer";
 import { SnapGuides } from "./SnapGuides";
 import { PlanObjectNode } from "./nodes/PlanObjectNode";
+import { RoomLabel } from "./nodes/AnnotationAndEnvNode";
+import { CanvasGuidance } from "./CanvasGuidance";
 import { SelectionLayer, type MarqueeRect } from "./SelectionLayer";
 import {
   DrawingPreviewLayer,
@@ -478,7 +480,6 @@ export function DrawingCanvas() {
 
   // Order objects cleanly by layer order, with rooms at bottom and selected items on top within a layer
   const visibleObjects = useMemo(() => {
-    const sel = new Set(selectedIds);
     return [...project.objects]
       .filter((obj) => {
         if ((obj.floorId ?? project.activeFloorId) !== project.activeFloorId) return false;
@@ -492,9 +493,17 @@ export function DrawingCanvas() {
         if (a.type === "room" && b.type !== "room") return -1;
         if (b.type === "room" && a.type !== "room") return 1;
         if (orderA !== orderB) return orderA - orderB;
-        return Number(sel.has(a.id)) - Number(sel.has(b.id));
+        return 0;
       });
-  }, [project.objects, project.activeFloorId, layerMap, selectedIds]);
+  }, [project.objects, project.activeFloorId, layerMap]);
+
+  // Selection changes drawing order without rebuilding wall topology.
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const orderedObjects = useMemo(() => [...visibleObjects].sort((a, b) => {
+    if (a.type === "room" || b.type === "room") return 0;
+    const order = (layerMap.get(a.layerId)?.order ?? 0) - (layerMap.get(b.layerId)?.order ?? 0);
+    return order || Number(selectedSet.has(a.id)) - Number(selectedSet.has(b.id));
+  }), [visibleObjects, selectedSet, layerMap]);
 
   // Show the closest lower floor as a drafting reference while working upstairs.
   const referenceFloor = useMemo(() => {
@@ -1248,13 +1257,13 @@ export function DrawingCanvas() {
         )}
 
         <Layer ref={objectsLayerRef}>
-          {visibleObjects.map((obj) => (
+          {orderedObjects.map((obj) => (
             <PlanObjectNode
               key={obj.id}
               obj={obj}
               scale={effectiveScale}
               settings={project.settings}
-              isSelected={selectedIds.includes(obj.id)}
+              isSelected={selectedSet.has(obj.id)}
               isLayerLocked={Boolean(layerMap.get(obj.layerId)?.locked)}
               canSelectAndDrag={
                 activeTool === "select" && !tempPanActive && !tempZoomActive
@@ -1280,6 +1289,15 @@ export function DrawingCanvas() {
           dimensionsLayerVisible={layerMap.get("dimensions")?.visible ?? true}
         />
 
+        {(project.settings.showRoomNames || project.settings.showRoomAreas) && (
+          <Layer listening={false}>
+            {visibleRooms.map((room) => (
+              <RoomLabel key={room.id} obj={room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
+                showName={project.settings.showRoomNames === true} showAreaLabel={project.settings.showRoomAreas === true} />
+            ))}
+          </Layer>
+        )}
+
         <SnapGuides />
 
         <DrawingPreviewLayer
@@ -1302,6 +1320,8 @@ export function DrawingCanvas() {
           marquee={activeMarquee}
         />
       </Stage>
+
+      <CanvasGuidance empty={visibleObjects.length === 0} drawing={Boolean(activeDraft)} />
 
       <CompassOverlay className="absolute right-3 top-3 z-20" />
 

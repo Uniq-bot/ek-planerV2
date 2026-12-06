@@ -22,6 +22,8 @@ interface ToolCategorySectionProps {
   icons?: Partial<Record<ToolId, LucideIcon>>;
   compact?: boolean;
   defaultOpen?: boolean;
+  toolIds?: ToolId[];
+  label?: string;
 }
 
 export function ToolCategorySection({
@@ -29,6 +31,8 @@ export function ToolCategorySection({
   icons = TOOL_ICONS,
   compact = false,
   defaultOpen = true,
+  toolIds,
+  label,
 }: ToolCategorySectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const activeTool = useEditorStore((s) => s.activeTool);
@@ -36,8 +40,9 @@ export function ToolCategorySection({
   const customShortcuts = usePreferencesStore((s) => s.preferences.customShortcuts);
   const showTooltips = usePreferencesStore((s) => s.preferences.showTooltips);
 
-  const category = TOOL_CATEGORIES.find((c) => c.id === categoryId);
-  if (!category) return null;
+  const source = TOOL_CATEGORIES.find((c) => c.id === categoryId);
+  if (!source) return null;
+  const category = { ...source, label: label ?? source.label, tools: source.tools.filter((tool) => !toolIds || toolIds.includes(tool.id)) };
 
   if (compact) {
     return (
@@ -52,6 +57,7 @@ export function ToolCategorySection({
               type="button"
               onClick={() => setActiveTool(tool.id)}
               aria-label={tool.name}
+              aria-pressed={isActive}
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-md transition-colors cursor-pointer",
                 isActive
@@ -106,6 +112,7 @@ export function ToolCategorySection({
             <button
               type="button"
               onClick={() => setActiveTool(tool.id)}
+              aria-pressed={isActive}
               className={cn(
                 "group flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs transition-colors cursor-pointer text-left",
                 isActive

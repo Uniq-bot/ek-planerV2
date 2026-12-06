@@ -288,6 +288,7 @@ export interface RoofObject extends ExteriorOutlineObject {
   autoElevation: boolean;
   color: string;
   edgeColor: string;
+  undersideColor?: string;
   finish: RoofFinish;
 }
 

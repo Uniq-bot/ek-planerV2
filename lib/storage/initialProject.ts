@@ -1,7 +1,7 @@
 import type { ProjectData } from "@/types/project";
-import { createJuniperReadingRoomProject } from "./sampleProject";
+import { createGardenAtriumProject } from "./gardenAtriumProject";
 
-/** Seed new browsers with Juniper Reading Room; existing saved projects are preserved. */
+/** The only stock plan, seeded just when the browser has no saved project. */
 export function createInitialPlannerProject(): ProjectData {
-  return createJuniperReadingRoomProject();
+  return createGardenAtriumProject();
 }

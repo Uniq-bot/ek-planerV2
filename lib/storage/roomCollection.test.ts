@@ -5,7 +5,6 @@ import { getFurnitureAssetById } from "@/lib/furniture/library";
 import { getOpeningStyleById } from "@/lib/openings/styles";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { createGalleryLoungeProject, createLinenBedroomProject } from "./sampleProject";
-import { createInitialPlannerProject } from "./initialProject";
 
 test.each([
   [createGalleryLoungeProject, "Gallery Lounge", "gallery-sofa"],
@@ -24,9 +23,8 @@ test.each([
   expect(createProject().objects.length).toBe(project.objects.length);
 });
 
-test("Gallery Lounge keeps its full-height black glazing and Juniper is the first-run plan", () => {
+test("Gallery Lounge keeps its full-height black glazing", () => {
   const galleryWindow = createGalleryLoungeProject().objects.find((object) => object.type === "window");
   expect(galleryWindow).toMatchObject({ styleId: "window-steel-gallery", height: 2530, sillHeight: 105 });
   expect(getOpeningStyleById("window-steel-gallery")?.frameColor).toBe("#252727");
-  expect(createInitialPlannerProject().name).toBe("Juniper Reading Room");
 });

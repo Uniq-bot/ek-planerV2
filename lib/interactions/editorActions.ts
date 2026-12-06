@@ -24,8 +24,7 @@ import {
   buildRotateSelectionUpdates,
 } from "@/lib/interactions/transformInteractions";
 
-function getSelectedUnlockedObjects(): PlanObject[] {
-  const { selectedIds } = useEditorStore.getState();
+function getSelectedUnlockedObjects(selectedIds = useEditorStore.getState().selectedIds): PlanObject[] {
   if (selectedIds.length === 0) return [];
   const { objects, layers } = useProjectStore.getState().project;
   const layerMap = new Map(layers.map((l) => [l.id, l]));
@@ -142,11 +141,18 @@ export function actionDeleteSelection(): void {
     }
   }
 
-  if (editor.selectedIds.length === 0) return;
-  const toDelete = getSelectedUnlockedObjects();
+  actionDeleteObjects(editor.selectedIds);
+}
+
+// 3D passes explicit IDs so it cannot accidentally delete a selected 2D guide.
+export function actionDeleteObjects(ids: string[]): boolean {
+  if (ids.length === 0) return false;
+  const toDelete = getSelectedUnlockedObjects(ids);
   if (toDelete.length === 0) {
-    toast.error("Selected object is locked");
-    return;
+    if (useProjectStore.getState().project.objects.some((object) => ids.includes(object.id))) {
+      toast.error("Selected object is locked");
+    }
+    return false;
   }
   useHistoryStore
     .getState()
@@ -158,6 +164,7 @@ export function actionDeleteSelection(): void {
           : `Delete ${toDelete.length} item(s)`
       )
     );
+  return true;
 }
 
 export function actionGroupSelection(): void {

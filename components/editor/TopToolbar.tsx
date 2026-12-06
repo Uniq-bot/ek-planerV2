@@ -19,15 +19,15 @@ import {
   Ruler,
   Search,
   Share2,
-  Square,
   Undo2,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { toast } from "sonner";
+import { WALL_TEXTURES } from "@/lib/wallTextures/catalog";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { exportProjectAsJson } from "@/lib/export/exportJson";
-import { createGardenHouseProject, createGalleryLoungeProject, createJuniperReadingRoomProject, createLinenBedroomProject, createSunlitLoungeProject } from "@/lib/storage/sampleProject";
+import { createInitialPlannerProject } from "@/lib/storage/initialProject";
 import { useAccount } from "@/components/auth/AccountProvider";
 import { AccountControls } from "@/components/auth/AccountControls";
 import { SharePlanDialog, SharedPlansDialog } from "./PlanShareDialogs";
@@ -108,17 +108,6 @@ function FloorDimensionInput({
 
 export type WorkspaceMode = "2d" | "3d";
 
-const INTERIOR_TEMPLATES = [
-  { name: "Juniper Reading Room", description: "A juniper-green feature wall, walnut library, and an ember-coloured reading chair.",
-    preview: "/models/furniture/previews/juniper-library.svg", create: createJuniperReadingRoomProject },
-  { name: "Gallery Lounge", description: "Stone upholstery, ivory barrel chairs and tall black-framed glazing.",
-    preview: "/models/furniture/previews/gallery-sofa.svg", create: createGalleryLoungeProject },
-  { name: "Linen & Oak Bedroom", description: "A slatted oak bed, a sage wall and matching nightstands.",
-    preview: "/models/furniture/previews/oak-platform-bed.svg", create: createLinenBedroomProject },
-  { name: "Sunlit Lounge", description: "Cream linen, cane seating and a round woven coffee table.",
-    preview: "/models/furniture/previews/linen-sofa.svg", create: createSunlitLoungeProject },
-] as const;
-
 export function TopToolbar({
   workspaceMode,
   onWorkspaceModeChange,
@@ -139,7 +128,6 @@ export function TopToolbar({
   const [floorSettingsOpen, setFloorSettingsOpen] = useState(false);
   const [houseOpen, setHouseOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
-  const [pendingInterior, setPendingInterior] = useState<(typeof INTERIOR_TEMPLATES)[number] | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [referenceWidthDraft, setReferenceWidthDraft] = useState(8);
   const [referenceXDraft, setReferenceXDraft] = useState(0);
@@ -154,7 +142,6 @@ export function TopToolbar({
   const saveStatus = useProjectStore((s) => s.saveStatus);
   const renameProject = useProjectStore((s) => s.renameProject);
   const newBlankProject = useProjectStore((s) => s.newBlankProject);
-  const loadSampleProject = useProjectStore((s) => s.loadSampleProject);
   const setProject = useProjectStore((s) => s.setProject);
   const updateSettings = useProjectStore((s) => s.updateSettings);
   const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
@@ -214,10 +201,9 @@ export function TopToolbar({
       draft.floorToFloorHeightMm >= 100 && draft.floorToFloorHeightMm <= 10000 &&
       draft.defaultCeilingHeightMm >= 100 && draft.defaultCeilingHeightMm <= 10000 &&
       draft.slabThicknessMm >= 50 && draft.slabThicknessMm <= 600 &&
-      draft.ceilingThicknessMm >= 30 && draft.ceilingThicknessMm <= 400 &&
       draft.slabInsetMm >= 0 && draft.slabInsetMm <= 500 &&
       [draft.floorToFloorHeightMm, draft.defaultCeilingHeightMm, draft.slabThicknessMm,
-        draft.ceilingThicknessMm, draft.slabInsetMm].every(Number.isFinite);
+        draft.slabInsetMm].every(Number.isFinite);
     if (!valid) {
       toast.error("Check the floor dimensions and try again");
       return;
@@ -227,7 +213,7 @@ export function TopToolbar({
       floorToFloorHeightMm: draft.floorToFloorHeightMm,
       defaultCeilingHeightMm: draft.defaultCeilingHeightMm,
       slabThicknessMm: draft.slabThicknessMm,
-      ceilingThicknessMm: draft.ceilingThicknessMm,
+      ceilingTextureId: draft.ceilingTextureId,
       slabInsetMm: draft.slabInsetMm,
     });
     setFloorSettingsOpen(false);
@@ -267,40 +253,6 @@ export function TopToolbar({
     useEditorStore.getState().clearSelection();
     useEditorStore.getState().fitToScreen();
     toast.success("Created new blank project");
-  };
-
-  const handleLoadSample = () => {
-    setTemplateOpen(false);
-    clearHistory();
-    loadSampleProject();
-    useEditorStore.getState().clearSelection();
-    setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
-    toast.success("Loaded Cedar House sample plan");
-  };
-
-  const handleLoadGarden = () => {
-    setTemplateOpen(false);
-    clearHistory();
-    setProject(createGardenHouseProject());
-    useProjectStore.getState().saveNow();
-    useEditorStore.getState().clearSelection();
-    setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
-    toast.success("Loaded Garden Cottage sample plan");
-  };
-
-  const handleLoadInterior = () => {
-    if (!pendingInterior) return;
-    const next = pendingInterior.create();
-    clearHistory();
-    setProject(next);
-    const saved = useProjectStore.getState().saveNow();
-    useEditorStore.getState().clearSelection();
-    useEditorStore.getState().setWorkspaceMode("2d");
-    setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
-    setPendingInterior(null);
-    setTemplateOpen(false);
-    if (saved) toast.success(`Loaded ${next.name}`);
-    else toast.warning(`Loaded ${next.name}, but browser storage could not save it.`);
   };
 
   const openEditablePlan = (next: ProjectData) => {
@@ -457,7 +409,7 @@ export function TopToolbar({
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 select-none">
+    <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-3 py-2 select-none min-[1500px]:grid-cols-[minmax(0,1fr)_auto_auto]">
       {/* Left: Brand, Project Menu, Name & Save Status */}
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
@@ -501,8 +453,8 @@ export function TopToolbar({
                   New Blank Project
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTemplateOpen(true)}>
-                  <Square className="h-3.5 w-3.5" />
-                  Browse Starter Templates...
+                  <House className="h-3.5 w-3.5" />
+                  Open Garden Atrium House...
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => chooseImport("image")}>
@@ -574,12 +526,12 @@ export function TopToolbar({
             type="button"
             onClick={startRename}
             title="Click to rename project"
-            className="min-w-0 max-w-[190px] truncate rounded px-2 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+            className="min-w-0 max-w-[240px] truncate rounded px-2 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
           >
             {project.name}
           </button>
         ) : (
-          <span className="min-w-0 max-w-[190px] truncate px-2 py-1 text-xs font-medium text-slate-800">
+          <span className="min-w-0 max-w-[240px] truncate px-2 py-1 text-xs font-medium text-slate-800">
             {project.name}
           </span>
         )}
@@ -590,7 +542,7 @@ export function TopToolbar({
               <button
                 type="button"
                 aria-label={`Select floor, current floor ${activeFloor.name}`}
-                className="flex min-w-[3rem] max-w-[150px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                className="flex shrink-0 min-w-[3rem] max-w-[150px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
               >
                 <Layers className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                 <span className="truncate">{activeFloor.name}</span>
@@ -607,6 +559,7 @@ export function TopToolbar({
                     onSelect={() => {
                       setActiveFloor(floor.id);
                       useEditorStore.getState().activateFloorSelection(floor.id);
+                      useEditorStore.getState().fitToScreen();
                     }}
                     className="justify-between gap-3"
                     aria-current={floor.id === activeFloor.id ? "true" : undefined}
@@ -634,7 +587,7 @@ export function TopToolbar({
         )}
 
         {/* Save Status */}
-        <div className="hidden xl:flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-600">
+        <div className="hidden sm:flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-600">
           {saveStatus === "saving" && (
             <>
               <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
@@ -663,7 +616,7 @@ export function TopToolbar({
       </div>
 
       {/* Center: Undo/Redo + Zoom */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 min-[1500px]:col-span-1 min-[1500px]:col-start-2 min-[1500px]:row-start-1">
         <div className="flex items-center whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 p-0.5">
           {(["2d", "3d"] as const).map((mode) => (
             <button
@@ -826,7 +779,7 @@ export function TopToolbar({
       </div>
 
       {/* Right: Tool Search, Shortcuts Help, Share, Export */}
-      <div className="flex items-center gap-1.5">
+      <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-1.5 min-[1500px]:col-start-3">
         {workspaceMode === "2d" && (
           <>
         <Tooltip>
@@ -838,8 +791,8 @@ export function TopToolbar({
               className="flex h-7 items-center gap-2 rounded-md border border-slate-200 bg-slate-50/80 px-2.5 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
             >
               <Search className="h-3.5 w-3.5 text-slate-400" />
-              <span className="hidden xl:inline">Search commands...</span>
-              <kbd className="hidden sm:inline-block rounded border border-slate-200 bg-white px-1.5 py-0.2 font-mono text-[10px] text-slate-500">
+              <span className="hidden min-[1700px]:inline">Search commands...</span>
+              <kbd className="hidden min-[1700px]:inline-block rounded border border-slate-200 bg-white px-1.5 py-0.2 font-mono text-[10px] text-slate-500">
                 Ctrl+K
               </kbd>
             </button>
@@ -1035,17 +988,6 @@ export function TopToolbar({
                   )}
                 />
                 <FloorDimensionInput
-                  label="Ceiling thickness"
-                  valueMm={floorSettingsDraft.ceilingThicknessMm}
-                  unit={project.settings.unit}
-                  minMm={30}
-                  maxMm={400}
-                  onChangeMm={(value) => setFloorSettingsDraft((current) => current
-                    ? { ...current, ceilingThicknessMm: value }
-                    : current
-                  )}
-                />
-                <FloorDimensionInput
                   label="Slab perimeter inset"
                   valueMm={floorSettingsDraft.slabInsetMm}
                   unit={project.settings.unit}
@@ -1057,6 +999,26 @@ export function TopToolbar({
                   )}
                 />
               </div>
+              <label className="block space-y-1 text-[11px] font-medium text-slate-600">
+                <span>Ceiling finish</span>
+                <select
+                  className="flex h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                  value={floorSettingsDraft.ceilingTextureId ?? ""}
+                  disabled={!project.floors.some((floor) => floor.parentFloorId === floorSettingsDraft.id)}
+                  onChange={(event) => {
+                    const ceilingTextureId = event.target.value || undefined;
+                    setFloorSettingsDraft((current) => current ? { ...current, ceilingTextureId } : current);
+                  }}
+                >
+                  <option value="">Plain plaster</option>
+                  {WALL_TEXTURES.map((texture) => <option key={texture.id} value={texture.id}>{texture.name}</option>)}
+                </select>
+                <span className="block text-slate-500">
+                  {project.floors.some((floor) => floor.parentFloorId === floorSettingsDraft.id)
+                    ? "Applied to the underside of the floor above, with no added thickness."
+                    : "No floor above. This storey stays open to the roof."}
+                </span>
+              </label>
               <p className="text-[10px] leading-4 text-slate-400">
                 The inset applies to the slab core. The visible floor finish extends to the wall line to avoid edge gaps.
               </p>
@@ -1079,83 +1041,23 @@ export function TopToolbar({
 
       <HouseBuilderDialog open={houseOpen} onOpenChange={setHouseOpen} currentProject={project} onLoad={openEditablePlan} />
 
-      <Dialog open={templateOpen} onOpenChange={(open) => {
-        setTemplateOpen(open);
-        if (!open) setPendingInterior(null);
-      }}>
-        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
+      <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>{pendingInterior ? `Load ${pendingInterior.name}?` : "Start from a template"}</DialogTitle>
+            <DialogTitle>Open Garden Atrium House?</DialogTitle>
             <DialogDescription>
-              {pendingInterior
-                ? `This replaces the open plan in this browser. ${isArchitect ? "Download a backup first if you want to keep it." : "This cannot be undone."}`
-                : "Choose a starter layout, then adjust the rooms and dimensions to fit your project."}
+              Opening this editable starter replaces the current plan saved in this browser.
+              {" "}{isArchitect ? "Download a backup first if you want to keep it." : "This cannot be undone."}
             </DialogDescription>
           </DialogHeader>
-          {pendingInterior ? (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setPendingInterior(null)}>Back</Button>
-              {isArchitect && <Button variant="outline" onClick={handleExportJson}>Download current plan</Button>}
-              <Button onClick={handleLoadInterior}>Replace with template</Button>
-            </div>
-          ) : (
-          <div className="grid gap-3 sm:grid-cols-3">
-            {INTERIOR_TEMPLATES.map((template) => (
-              <button key={template.name} type="button" onClick={() => setPendingInterior(template)}
-                className="rounded-lg border border-stone-200 p-3 text-left transition-colors hover:border-amber-500 hover:bg-amber-50/40">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={template.preview} alt="" className="mb-2 h-20 w-full rounded-md bg-stone-100 object-contain" />
-                <span className="block text-sm font-semibold text-slate-800">{template.name}</span>
-                <span className="mt-1 block text-xs leading-5 text-slate-500">{template.description}</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={handleLoadGarden}
-              className="rounded-lg border border-emerald-200 p-4 text-left transition-colors hover:border-emerald-400 hover:bg-emerald-50/50 sm:col-span-2"
-            >
-              <div className="mb-3 flex h-24 items-center justify-center gap-3 rounded-md bg-emerald-50 p-3" aria-hidden="true">
-                <span className="h-12 w-12 rounded-full bg-emerald-300 ring-4 ring-emerald-100" />
-                <div className="grid h-full w-28 grid-cols-2 gap-1 rounded border-4 border-amber-700 bg-amber-50 p-1">
-                  <span className="rounded-sm bg-amber-200" /><span className="row-span-2 rounded-sm bg-orange-100" /><span className="rounded-sm bg-cyan-100" />
-                </div>
-                <span className="h-16 w-8 rounded border-2 border-stone-300 bg-stone-200" />
-              </div>
-              <div className="text-sm font-semibold text-slate-800">Garden Cottage</div>
-              <p className="mt-1 text-xs leading-5 text-slate-500">A simple one-bedroom house with a pitched roof, oak trees, planted beds, a pebble path, patio swing and driveway.</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTemplateOpen(false);
-                handleNewBlank();
-              }}
-              className="rounded-lg border border-slate-200 p-4 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/50"
-            >
-              <div className="mb-3 flex h-24 items-center justify-center rounded-md bg-slate-50 text-slate-400">
-                <FilePlus2 className="h-8 w-8" />
-              </div>
-              <div className="text-sm font-semibold text-slate-800">Blank plan</div>
-              <p className="mt-1 text-xs leading-5 text-slate-500">Start with an empty canvas and draw your own layout.</p>
-            </button>
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="rounded-lg border border-slate-200 p-4 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/50"
-            >
-              <div className="mb-3 flex h-24 items-center justify-center rounded-md bg-slate-50 p-3">
-                <div className="grid h-full w-full grid-cols-3 grid-rows-2 gap-1 rounded border-2 border-slate-500 p-1">
-                  <span className="col-span-2 rounded-sm bg-blue-100" />
-                  <span className="rounded-sm bg-cyan-100" />
-                  <span className="rounded-sm bg-amber-100" />
-                  <span className="col-span-2 rounded-sm bg-emerald-100" />
-                </div>
-              </div>
-              <div className="text-sm font-semibold text-slate-800">Cedar House</div>
-              <p className="mt-1 text-xs leading-5 text-slate-500">A three-storey family home with four bedrooms, warm oak floors, connected stairs and a roof terrace.</p>
-            </button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => setTemplateOpen(false)}>Cancel</Button>
+            {isArchitect && <Button variant="outline" onClick={handleExportJson}>Download current plan</Button>}
+            <Button onClick={() => {
+              openEditablePlan(createInitialPlannerProject());
+              setTemplateOpen(false);
+            }}>Replace with starter</Button>
           </div>
-          )}
         </DialogContent>
       </Dialog>
 

@@ -65,6 +65,53 @@ describe("createWallGeometryAtHeight", () => {
     geometry.dispose();
   });
 
+  test("fills an exposed miter in cutaway without blocking a doorway at that join", () => {
+    const wall = {
+      id: "mitered-wall",
+      floorId: "ground",
+      xMm: 0, yMm: 0, widthMm: 3000, depthMm: 150, heightMm: 2700,
+      rotationRad: 0, startConnected: false, endConnected: true,
+      renderSegments: [{
+        sourceStartMm: -1500, sourceEndMm: 1500,
+        startCenter: { x: -1500, y: 0 },
+        endCenter: { x: 1500, y: 0 },
+        points: [
+          { x: -1500, y: -75 }, { x: 1575, y: -75 },
+          { x: 1425, y: 75 }, { x: -1500, y: 75 },
+        ],
+        startConnected: false, endConnected: true, startJunction: false, endJunction: false,
+      }],
+      openings: [{
+        id: "edge-door", type: "door", widthMm: 900, heightMm: 2100,
+        sillFromWallBaseMm: 0, offsetFromWallCenterMm: 1050,
+      }],
+    } as SceneWall;
+
+    const endFaces = (geometry: ReturnType<typeof createWallGeometryAtHeight>) => {
+      const positions = Array.from(geometry.attributes.position.array);
+      const faces: number[][] = [];
+      for (let index = 0; index < positions.length; index += 9) {
+        const triangle = positions.slice(index, index + 9);
+        if ([0, 3, 6].every((vertex) => Math.abs(triangle[vertex] - triangle[vertex + 2] - 1.5) < 0.00001)) {
+          faces.push(triangle);
+        }
+      }
+      return faces;
+    };
+
+    const fullWall = createWallGeometryAtHeight(wall, wall.heightMm);
+    const cutawayWall = createWallGeometryAtHeight(wall, wall.heightMm, { capConnectedEnds: true });
+    expect(endFaces(fullWall)).toHaveLength(0);
+    const cutFaces = endFaces(cutawayWall);
+    expect(cutFaces).toHaveLength(2);
+    const heights = cutFaces.flatMap((face) => [face[1], face[4], face[7]]);
+    expect(Math.min(...heights)).toBeCloseTo(2.1);
+    expect(Math.max(...heights)).toBeCloseTo(2.7);
+    expect(wall.renderSegments[0].endConnected).toBe(true);
+    fullWall.dispose();
+    cutawayWall.dispose();
+  });
+
   test("extends rendered walls over floor and ceiling slabs while keeping openings at saved elevations", () => {
     const wall = {
       id: "embedded-wall",

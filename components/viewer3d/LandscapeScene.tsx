@@ -1,6 +1,47 @@
 "use client";
 
+import { BufferGeometry, DoubleSide, Float32BufferAttribute } from "three";
+import { buildTreeMesh, treeVariantFor } from "@/lib/3d/treeMesh";
 import type { SceneLandscape } from "@/lib/3d/sceneModel";
+
+// At most five model variants share geometry across all trees, including after
+// transforms, floor filters, and changes between Orbit and Walkthrough.
+const treeGeometries = new Map<number, { wood: BufferGeometry; leaves: BufferGeometry }>();
+function getTreeGeometry(variant: number) {
+  const cached = treeGeometries.get(variant);
+  if (cached) return cached;
+  const data = buildTreeMesh(variant);
+  const geometry = ({ positions, colors, indices }: typeof data.wood) => {
+    const result = new BufferGeometry();
+    result.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    result.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    result.setIndex(indices);
+    result.computeVertexNormals();
+    result.computeBoundingSphere();
+    return result;
+  };
+  const model = { wood: geometry(data.wood), leaves: geometry(data.leaves) };
+  treeGeometries.set(variant, model);
+  return model;
+}
+
+function LandscapeTree({ id, width, height, depth, color }: {
+  id: string; width: number; height: number; depth: number; color: string;
+}) {
+  const geometry = getTreeGeometry(treeVariantFor(id));
+  return (
+    <group scale={[width, height, depth]}>
+      <mesh castShadow receiveShadow>
+        <meshStandardMaterial vertexColors roughness={0.97} />
+        <primitive object={geometry.wood} attach="geometry" dispose={null} />
+      </mesh>
+      <mesh castShadow receiveShadow>
+        <meshStandardMaterial color={color} vertexColors side={DoubleSide} roughness={0.86} />
+        <primitive object={geometry.leaves} attach="geometry" dispose={null} />
+      </mesh>
+    </group>
+  );
+}
 
 function LandscapePath({ item }: { item: SceneLandscape }) {
   const points = item.points && item.points.length >= 2
@@ -57,18 +98,7 @@ function LandscapeItem({ item }: { item: SceneLandscape }) {
       rotation={[0, item.rotationRad, 0]}
       userData={{ planObjectId: item.id }}
     >
-      {item.type === "tree" && (
-        <>
-          <mesh position={[0, height * 0.23, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[Math.min(width, depth) * 0.055, Math.min(width, depth) * 0.075, height * 0.46, 10]} />
-            <meshStandardMaterial color="#806348" roughness={0.95} />
-          </mesh>
-          <mesh position={[0, height * 0.72, 0]} castShadow receiveShadow scale={[width * 0.48, height * 0.28, depth * 0.48]}>
-            <sphereGeometry args={[1, 16, 12]} />
-            <meshStandardMaterial color={item.color} roughness={0.92} />
-          </mesh>
-        </>
-      )}
+      {item.type === "tree" && <LandscapeTree id={item.id} width={width} height={height} depth={depth} color={item.color} />}
 
       {item.type === "plant" && (
         <>

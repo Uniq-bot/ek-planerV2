@@ -1,0 +1,1 @@
+Original EK Planner procedural fixture models. No third-party meshes, brands, or texture files.

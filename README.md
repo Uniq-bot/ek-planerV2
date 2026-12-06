@@ -15,6 +15,15 @@ npm run dev
 
 Open [the local editor](http://localhost:3000/editor). Use **Sign in** or **Sign up** in the toolbar, or edit immediately as a guest. Sign in to import a project or reference image. Clients can send a snapshot to an existing architect by their EK Planner email. Architects can open incoming plans as editable local copies and export them. Signing in does not upload your plans or change local saving. Only client accounts can be created through public sign-up.
 
+### Furnish catalog artwork
+
+The kitchen and bathroom fixtures are original, texture-free, PBR GLBs. Rebuild them with
+`node scripts/build-kitchen-bath-models.mjs`. To refresh thumbnails from the installed models,
+run `node scripts/build-catalog-thumbnails.mjs` with Blender installed (or set `BLENDER_BIN` to
+your Blender executable). Rebuild the optional Garden Shade Tree GLB with
+`node scripts/build-garden-tree-model.mjs`. Pass asset IDs to the thumbnail script to refresh just those cards. The generated WebP files
+are checked in; Blender is not needed to run the editor.
+
 ### Auth notes
 
 - `/api/auth` uses Next.js Route Handlers, Prisma, and PostgreSQL. It returns the current account via GET and handles sign-up, sign-in, and sign-out via POST.

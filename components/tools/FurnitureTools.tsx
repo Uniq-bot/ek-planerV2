@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type SyntheticEvent } from "react";
 import Image from "next/image";
-import { Armchair, BedDouble, Lamp, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
+import { Armchair, Bath, BedDouble, CookingPot, Lamp, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
 import type { FurnitureCategory } from "@/types/objects";
 import { formatLength } from "@/lib/measurements/units";
 import { furnitureLibrary, getFurnitureLibraryCategories } from "@/lib/furniture/library";
@@ -28,6 +28,8 @@ const CATEGORY_ICONS: Partial<Record<FurnitureCategory, typeof Sofa>> = {
   outdoor: Trees,
   living: Sofa,
   bedroom: BedDouble,
+  kitchen: CookingPot,
+  bathroom: Bath,
   dining: Table2,
   lighting: Lamp,
   storage: Boxes,
@@ -90,7 +92,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
               )}
             >
               <span className="relative flex h-full w-full items-center justify-center">
-                <Image src={asset.thumbnail} alt="" width={48} height={48} onError={revealPreviewFallback} className="h-full w-full object-cover" />
+                <Image src={asset.thumbnail} alt="" width={36} height={36} unoptimized onError={revealPreviewFallback} className="h-full w-full object-contain" />
                 <Icon data-preview-fallback className="hidden h-4 w-4 text-slate-500" />
               </span>
             </button>
@@ -118,7 +120,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
         />
       </label>
 
-      <div className="mt-2 flex gap-1 overflow-x-auto px-2 pb-1" aria-label="Furniture categories">
+      <div className="mt-2 flex flex-wrap gap-1 px-2 pb-1" aria-label="Furniture categories">
         <button
           type="button"
           onClick={() => setCategoryFilter("all")}
@@ -158,18 +160,19 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
               aria-pressed={isActive}
               onClick={() => selectAsset(asset.id)}
               className={cn(
-                "flex min-h-[58px] w-full items-center gap-2 rounded-md border p-1.5 text-left transition-colors cursor-pointer",
+                "flex min-h-[62px] w-full items-center gap-2 rounded-md border p-1.5 text-left transition-colors cursor-pointer",
                 isActive ? "border-blue-300 bg-blue-50 ring-1 ring-blue-200" : "border-transparent hover:border-slate-200 hover:bg-slate-50"
               )}
             >
-              <span className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-100">
+              <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-100">
                 <Image
                   src={asset.thumbnail}
-                  alt={`${asset.name} preview`}
+                  alt=""
                   width={48}
                   height={48}
+                  unoptimized
                   onError={revealPreviewFallback}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-contain"
                 />
                 <Icon data-preview-fallback className="hidden h-4 w-4 text-slate-500" />
               </span>
@@ -191,6 +194,9 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
         <ul className="mt-1 space-y-1 pl-4">
           {furnitureLibrary.map((asset) => (
             <li key={asset.id}>
+              {asset.source.platform === "Local" ? (
+                <>{asset.name} by {asset.source.creator} · Original project asset</>
+              ) : <>
               <a
                 href={asset.source.modelUrl}
                 target="_blank"
@@ -207,6 +213,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
               >
                 {asset.source.license === "CC-BY-NC-4.0" ? "CC BY-NC 4.0 · noncommercial" : "CC BY 4.0"}
               </a>
+              </>}
             </li>
           ))}
         </ul>

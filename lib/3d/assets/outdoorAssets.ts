@@ -135,6 +135,27 @@ export const OUTDOOR_ASSETS: readonly FurnitureAsset[] = [
     }
   },
   {
+    id: "garden-shade-tree",
+    name: "Garden Shade Tree",
+    category: "outdoor",
+    objectTypes: ["decor"],
+    subcategory: "tree",
+    shape: "circle",
+    defaultDimensionsMm: { width: 3400, depth: 3300, height: 4500 },
+    material: "wood",
+    color: "#638747",
+    status: "installed",
+    explicitAssetOnly: true,
+    modelPath: "/models/outdoor/garden-shade-tree/garden-shade-tree.glb",
+    thumbnail: "/models/catalog-thumbnails/garden-shade-tree.webp",
+    defaultScale: [1, 1, 1],
+    source: {
+      platform: "Local", creator: "EK Planner", modelName: "Garden Shade Tree",
+      modelUrl: "/models/outdoor/garden-shade-tree/garden-shade-tree.glb",
+      license: "Project asset", attribution: "Original procedural EK Planner tree model.",
+    },
+  },
+  {
     "id": "prayer-plant",
     "name": "Prayer Plant",
     "category": "outdoor",

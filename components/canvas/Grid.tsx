@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Circle, Layer, Line } from "react-konva";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import type { Point2D } from "@/types/objects";
@@ -14,7 +14,7 @@ interface GridProps {
   viewportHeight: number;
 }
 
-export function Grid({
+export const Grid = memo(function Grid({
   visible,
   gridSizeMm,
   zoom,
@@ -110,4 +110,4 @@ export function Grid({
       />
     </Layer>
   );
-}
+});

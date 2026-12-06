@@ -24,10 +24,7 @@ import {
   loadProjectFromLocalStorage,
   saveProjectToLocalStorage,
 } from "@/lib/storage/localProjectStorage";
-import {
-  createBlankProject,
-  createStarterProject,
-} from "@/lib/storage/sampleProject";
+import { createBlankProject } from "@/lib/storage/sampleProject";
 
 interface ProjectState {
   project: ProjectData;
@@ -38,7 +35,6 @@ interface ProjectState {
   initializeFromStorage: () => void;
   setProject: (project: ProjectData, markUnsaved?: boolean) => void;
   newBlankProject: (name?: string) => void;
-  loadSampleProject: () => void;
   renameProject: (name: string) => void;
   setActiveFloor: (floorId: string) => void;
   addFloor: (sourceFloorId: string, mode: FloorCreationMode, name?: string) => string;
@@ -148,12 +144,6 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     get().saveNow();
   },
 
-  loadSampleProject: () => {
-    const sample = normalizeProjectData(createStarterProject());
-    set({ project: sample, saveStatus: "unsaved" });
-    get().saveNow();
-  },
-
   renameProject: (name) => {
     const trimmed = name.trim() || "Untitled Floor Plan";
     set((state) => ({
@@ -205,6 +195,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       defaultCeilingHeightMm: sourceFloor.defaultCeilingHeightMm || current.settings.defaultWallHeightMm,
       slabThicknessMm: sourceFloor.slabThicknessMm,
       ceilingThicknessMm: sourceFloor.ceilingThicknessMm,
+      ceilingTextureId: sourceFloor.ceilingTextureId,
       slabInsetMm: sourceFloor.slabInsetMm,
       parentFloorId: sourceFloor.id,
       slabSourceFloorId: mode === "slab-only"

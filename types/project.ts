@@ -21,7 +21,10 @@ export interface ProjectFloor {
   floorToFloorHeightMm: number;
   defaultCeilingHeightMm: number;
   slabThicknessMm: number;
+  /** Legacy field retained for older project files; ceiling finishes add no thickness. */
   ceilingThicknessMm: number;
+  /** Material on the underside of the next storey’s slab. */
+  ceilingTextureId?: string;
   /** Uniform inset in millimetres from the room or wall-loop slab perimeter. */
   slabInsetMm: number;
   /** Floor immediately below this one, used to keep elevations stacked. */
@@ -72,6 +75,8 @@ export interface ProjectSettings {
   showRulers: boolean;
   showGuides: boolean;
   showWallDimensions: boolean;
+  showRoomNames?: boolean;
+  showRoomAreas?: boolean;
   snapEnabled: boolean;
   snapGrid: boolean;
   snapEndpoint: boolean;
@@ -148,6 +153,8 @@ export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   showRulers: true,
   showGuides: true,
   showWallDimensions: true,
+  showRoomNames: false,
+  showRoomAreas: false,
   snapEnabled: true,
   snapGrid: true,
   snapEndpoint: true,

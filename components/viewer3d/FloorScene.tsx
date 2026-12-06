@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { useLoader } from "@react-three/fiber";
 import {
+  BackSide,
   DataTexture,
   DoubleSide,
   LinearFilter,
@@ -11,10 +12,12 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   Shape,
+  ShapeGeometry,
   Texture,
   TextureLoader,
 } from "three";
 import type {
+  SceneCeilingSurface,
   SceneFloorOpening,
   SceneLoopFloor,
   SceneRoom,
@@ -23,6 +26,7 @@ import type {
 import { isPolygonContained, rectanglePolygon } from "@/lib/geometry/floorOpening";
 import { createSlabPrismGeometry, createSlabShape, perimeterAfterInset } from "@/lib/geometry/slabShape";
 import { getFloorTextureById } from "@/lib/floorTextures/catalog";
+import { getWallTextureById, type WallTextureAsset } from "@/lib/wallTextures/catalog";
 import { useOwnedGeometry } from "./useOwnedGeometry";
 
 const EMPTY_POLYGON: Array<{ x: number; y: number }> = [];
@@ -72,14 +76,11 @@ function containedOpenings(
   floorId: string,
   footprint: Array<{ x: number; y: number }>,
   insetMm: number,
-  openings: SceneFloorOpening[],
-  surface: "floor" | "ceiling" = "floor"
+  openings: SceneFloorOpening[]
 ): SceneFloorOpening[] {
   const perimeter = perimeterAfterInset(footprint, insetMm);
   return openings.filter((opening) =>
-    (surface === "ceiling"
-      ? opening.surface === "ceiling" && opening.floorId === floorId || opening.ceilingFloorId === floorId
-      : opening.surface !== "ceiling" && opening.floorId === floorId) &&
+    opening.surface !== "ceiling" && opening.floorId === floorId &&
     isPolygonContained(opening.points, perimeter)
   );
 }
@@ -266,47 +267,50 @@ function TexturedRoomFloor({
   );
 }
 
-export function RoomCeilings({ rooms, openings }: { rooms: SceneRoom[]; openings: SceneFloorOpening[] }) {
+export function CeilingSurfaces({ surfaces, showFloorSurfaces }: {
+  surfaces: SceneCeilingSurface[];
+  showFloorSurfaces: boolean;
+}) {
+  return <>{surfaces.map((surface) => <CeilingFinish
+    key={surface.id}
+    surface={surface}
+    side={surface.visibleFromAbove || !showFloorSurfaces ? DoubleSide : BackSide}
+  />)}</>;
+}
+
+function CeilingFinish({ surface, side }: { surface: SceneCeilingSurface; side: typeof BackSide | typeof DoubleSide }) {
+  const geometry = useMemo(() => new ShapeGeometry(createSlabShape({
+    footprint: surface.footprint,
+    centerX: 0,
+    centerY: 0,
+    rotation: 0,
+    insetMm: surface.insetMm,
+    openings: surface.holes,
+  })), [surface]);
+  useOwnedGeometry(geometry);
+  const texture = getWallTextureById(surface.textureId);
   return (
-    <>
-      {rooms.filter((room) => !room.manualFloor && !room.hasSlabAbove && room.ceilingElevationMm > room.floorElevationMm).map((room) => (
-        <RoomCeiling key={room.id} room={room} openings={openings} />
-      ))}
-    </>
+    <mesh position={[0, (surface.undersideMm - 1) / 1000, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <primitive object={geometry} attach="geometry" dispose={null} />
+      {texture ? <TexturedCeilingFinish key={texture.id} texture={texture} side={side} /> : (
+        <meshStandardMaterial color="#E3E0D9" roughness={0.85} side={side} />
+      )}
+    </mesh>
   );
 }
 
-function RoomCeiling({ room, openings }: { room: SceneRoom; openings: SceneFloorOpening[] }) {
-  const footprint = useMemo(
-    () => room.footprint ?? rectanglePolygon(room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad * 180 / Math.PI),
-    [room.footprint, room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad]
-  );
-  const ceilingOpenings = useMemo(
-    () => containedOpenings(room.floorId, footprint, room.slabInsetMm, openings, "ceiling"),
-    [room.floorId, footprint, room.slabInsetMm, openings]
-  );
-  const shape = useMemo(() => createSlabShape({
-    footprint,
-    centerX: room.xMm,
-    centerY: room.yMm,
-    rotation: room.rotationRad,
-    insetMm: room.slabInsetMm,
-    openings: ceilingOpenings.map((opening) => opening.points),
-  }), [footprint, room.xMm, room.yMm, room.rotationRad, room.slabInsetMm, ceilingOpenings]);
-  return (
-    <SlabMesh
-      objectId={room.id}
-      shape={shape}
-      x={room.xMm / 1000}
-      topY={(room.ceilingElevationMm + room.ceilingThicknessMm) / 1000}
-      z={-room.yMm / 1000}
-      rotation={room.rotationRad}
-      thicknessMm={room.ceilingThicknessMm}
-      color="#E3E0D9"
-      sideColor="#C5C1B9"
-      roughness={0.85}
-    />
-  );
+function TexturedCeilingFinish({ texture, side }: { texture: WallTextureAsset; side: typeof BackSide | typeof DoubleSide }) {
+  const loaded = useLoader(TextureLoader, texture.baseColorUrl);
+  const map = useMemo(() => {
+    const next = loaded.clone();
+    next.colorSpace = SRGBColorSpace;
+    next.wrapS = next.wrapT = RepeatWrapping;
+    next.repeat.set(1 / texture.defaultScaleX, 1 / texture.defaultScaleY);
+    next.needsUpdate = true;
+    return next;
+  }, [loaded, texture]);
+  useEffect(() => () => map.dispose(), [map]);
+  return <meshStandardMaterial map={map} roughness={texture.defaultRoughness} side={side} />;
 }
 
 export function LoopFloors({ loops, openings, rooms }: { loops: SceneLoopFloor[]; openings: SceneFloorOpening[]; rooms: SceneRoom[] }) {
@@ -358,46 +362,6 @@ function LoopFloor({ loop, openings, regions }: { loop: SceneLoopFloor; openings
       sideColor="#9C8B72"
       roughness={0.7}
       map={WOOD_TEXTURE}
-    />
-  );
-}
-
-export function LoopCeilings({ loops, openings }: { loops: SceneLoopFloor[]; openings: SceneFloorOpening[] }) {
-  return (
-    <>
-      {loops.filter((loop) => !loop.hasSlabAbove && loop.ceilingElevationMm > loop.floorElevationMm).map((loop) => (
-        <LoopCeiling key={loop.id} loop={loop} openings={openings} />
-      ))}
-    </>
-  );
-}
-
-function LoopCeiling({ loop, openings }: { loop: SceneLoopFloor; openings: SceneFloorOpening[] }) {
-  const centerX = loop.points.reduce((sum, point) => sum + point.x, 0) / loop.points.length;
-  const centerY = loop.points.reduce((sum, point) => sum + point.y, 0) / loop.points.length;
-  const ceilingOpenings = useMemo(
-    () => containedOpenings(loop.floorId, loop.points, loop.slabInsetMm, openings, "ceiling"),
-    [loop.floorId, loop.points, loop.slabInsetMm, openings]
-  );
-  const shape = useMemo(() => createSlabShape({
-    footprint: loop.points,
-    centerX,
-    centerY,
-    rotation: 0,
-    insetMm: loop.slabInsetMm,
-    openings: ceilingOpenings.map((opening) => opening.points),
-  }), [loop.points, centerX, centerY, loop.slabInsetMm, ceilingOpenings]);
-  return (
-    <SlabMesh
-      shape={shape}
-      x={centerX / 1000}
-      topY={(loop.ceilingElevationMm + loop.ceilingThicknessMm) / 1000}
-      z={-centerY / 1000}
-      rotation={0}
-      thicknessMm={loop.ceilingThicknessMm}
-      color="#E3E0D9"
-      sideColor="#C5C1B9"
-      roughness={0.85}
     />
   );
 }

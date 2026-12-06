@@ -4,9 +4,9 @@ import { FURNITURE_ASSET_REGISTRY } from "@/lib/3d/assets/furnitureAssets";
 import { isInstalledFurnitureAsset, type FurnitureAsset } from "@/lib/3d/assets/furnitureAssetTypes";
 
 /** The furniture library is the installed asset registry, with no duplicate catalog. */
-export const furnitureLibrary: readonly FurnitureAsset[] = FURNITURE_ASSET_REGISTRY.filter(
-  isInstalledFurnitureAsset
-);
+export const furnitureLibrary: readonly FurnitureAsset[] = FURNITURE_ASSET_REGISTRY
+  .filter(isInstalledFurnitureAsset)
+  .map((asset) => ({ ...asset, thumbnail: `/models/catalog-thumbnails/${asset.id}.webp` }));
 
 export const DEFAULT_FURNITURE_ASSET_ID = furnitureLibrary[0]?.id ?? null;
 

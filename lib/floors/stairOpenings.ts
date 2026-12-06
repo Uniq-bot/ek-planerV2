@@ -88,10 +88,11 @@ export function syncStaircaseOpenings(
     ...scene.loopFloors.map((loop) => loop.floorId),
     ...scene.structuralSlabs.map((slab) => slab.floorId),
   ]);
-  const ceilingFloorIds = new Set([
-    ...scene.rooms.filter((room) => !room.manualFloor && !room.hasSlabAbove).map((room) => room.floorId),
-    ...scene.loopFloors.filter((loop) => !loop.hasSlabAbove).map((loop) => loop.floorId),
-  ]);
+  // A real shared slab supplies the same stair cut for both faces. Only
+  // blank upper levels can have a separate, zero-thickness preview to cut.
+  const previewCeilingByFloor = new Map(scene.ceilingSurfaces
+    .filter((surface) => surface.previewOnly)
+    .map((surface) => [surface.floorId, surface.undersideMm]));
   const openings: FloorOpeningObject[] = [];
 
   for (const candidate of baseObjects) {
@@ -122,16 +123,12 @@ export function syncStaircaseOpenings(
     }
 
     for (const ceilingFloor of floors) {
-      if (
-        ceilingFloor.defaultCeilingHeightMm <= 0 ||
-        !ceilingFloorIds.has(ceilingFloor.id)
-      ) continue;
-      const ceilingElevationMm = ceilingFloor.elevationMm + ceilingFloor.defaultCeilingHeightMm;
-      const ceilingBottomMm = ceilingElevationMm;
-      const ceilingTopMm = ceilingElevationMm + ceilingFloor.ceilingThicknessMm;
+      const undersideMm = previewCeilingByFloor.get(ceilingFloor.id);
+      if (undersideMm === undefined) continue;
       const headroomMm = Math.max(0, candidate.headroomClearanceMm ?? 2100);
-      const stairIntersectsCeiling = stairTopMm + headroomMm >= ceilingBottomMm && stairBottomMm < ceilingTopMm;
-      if (stairIntersectsCeiling) openings.push(makeStairOpening(candidate, ceilingFloor, "ceiling"));
+      if (stairBottomMm < undersideMm && stairTopMm + headroomMm >= undersideMm) {
+        openings.push(makeStairOpening(candidate, ceilingFloor, "ceiling"));
+      }
     }
   }
 

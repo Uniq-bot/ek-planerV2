@@ -63,6 +63,7 @@ describe("project height persistence", () => {
         defaultCeilingHeightMm: 2700,
         slabThicknessMm: 150,
         ceilingThicknessMm: 120,
+        ceilingTextureId: "warm-slats",
         slabInsetMm: 20,
       }],
       layers: DEFAULT_LAYERS.map((layer) => ({ ...layer })),
@@ -133,6 +134,7 @@ describe("project height persistence", () => {
 
     saveProjectToLocalStorage(project);
     const reloaded = loadProjectFromLocalStorage();
+    expect(reloaded?.floors[0].ceilingTextureId).toBe("warm-slats");
 
     expect(reloaded?.objects[0].height).toBe(3500);
     expect(reloaded?.objects[0]).toMatchObject({

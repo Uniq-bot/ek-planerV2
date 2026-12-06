@@ -386,6 +386,22 @@ function CanvasSettingsPanel() {
         </div>
 
         <div className="flex items-center justify-between">
+          <Label htmlFor="show-room-names">Room Names</Label>
+          <Switch id="show-room-names"
+            checked={settings.showRoomNames === true}
+            onCheckedChange={(showRoomNames) => updateSettings({ showRoomNames })}
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <Label htmlFor="show-room-areas">Room Areas</Label>
+          <Switch id="show-room-areas"
+            checked={settings.showRoomAreas === true}
+            onCheckedChange={(showRoomAreas) => updateSettings({ showRoomAreas })}
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
           <Label>Wall Lengths</Label>
           <Switch
             checked={settings.showWallDimensions}

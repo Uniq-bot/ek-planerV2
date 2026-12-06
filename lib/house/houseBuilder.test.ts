@@ -42,5 +42,5 @@ test("style switches remove optional assemblies and do not change the starter",(
   expect(modern.objects.some(o=>/house-(garage|modern-balcony$|yard)/.test(o.id))).toBe(false);
   expect(modern.objects.filter(o=>o.type==="roof").every(o=>o.roofStyle==="flat-concrete")).toBe(true);
   expect(()=>buildHouse({...houseDefaults("modern"),pitchDeg:30})).toThrow();
-  expect(createInitialPlannerProject().name).toBe("Juniper Reading Room");
+  expect(createInitialPlannerProject().name).toBe("Garden Atrium House");
 });

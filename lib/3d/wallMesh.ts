@@ -6,6 +6,11 @@ import type { SceneWall, SceneWallSegment } from "./sceneModel";
 type LocalPoint = [number, number];
 type UvMode = "wall" | "horizontal" | "depth";
 
+interface WallMeshOptions {
+  /** Close mitered joins that may be exposed when an adjacent wall is hidden. */
+  capConnectedEnds?: boolean;
+}
+
 function uniqueSorted(values: number[]): number[] {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
   const result: number[] = [];
@@ -116,7 +121,7 @@ function openingUpperEdge(
  * edges come from computeWallTopology; opening cuts remain in the host wall's
  * original centreline coordinates so intersections never move a hosted opening.
  */
-export function createWallGeometry(wall: SceneWall): BufferGeometry {
+export function createWallGeometry(wall: SceneWall, { capConnectedEnds = false }: WallMeshOptions = {}): BufferGeometry {
   const segments = wall.renderSegments?.length ? wall.renderSegments : [fallbackSegment(wall)];
   const openings = wall.openings.map((opening) => openingInterval(opening, wall));
   const positions: number[] = [];
@@ -228,9 +233,9 @@ export function createWallGeometry(wall: SceneWall): BufferGeometry {
           );
         }
 
-        const atUnjoinedStart = col === 0 && !segment.startConnected;
-        const atUnjoinedEnd = col === solid.length - 1 && !segment.endConnected;
-        if ((!beforeSolid && col > 0) || atUnjoinedStart) {
+        const capStart = col === 0 && (!segment.startConnected || capConnectedEnds);
+        const capEnd = col === solid.length - 1 && (!segment.endConnected || capConnectedEnds);
+        if ((!beforeSolid && col > 0) || capStart) {
           addQuad(
             positions,
             uvs,
@@ -239,7 +244,7 @@ export function createWallGeometry(wall: SceneWall): BufferGeometry {
             "depth"
           );
         }
-        if ((!afterSolid && col < solid.length - 1) || atUnjoinedEnd) {
+        if ((!afterSolid && col < solid.length - 1) || capEnd) {
           addQuad(
             positions,
             uvs,
@@ -314,9 +319,13 @@ export function createWallGeometry(wall: SceneWall): BufferGeometry {
 }
 
 /** Builds a display-only wall variant with a shorter top edge, leaving source data untouched. */
-export function createWallGeometryAtHeight(wall: SceneWall, displayHeightMm: number): BufferGeometry {
+export function createWallGeometryAtHeight(
+  wall: SceneWall,
+  displayHeightMm: number,
+  options?: WallMeshOptions
+): BufferGeometry {
   const heightMm = Math.max(0, Math.min(wall.heightMm, displayHeightMm));
-  return createWallGeometry({ ...wall, heightMm });
+  return createWallGeometry({ ...wall, heightMm }, options);
 }
 
 /** Extends display-only wall geometry over the edges of adjoining floor and ceiling slabs. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { Circle, Group, Layer, Line, Rect, Text } from "react-konva";
 import type { Point2D, RoomObject, WallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
@@ -45,7 +46,7 @@ function raySegmentIntersection(
   return null;
 }
 
-export function AutoLoopsFloorLayer({
+export const AutoLoopsFloorLayer = memo(function AutoLoopsFloorLayer({
   loops,
   rooms,
   roomsLayerVisible,
@@ -76,7 +77,7 @@ export function AutoLoopsFloorLayer({
       ))}
     </Layer>
   );
-}
+});
 
 interface DimSegment {
   key: string;
@@ -87,7 +88,7 @@ interface DimSegment {
   offsetMm: number;
 }
 
-export function WallLoopsAndDimsLayer({
+export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
   walls,
   rooms,
   wallRenderMap,
@@ -302,6 +303,10 @@ export function WallLoopsAndDimsLayer({
         const label = formatLength(seg.lengthMm, settings.unit);
         const textWidth = Math.max(label.length * fontSize * 0.72, fontSize * 3.5);
 
+        // Keep the dimension readable at overview zoom instead of piling labels
+        // onto short spans. Geometry and exact values remain in the inspector.
+        if (seg.lengthMm < textWidth + 16 / scale) return null;
+
         return (
           <Group key={seg.key}>
             <Line
@@ -410,7 +415,7 @@ export function WallLoopsAndDimsLayer({
       )}
 
       {/* Auto-detected Closed Loop Room Labels & Area Badges */}
-      {unmatchedLoops.map((loop) => {
+      {(settings.showRoomNames || settings.showRoomAreas) && unmatchedLoops.map((loop) => {
         const areaText = formatArea(loop.areaMm2);
         const isCompactPocket = loop.areaMm2 < 1_000_000 || loop.minSpanMm < 900;
         const pillW = Math.max(
@@ -419,7 +424,10 @@ export function WallLoopsAndDimsLayer({
         );
         const pillH = areaFontSize * 1.6;
 
+        if (loop.minSpanMm * scale < 55) return null;
+
         if (isCompactPocket) {
+          if (!settings.showRoomAreas) return null;
           return (
             <Group
               key={`label-${loop.id}`}
@@ -449,39 +457,43 @@ export function WallLoopsAndDimsLayer({
             x={loop.centroid.x}
             y={loop.centroid.y}
           >
-            <Text
+            {settings.showRoomNames && <Text
               x={-pillW}
-              y={-labelFontSize * 1.45}
+              y={-labelFontSize * (settings.showRoomAreas ? 1.45 : 0.55)}
               width={pillW * 2}
               align="center"
               text="Room"
               fontSize={labelFontSize}
               fontStyle="600"
               fill="#475569"
-            />
-            <Rect
-              x={-pillW / 2}
-              y={0}
-              width={pillW}
-              height={pillH}
-              fill="#FFFFFF"
-              stroke="#CBD5E1"
-              strokeWidth={1 / scale}
-              cornerRadius={3 / scale}
-            />
-            <Text
-              x={-pillW / 2}
-              y={areaFontSize * 0.35}
-              width={pillW}
-              align="center"
-              text={areaText}
-              fontSize={areaFontSize}
-              fontStyle="700"
-              fill="#1E293B"
-            />
+            />}
+            {settings.showRoomAreas && (
+              <>
+                <Rect
+                  x={-pillW / 2}
+                  y={0}
+                  width={pillW}
+                  height={pillH}
+                  fill="#FFFFFF"
+                  stroke="#CBD5E1"
+                  strokeWidth={1 / scale}
+                  cornerRadius={3 / scale}
+                />
+                <Text
+                  x={-pillW / 2}
+                  y={areaFontSize * 0.35}
+                  width={pillW}
+                  align="center"
+                  text={areaText}
+                  fontSize={areaFontSize}
+                  fontStyle="700"
+                  fill="#1E293B"
+                />
+              </>
+            )}
           </Group>
         );
       })}
     </Layer>
   );
-}
+});

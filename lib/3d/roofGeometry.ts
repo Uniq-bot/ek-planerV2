@@ -101,7 +101,14 @@ function geometryFromTriangles(triangles: RoofVertex[][]): BufferGeometry {
 
 export function createRoofSurfaceGeometry(object: RoofObject): BufferGeometry {
   const top = roofSurfaceFacets(object);
-  return geometryFromTriangles([...top, ...top.map((face) => [...face].reverse().map((p) => ({ ...p, height:p.height-object.height }))) ]);
+  const geometry = geometryFromTriangles([...top, ...top.map((face) =>
+    [...face].reverse().map((p) => ({ ...p, height: p.height - object.height })))]);
+  if (object.undersideColor) {
+    const topVertexCount = top.length * 3;
+    geometry.addGroup(0, topVertexCount, 0);
+    geometry.addGroup(topVertexCount, topVertexCount, 1);
+  }
+  return geometry;
 }
 
 export function createRoofEdgeGeometry(object: RoofObject, infill = false): BufferGeometry {

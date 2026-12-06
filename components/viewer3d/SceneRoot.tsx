@@ -7,9 +7,8 @@ import type { Euler, Material, Mesh } from "three";
 import { BoxHelper, CanvasTexture, Object3D, PMREMGenerator, SRGBColorSpace, Vector3 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
-  RoomCeilings,
+  CeilingSurfaces,
   RoomFloors,
-  LoopCeilings,
   LoopFloors,
   StructuralSlabs,
 } from "./FloorScene";
@@ -38,7 +37,7 @@ function MaterialLighting({ lighting, study }: { lighting: LightingPreset; study
     return result;
   }, [gl]);
   useEffect(() => () => environment.dispose(), [environment]);
-  return <Environment map={environment.texture} environmentIntensity={study ? 0.18 : lighting === "night" ? 0.35 : lighting === "golden" ? 0.8 : 1} />;
+  return <Environment map={environment.texture} environmentIntensity={study ? 0.18 : lighting === "night" ? 0.35 : lighting === "golden" ? 0.8 : 0.65} />;
 }
 
 function SelectionHighlight({ object }: { object: Object3D }) {
@@ -223,6 +222,7 @@ export function SceneRoot({
   realSun,
   wallMode,
   selectedObjectId,
+  walking,
   transformMode,
   onSelectObject,
   onTransformCommit,
@@ -241,6 +241,7 @@ export function SceneRoot({
   realSun?: ReturnType<typeof getStudySun>;
   wallMode: WallViewMode;
   selectedObjectId: string | null;
+  walking: boolean;
   transformMode: "translate" | "rotate" | "scale";
   onSelectObject: (id: string | null) => void;
   onTransformCommit: (id: string, transform: {
@@ -272,12 +273,12 @@ export function SceneRoot({
   } | null) => void;
 }) {
   const threeScene = useThree((state) => state.scene);
-  useEffect(() => addSelectionTargets(threeScene, new Set([
+  useEffect(() => walking ? undefined : addSelectionTargets(threeScene, new Set([
     ...(showFurniture ? scene.furniture.map((item) => item.id) : []),
     ...scene.structures.map((item) => item.id),
     ...scene.landscape.filter((item) => item.type !== "path").map((item) => item.id),
     ...scene.walls.flatMap((wall) => wall.openings.map((opening) => opening.id)),
-  ])), [threeScene, scene, showFurniture, showRoofs]);
+  ])), [threeScene, scene, showFurniture, showRoofs, walking]);
   const [selectedObject, setSelectedObject] = useState<Object3D | null>(null);
   useLayoutEffect(() => {
     // Resolve after child groups mount, including a selection carried over from 2D.
@@ -310,14 +311,14 @@ export function SceneRoot({
   ) * .82);
   const lightingStyle = {
     day: {
-      background: "#F3EBDF",
+      background: "#E6EDF1",
       ambientColor: "#FFFFFF",
-      ambient: 0.82,
+      ambient: 0.48,
       sky: "#EAF4FF",
       hemisphereGround: "#76695C",
-      hemisphere: 0.75,
+      hemisphere: 0.52,
       sun: "#FFF4DE",
-      sunIntensity: 2.2,
+      sunIntensity: 1.6,
       sunPosition: [centerX + lightRadius, scene.bounds.maxY + lightRadius, centerZ + lightRadius * 0.65] as [number, number, number],
     },
     golden: {
@@ -366,7 +367,7 @@ export function SceneRoot({
     ;
 
   const handleSceneClick = (event: ThreeEvent<MouseEvent>) => {
-    if (event.delta > 4) return;
+    if (walking || event.delta > 4) return;
     const id = selectionId(event.object);
     // Decorative labels and the ground must not swallow clicks on objects.
     if (!id) return;
@@ -450,7 +451,7 @@ export function SceneRoot({
         <ambientLight color={lightingStyle.ambientColor} intensity={realSun ? (realSun.aboveHorizon ? .17 : .1) : lightingStyle.ambient} />
         <hemisphereLight args={[lightingStyle.sky, lightingStyle.hemisphereGround, realSun ? (realSun.aboveHorizon ? .34 : .12) : lightingStyle.hemisphere]} />
         {realSun ? <StudyDirectLight sun={realSun} center={[centerX, centerY, centerZ]} radius={studyRadius} /> : <>
-        <directionalLight position={[centerX - lightRadius, scene.bounds.maxY + 3, centerZ - lightRadius]} color="#EAF2FF" intensity={lighting === "night" ? 0.3 : 1.1} />
+        <directionalLight position={[centerX - lightRadius, scene.bounds.maxY + 3, centerZ - lightRadius]} color="#EAF2FF" intensity={lighting === "night" ? 0.3 : lighting === "day" ? 0.55 : 1.1} />
         <directionalLight
           color={lightingStyle.sun}
           position={lightingStyle.sunPosition}
@@ -472,7 +473,7 @@ export function SceneRoot({
             key={`room-light:${light.id}`}
             position={[light.x, light.y, light.z]}
             color="#FFD6A1"
-            intensity={lighting === "night" ? 28 : 12}
+            intensity={lighting === "night" ? 28 : lighting === "day" ? 8 : 12}
             distance={Math.max(2, light.distance)}
             decay={2}
           />
@@ -492,12 +493,7 @@ export function SceneRoot({
             <StructuralSlabs slabs={scene.structuralSlabs} openings={scene.floorOpenings} />
           </>
         )}
-        {showCeilings && (
-          <>
-            <RoomCeilings rooms={scene.rooms} openings={scene.floorOpenings} />
-            <LoopCeilings loops={scene.loopFloors} openings={scene.floorOpenings} />
-          </>
-        )}
+        {showCeilings && <CeilingSurfaces surfaces={scene.ceilingSurfaces} showFloorSurfaces={showFloorSurfaces} />}
         <WallScene walls={scene.walls} mode={wallMode} target={{ x: centerX, z: centerZ }} />
         <OpeningScene
           walls={scene.walls}
@@ -505,14 +501,14 @@ export function SceneRoot({
           target={{ x: centerX, z: centerZ }}
           doorsOpen={doorsOpen}
         />
-        {showFurniture && <FurnitureScene items={scene.furniture} />}
+        {showFurniture && <FurnitureScene items={scene.furniture} emitFixtureLights={!realSun} />}
         <StructureScene items={scene.structures} />
         <ExteriorScene items={scene.exteriors} showRoofs={showRoofs} />
         <FenceScene items={scene.fences} />
         <LandscapeScene items={scene.landscape} />
         {showLabels && <RoomLabels scene={scene} />}
         {selectedObject && <SelectionHighlight object={selectedObject} />}
-        {selectedObject && !selectedFenceItem?.locked && !selectedExteriorItem?.locked && !scene.rooms.some((room) => room.id === selectedObjectId) && !scene.structuralSlabs.some((slab) => slab.id === selectedObjectId) && (
+        {!walking && selectedObject && !selectedFenceItem?.locked && !selectedExteriorItem?.locked && !scene.rooms.some((room) => room.id === selectedObjectId) && !scene.structuralSlabs.some((slab) => slab.id === selectedObjectId) && (
           <TransformControls
             object={selectedObject}
             mode={selectedOpening && transformMode === "rotate" ? "translate" : transformMode}

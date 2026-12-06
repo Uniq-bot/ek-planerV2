@@ -2,6 +2,8 @@ import type { FurnitureAsset } from "./furnitureAssetTypes";
 import { OUTDOOR_ASSETS } from "./outdoorAssets";
 import { LIVING_ROOM_ASSETS } from "./livingRoomAssets";
 import { ROOM_COLLECTION_ASSETS } from "./roomCollectionAssets";
+import { KITCHEN_BATH_ASSETS } from "./kitchenBathAssets";
+import { TUBE_LIGHT_ASSETS } from "./tubeLightAssets";
 
 /**
  * Installed local models. Add assets here with their model metadata; the
@@ -92,6 +94,7 @@ export const FURNITURE_ASSET_REGISTRY: readonly FurnitureAsset[] = [
     defaultDimensionsMm: { width: 1200, depth: 100, height: 90 },
     defaultPlanRotationDeg: 0,
     placementSettings: { elevationMm: 2550 },
+    fixtureLight: { color: "#F4F7FF", intensity: 15, distance: 5 },
     material: "metal",
     color: "#E7E5E4",
     status: "installed",
@@ -224,7 +227,9 @@ export const FURNITURE_ASSET_REGISTRY: readonly FurnitureAsset[] = [
       attribution: "This work is based on \"Table for Game (Unreal Engine) High Quality 4K\" by malekabdeltwab, licensed under CC-BY-4.0.",
     },
   },
+  ...TUBE_LIGHT_ASSETS,
   ...OUTDOOR_ASSETS,
   ...LIVING_ROOM_ASSETS,
   ...ROOM_COLLECTION_ASSETS,
+  ...KITCHEN_BATH_ASSETS,
 ];

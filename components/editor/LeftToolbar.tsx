@@ -2,6 +2,10 @@
 
 import {
   Hand,
+  Box,
+  Hammer,
+  Sofa,
+  Ruler,
   MousePointer2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,6 +29,8 @@ import {
 import { cn } from "@/lib/utils";
 
 export function LeftToolbar() {
+  const panel = useEditorStore((s) => s.toolPanel);
+  const setPanel = useEditorStore((s) => s.setToolPanel);
   const activeTool = useEditorStore((s) => s.activeTool);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const open = useEditorStore((s) => s.leftSidebarOpen);
@@ -36,8 +42,8 @@ export function LeftToolbar() {
   return (
     <aside
       className={cn(
-        "flex h-full shrink-0 flex-col border-r border-slate-200 bg-white transition-all duration-150 select-none",
-        open ? "w-72" : "w-12"
+        "flex h-full shrink-0 flex-col border-r border-slate-200 bg-white select-none",
+        open ? "w-60" : "w-12"
       )}
     >
       {/* Top quick tools + sidebar collapse */}
@@ -49,6 +55,7 @@ export function LeftToolbar() {
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-pressed={activeTool === "select"}
                     onClick={() => setActiveTool("select")}
                     className={cn(
                       "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer",
@@ -69,6 +76,7 @@ export function LeftToolbar() {
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-pressed={activeTool === "pan"}
                     onClick={() => setActiveTool("pan")}
                     className={cn(
                       "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer",
@@ -120,7 +128,8 @@ export function LeftToolbar() {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => setActiveTool("select")}
+                  aria-pressed={activeTool === "select"}
+                    onClick={() => setActiveTool("select")}
                   aria-label="Select tool"
                   className={cn(
                     "flex h-8 w-8 items-center justify-center rounded-md cursor-pointer",
@@ -139,7 +148,8 @@ export function LeftToolbar() {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => setActiveTool("pan")}
+                  aria-pressed={activeTool === "pan"}
+                    onClick={() => setActiveTool("pan")}
                   aria-label="Pan tool"
                   className={cn(
                     "flex h-8 w-8 items-center justify-center rounded-md cursor-pointer",
@@ -157,17 +167,40 @@ export function LeftToolbar() {
         )}
       </div>
 
-      {/* Expandable tool library categories */}
-      <div className="flex-1 overflow-y-auto py-1">
-        {activeTool === "fence" && open ? <FenceCatalog /> : <>
-        <ToolCategorySection categoryId="floor" compact={!open} defaultOpen={true} />
-        <StructureTools compact={!open} />
-        <OpeningTools compact={!open} />
-        <FurnitureTools compact={!open} />
-        <MeasurementTools compact={!open} />
-        <LandscapeTools compact={!open} />
-        <ElectricalTools compact={!open} />
+      <div className={cn("border-b border-slate-200 p-2", open ? "flex gap-1" : "flex flex-col gap-1")} aria-label="Tool collections">
+        {([
+          ["build", "Build", Hammer],
+          ["furnish", "Furnish", Sofa],
+          ["annotate", "Annotate", Ruler],
+        ] as const).map(([id, label, Icon]) => (
+          <button key={id} type="button" aria-label={label} aria-pressed={panel === id}
+            title={label} onClick={() => { setPanel(id); if (!open) setOpen(true); }}
+            className={cn("flex min-w-0 flex-1 flex-col items-center gap-1 rounded-md py-2 text-[10px] font-medium transition-colors",
+              panel === id ? "bg-blue-50 text-blue-700 ring-1 ring-blue-100" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800")}>
+            <Icon className="h-4 w-4" />
+            {open && label}
+          </button>
+        ))}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
+        {panel === "build" && <>
+          <StructureTools compact={!open} />
+          {activeTool === "fence" && open && <FenceCatalog />}
+          <OpeningTools compact={!open} />
+          <ToolCategorySection categoryId="floor" compact={!open} defaultOpen={false} />
+          <LandscapeTools compact={!open} />
         </>}
+        {panel === "furnish" && <FurnitureTools compact={!open} />}
+        {panel === "annotate" && <>
+          <MeasurementTools compact={!open} />
+          <ElectricalTools compact={!open} />
+        </>}
+      </div>
+      <div className="shrink-0 border-t border-slate-200 p-2">
+        <button type="button" aria-label="View in 3D" onClick={() => useEditorStore.getState().setWorkspaceMode("3d")}
+          className="flex w-full items-center justify-center gap-2 rounded-md bg-slate-900 py-2.5 text-xs font-medium text-white hover:bg-slate-800">
+          <Box className="h-4 w-4" />{open && "View in 3D"}
+        </button>
       </div>
     </aside>
   );

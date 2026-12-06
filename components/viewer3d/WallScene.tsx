@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame, useLoader, useThree } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
 import type { Mesh, Texture } from "three";
 import {
   DoubleSide,
@@ -9,7 +9,6 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   TextureLoader,
-  Vector3,
 } from "three";
 import type { WallMaterial } from "@/types/objects";
 import type { WallMaterialAssignment } from "@/types/objects";
@@ -33,20 +32,24 @@ const LOW_WALL_HEIGHT_RATIO = 0.45;
 
 function WallTextureMaterial({
   assignment,
+  glass,
 }: {
   assignment: WallMaterialAssignment;
+  glass?: boolean;
 }) {
   const asset = getWallTextureById(assignment.textureAssetId);
   if (!asset) return null;
-  return <LoadedWallTextureMaterial assignment={assignment} asset={asset} />;
+  return <LoadedWallTextureMaterial assignment={assignment} asset={asset} glass={glass} />;
 }
 
 function LoadedWallTextureMaterial({
   assignment,
   asset,
+  glass,
 }: {
   assignment: WallMaterialAssignment;
   asset: NonNullable<ReturnType<typeof getWallTextureById>>;
+  glass?: boolean;
 }) {
   const urls = useMemo(
     () => [asset.baseColorUrl, asset.normalMapUrl, asset.roughnessMapUrl].filter(
@@ -89,6 +92,9 @@ function LoadedWallTextureMaterial({
       color={assignment.colorTint ?? "#FFFFFF"}
       roughness={assignment.roughness}
       metalness={0}
+      transparent={Boolean(glass)}
+      opacity={glass ? 0.48 : 1}
+      depthWrite={!glass}
       side={DoubleSide}
     />
   );
@@ -137,9 +143,6 @@ function WallMesh({
   target: { x: number; z: number };
 }) {
   const meshRef = useRef<Mesh>(null);
-  const localCameraPosition = useRef(new Vector3());
-  const closestPoint = useRef(new Vector3());
-  const camera = useThree((state) => state.camera);
   const sourceGeometrySignature = getGeometrySignature(wall);
   const renderWall = useMemo(
     () => wallWithEmbeddedSlabEdges(wall),
@@ -148,9 +151,10 @@ function WallMesh({
   const displayHeightMm = mode === "low"
     ? renderWall.heightMm * LOW_WALL_HEIGHT_RATIO
     : renderWall.heightMm;
-  const geometrySignature = `${sourceGeometrySignature}:${displayHeightMm}`;
+  const capConnectedEnds = mode === "cutaway";
+  const geometrySignature = `${sourceGeometrySignature}:${displayHeightMm}:${capConnectedEnds}`;
   const geometry = useMemo(
-    () => createWallGeometryAtHeight(renderWall, displayHeightMm),
+    () => createWallGeometryAtHeight(renderWall, displayHeightMm, { capConnectedEnds }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [geometrySignature, renderWall]
   );
@@ -160,38 +164,13 @@ function WallMesh({
   const color = assignment?.colorTint ?? wall.color ?? style.color;
   const hasTexture = Boolean(assignment?.textureAssetId && getWallTextureById(assignment.textureAssetId));
 
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const mesh = meshRef.current;
     if (!mesh) return;
+    // Reveal the interior by hiding facing walls, not by making the remaining
+    // walls transparent. Keep true glass transparent in all three wall modes.
     const visible = mode !== "cutaway" || !isWallHiddenByCutaway(wall, camera.position, target);
     if (mesh.visible !== visible) mesh.visible = visible;
-
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    const box = mesh.geometry.boundingBox;
-    if (!box) return;
-
-    const cameraInWallSpace = mesh.worldToLocal(localCameraPosition.current.copy(camera.position));
-    const nearestPoint = box.clampPoint(cameraInWallSpace, closestPoint.current);
-    const distance = cameraInWallSpace.distanceTo(nearestPoint);
-    const fadeProgress = Math.max(0, Math.min(1, (distance - 0.65) / (3.5 - 0.65)));
-    const easedFade = fadeProgress * fadeProgress * (3 - 2 * fadeProgress);
-    const wallOpacity = mode === "cutaway" ? 0.18 + easedFade * 0.82 : 1;
-    const opacity = style.glass ? wallOpacity * 0.48 : wallOpacity;
-    const transparent = Boolean(style.glass) || wallOpacity < 0.999;
-    const depthWrite = !transparent;
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const castShadow = wallOpacity > 0.7;
-
-    if (mesh.castShadow !== castShadow) mesh.castShadow = castShadow;
-
-    materials.forEach((material) => {
-      if (material.opacity !== opacity) material.opacity = opacity;
-      if (material.transparent !== transparent) {
-        material.transparent = transparent;
-        material.needsUpdate = true;
-      }
-      if (material.depthWrite !== depthWrite) material.depthWrite = depthWrite;
-    });
   });
 
   return (
@@ -209,7 +188,7 @@ function WallMesh({
     >
       <primitive object={geometry} attach="geometry" dispose={null} />
       {hasTexture && assignment ? (
-        <WallTextureMaterial assignment={assignment} />
+        <WallTextureMaterial assignment={assignment} glass={style.glass} />
       ) : (
         <meshStandardMaterial
           color={color}

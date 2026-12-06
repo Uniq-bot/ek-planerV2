@@ -32,6 +32,8 @@ interface FurnitureAssetBase {
   /** Do not silently use this mesh for older objects that have no asset ID. */
   explicitAssetOnly?: boolean;
   placementSettings?: FurnitureAssetPlacementSettings;
+  /** Optional, unshadowed fixture light for the editor preview. */
+  fixtureLight?: { color: string; intensity: number; distance: number };
   material: FurnitureObject["material"];
   color: string;
   source: FurnitureAssetSource;

@@ -8,6 +8,7 @@ import type {
   StairDesignValues,
 } from "@/types/objects";
 import type { ToolId } from "@/types/tools";
+import { getToolDefinition } from "@/types/tools";
 import type { SnapGuide, SnapKind } from "@/lib/snapping/snapEngine";
 import { getCombinedBoundingBox } from "@/lib/geometry/math";
 import {
@@ -83,6 +84,8 @@ interface EditorState {
   isPanning: boolean;
   isAltZooming: boolean;
   leftSidebarOpen: boolean;
+  toolPanel: "build" | "furnish" | "annotate";
+  setToolPanel: (panel: "build" | "furnish" | "annotate") => void;
   rightSidebarOpen: boolean;
   rightInspectorTab: InspectorTab;
   shortcutsDialogOpen: boolean;
@@ -225,6 +228,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isPanning: false,
   isAltZooming: false,
   leftSidebarOpen: true,
+  toolPanel: "build",
+  setToolPanel: (toolPanel) => { get().setActiveTool("select"); set({ toolPanel }); },
   rightSidebarOpen: true,
   rightInspectorTab: "properties",
   shortcutsDialogOpen: false,
@@ -247,6 +252,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveTool: (tool) =>
     set({
       activeTool: tool,
+      ...(tool === "select" || tool === "pan" ? {} : {
+        toolPanel: tool === "furniture-asset" ? "furnish" :
+          ["measurements", "electrical"].includes(getToolDefinition(tool).category ?? "") ? "annotate" : "build",
+      }),
       ...(tool === "fence" ? { leftSidebarOpen: true } : {}),
       activeSnapGuides: [],
       activeEndpointSnap: null,
@@ -365,12 +374,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPan: (pan) => set({ pan }),
 
   setViewportSize: (width, height) =>
-    set({ viewportSize: { width, height } }),
+    set((state) => ({
+      viewportSize: { width, height },
+      // Keep the same world point centered when panels open or close.
+      pan: {
+        x: state.pan.x + (width - state.viewportSize.width) / 2,
+        y: state.pan.y + (height - state.viewportSize.height) / 2,
+      },
+    })),
 
   fitToScreen: () => {
     const { viewportSize } = get();
     const project = useProjectStore.getState().project;
-    const objects: PlanObject[] = project.objects.filter((o) => o.visible);
+    const layerVisibility = new Map(project.layers.map((layer) => [layer.id, layer.visible]));
+    const objects: PlanObject[] = project.objects.filter((o) =>
+      o.visible &&
+      (o.floorId ?? project.activeFloorId) === project.activeFloorId &&
+      layerVisibility.get(o.layerId) !== false
+    );
     const reference = project.referenceImage;
     if (reference?.visible) {
       const heightMm = reference.widthMm / reference.aspectRatio;

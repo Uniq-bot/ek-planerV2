@@ -137,6 +137,20 @@ export interface SceneLoopFloor {
   hasSlabAbove: boolean;
 }
 
+export interface SceneCeilingSurface {
+  id: string;
+  floorId: string;
+  undersideMm: number;
+  /** An empty upper storey currently has only a flat ceiling preview. */
+  previewOnly: boolean;
+  /** Without the upper slab rendered, the ceiling can be inspected from above. */
+  visibleFromAbove: boolean;
+  footprint: Point2D[];
+  insetMm: number;
+  holes: Point2D[][];
+  textureId?: string;
+}
+
 export interface SceneStructuralSlab {
   id: string;
   floorId: string;
@@ -294,6 +308,7 @@ export interface SceneModel {
   rooms: SceneRoom[];
   loopFloors: SceneLoopFloor[];
   structuralSlabs: SceneStructuralSlab[];
+  ceilingSurfaces: SceneCeilingSurface[];
   floorOpenings: SceneFloorOpening[];
   furniture: SceneFurniture[];
   structures: SceneStructure[];
@@ -656,7 +671,7 @@ export function deriveSceneModel({
   };
   const floorSlabAboveBottomMm = new Map<string, number>();
   for (const upperFloor of floors) {
-    if (!includedFloorIds.has(upperFloor.id) || !upperFloor.parentFloorId || !hasLayoutFootprint(upperFloor.id)) {
+    if (!upperFloor.parentFloorId || !hasLayoutFootprint(upperFloor.id)) {
       continue;
     }
     const slabBottomMm = upperFloor.elevationMm - upperFloor.slabThicknessMm;
@@ -926,8 +941,8 @@ export function deriveSceneModel({
       const upperSlabBottomMm = floorSlabAboveBottomMm.get(floor.id);
       const ceilingSlabEmbedMm = hasFloorSurface && wallReachesRoomCeiling
         ? upperSlabBottomMm === undefined
-          ? floor.ceilingThicknessMm
-          : Math.max(0, upperSlabBottomMm - wallTopMm)
+          ? 0
+          : Math.max(0, upperSlabBottomMm - floorElevationMm - wallTopMm)
         : 0;
       return {
         id: wall.id,
@@ -1133,7 +1148,8 @@ export function deriveSceneModel({
     if (!includedFloorIds.has(floor.id)) diagnostics.length = floorDiagnosticStart;
   }
 
-  for (const targetFloor of includedFloors) {
+  // Hidden upper storeys still define the underside visible from the floor below.
+  for (const targetFloor of floors) {
     if (!targetFloor.slabSourceFloorId) continue;
     let sourceFloorId = targetFloor.slabSourceFloorId;
     const visited = new Set<string>([targetFloor.id]);
@@ -1241,6 +1257,69 @@ export function deriveSceneModel({
     }
   }
 
+  // A ceiling is a finish on the underside of a floor slab, not another
+  // extrusion. Use the same outline and cuts as the floor above, including
+  // inherited slabs; leave setbacks and the storey under the roof open.
+  const ceilingSurfaces: SceneCeilingSurface[] = [];
+  const roomOutline = (room: SceneRoom) => room.footprint ?? rectanglePolygon(
+    room.xMm, room.yMm, room.widthMm, room.depthMm, room.rotationRad * 180 / Math.PI
+  );
+  for (const upper of floors) {
+    const below = floors.find((floor) => floor.id === upper.parentFloorId);
+    if (!below || !includedFloorIds.has(below.id) || upper.elevationMm <= below.elevationMm) continue;
+    const addCeiling = (id: string, footprint: Point2D[], insetMm: number, undersideMm: number, regions: Point2D[][] = [], fallback = false) => {
+      if (footprint.length < 3 || undersideMm <= below.elevationMm) return;
+      const inset = insetMm > 0 ? insetPolygon(footprint, insetMm) : footprint;
+      const perimeter = inset.length >= 3 && inset.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)) ? inset : footprint;
+      const holes = [...regions];
+      for (const opening of sceneFloorOpenings) {
+        const matches = opening.surface !== "ceiling" && opening.floorId === upper.id ||
+          fallback && opening.surface === "ceiling" && opening.floorId === below.id;
+        if (matches && isPolygonContained(opening.points, perimeter) &&
+          !holes.some((hole) => isPolygonContained(opening.points, hole))) {
+          holes.push(opening.points);
+        }
+      }
+      ceilingSurfaces.push({
+        id: `${below.id}:ceiling:${id}`,
+        floorId: below.id,
+        undersideMm,
+        footprint,
+        insetMm,
+        holes,
+        previewOnly: fallback,
+        visibleFromAbove: fallback || !includedFloorIds.has(upper.id),
+        textureId: below.ceilingTextureId,
+      });
+    };
+    const before = ceilingSurfaces.length;
+    const bottom = upper.elevationMm - upper.slabThicknessMm;
+    const upperRooms = sceneRooms.filter((room) => room.floorId === upper.id && room.floorSurfaceEnabled);
+    const regionsFor = (id: string) => upperRooms.filter((room) => room.floorRegionParentId === id).map(roomOutline);
+    for (const room of upperRooms) {
+      addCeiling(room.id, roomOutline(room), room.slabInsetMm, bottom + room.elevationMm, regionsFor(room.id));
+    }
+    for (const loop of loopFloors.filter((loop) => loop.floorId === upper.id)) {
+      addCeiling(loop.id, loop.points, loop.slabInsetMm, bottom, regionsFor(loop.id));
+    }
+    for (const slab of structuralSlabs.filter((slab) => slab.floorId === upper.id)) {
+      const points = slab.points ?? rectanglePolygon(
+        slab.xMm ?? 0, slab.yMm ?? 0, slab.widthMm ?? 0, slab.depthMm ?? 0, (slab.rotationRad ?? 0) * 180 / Math.PI
+      );
+      addCeiling(slab.id, points, slab.insetMm, slab.floorElevationMm - slab.thicknessMm, slab.finishRegions);
+    }
+    if (ceilingSurfaces.length === before) {
+      // A deliberately blank upper level has no structural footprint yet.
+      // Preview only the finish over the enclosed spaces beneath it.
+      for (const room of sceneRooms.filter((room) => room.floorId === below.id && !room.manualFloor)) {
+        addCeiling(room.id, roomOutline(room), room.slabInsetMm, bottom, [], true);
+      }
+      for (const loop of loopFloors.filter((loop) => loop.floorId === below.id)) {
+        addCeiling(loop.id, loop.points, loop.slabInsetMm, bottom, [], true);
+      }
+    }
+  }
+
   const visibleWalls = sceneWalls.filter((wall) => includedFloorIds.has(wall.floorId));
   const visibleRooms = sceneRooms.filter((room) => includedFloorIds.has(room.floorId));
   const visibleLoopFloors = loopFloors.filter((loop) => includedFloorIds.has(loop.floorId));
@@ -1268,9 +1347,6 @@ export function deriveSceneModel({
       for (const point of room.footprint) {
         addPointBounds(bounds, point, floorBottom);
         addPointBounds(bounds, point, room.floorElevationMm + room.elevationMm);
-        if (!room.hasSlabAbove) {
-          addPointBounds(bounds, point, room.ceilingElevationMm + room.ceilingThicknessMm);
-        }
       }
     } else {
       addRotatedRectBounds(
@@ -1288,9 +1364,6 @@ export function deriveSceneModel({
         bounds.minY,
         (room.floorElevationMm + room.elevationMm - room.slabThicknessMm) / 1000
       );
-      if (!room.hasSlabAbove) {
-        bounds.maxY = Math.max(bounds.maxY, (room.ceilingElevationMm + room.ceilingThicknessMm) / 1000);
-      }
     }
   }
   for (const item of visibleFurniture) {
@@ -1305,10 +1378,10 @@ export function deriveSceneModel({
   for (const loop of namedLoopFloors) {
     for (const point of loop.points) {
       addPointBounds(bounds, point, loop.floorElevationMm - loop.slabThicknessMm);
-      if (!loop.hasSlabAbove) {
-        addPointBounds(bounds, point, loop.ceilingElevationMm + loop.ceilingThicknessMm);
-      }
     }
+  }
+  for (const ceiling of ceilingSurfaces) {
+    for (const point of ceiling.footprint) addPointBounds(bounds, point, ceiling.undersideMm);
   }
   for (const slab of visibleStructuralSlabs) {
     if (
@@ -1380,6 +1453,7 @@ export function deriveSceneModel({
     rooms: namedRooms,
     loopFloors: namedLoopFloors,
     structuralSlabs: visibleStructuralSlabs,
+    ceilingSurfaces,
     floorOpenings: sceneFloorOpenings,
     furniture: visibleFurniture,
     structures: visibleStructures,

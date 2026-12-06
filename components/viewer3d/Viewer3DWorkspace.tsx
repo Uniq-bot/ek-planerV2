@@ -2,12 +2,12 @@
 
 import { mmRound } from "@/lib/geometry/precision";
 
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "@/components/auth/AccountProvider";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { ComponentRef, RefObject } from "react";
-import { Camera as CameraIcon, Check, ChevronDown, DoorOpen, Layers, MoreHorizontal, Moon, Save, Sofa, Sparkles, Sun, Sunrise, Tags } from "lucide-react";
+import { Camera as CameraIcon, Check, ChevronDown, DoorOpen, Layers, MoreHorizontal, PanelsTopLeft, Settings2, Moon, Save, Sofa, Sparkles, Sun, Sunrise, Tags, Trash2 } from "lucide-react";
 import { PerspectiveCamera, Vector2, Vector3 } from "three";
 import { toast } from "sonner";
 import { useProjectStore } from "@/store/projectStore";
@@ -22,7 +22,7 @@ import { getCompassRotation, SCENE_NORTH } from "@/lib/3d/compass";
 import { ViewerLoading } from "@/components/ui/ViewerLoading";
 import { wallsOverlapAlongLane } from "@/lib/geometry/wallOverlap";
 import { createAddObjectsCommand, createUpdateObjectsCommand } from "@/lib/commands/historyCommands";
-import { actionRedo, actionUndo } from "@/lib/interactions/editorActions";
+import { actionDeleteObjects, actionRedo, actionUndo } from "@/lib/interactions/editorActions";
 import {
   isExteriorObject,
   isFurnitureObject,
@@ -43,15 +43,17 @@ import {
   deriveSceneModel,
   type SceneBounds,
   type SceneDiagnostic,
-  type SceneLoopFloor,
   type SceneModel,
-  type SceneRoom,
 } from "@/lib/3d/sceneModel";
+import { FOCUS_CAMERA_DIRECTION, fitFocusDistance, focusCenter, getRoomFocusTargets, type RoomFocusTarget } from "@/lib/3d/viewerFocus";
 import { defaultSunStudy, getStudySun } from "@/lib/3d/sunStudy";
 import { createNeighborBuilding } from "@/lib/3d/siteContext";
 import { SunStudyPanel } from "./SunStudyPanel";
 import { SceneRoot } from "./SceneRoot";
-import type { LightingPreset, WallViewMode } from "./viewerTypes";
+import { WalkthroughCamera, WalkthroughHud, createWalkInput } from "./Walkthrough";
+import { buildWalkWorld, spawnInWalkWorld } from "@/lib/3d/walkthrough";
+import type { CameraPreset, LightingPreset, WallViewMode } from "./viewerTypes";
+import { CameraDock } from "./CameraDock";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -61,13 +63,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-type CameraPreset = "perspective" | "top" | "front" | "north" | "reset";
 type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
 
 interface CameraCommand {
   preset: CameraPreset;
   revision: number;
   roomId?: string;
+  floorId?: string;
 }
 
 interface CameraTransition {
@@ -90,11 +92,15 @@ function SceneLoadingSignal({ onReady }: { onReady: (ready: boolean) => void }) 
 }
 
 function SceneReadySignal({ onReady }: { onReady: (ready: boolean) => void }) {
+  const invalidate = useThree((state) => state.invalidate);
   const frames = useRef(0);
   useLayoutEffect(() => { frames.current = 0; });
   useFrame(() => {
     // Wait until the committed scene has had a frame to render before revealing it.
-    if (frames.current < 2 && ++frames.current === 2) onReady(true);
+    if (frames.current < 2) {
+      if (++frames.current === 2) onReady(true);
+      else invalidate();
+    }
   });
   return null;
 }
@@ -377,6 +383,7 @@ function ObjectTransformPanel({
   onModeChange,
   onCommit,
   onClose,
+  onDelete,
 }: {
   object: PlanObject;
   floorElevationMm: number;
@@ -385,6 +392,7 @@ function ObjectTransformPanel({
   onModeChange: (mode: TransformMode) => void;
   onCommit: (field: TransformField, value: number) => void;
   onClose: () => void;
+  onDelete?: () => void;
 }) {
   const [draft, setDraft] = useState(() => createTransformDraft(object, floorElevationMm, floorSlabEmbedMm));
   const isOpening = isOpeningObject(object);
@@ -427,7 +435,13 @@ function ObjectTransformPanel({
           <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">3D object</div>
           <div className="mt-0.5 truncate text-sm font-semibold text-slate-800">{object.name || "Object"}</div>
         </div>
-        <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close object editor">×</button>
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={onDelete} disabled={!onDelete} title="Delete selected object" aria-label="Delete selected object"
+            className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-40">
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
+          <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close object editor">×</button>
+        </div>
       </div>
       <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="3D transform mode">
         {modeButtons.map((button) => (
@@ -495,14 +509,6 @@ interface ViewerActions {
 }
 
 type ViewerActionsRef = { current: ViewerActions };
-
-interface RoomFocusTarget {
-  id: string;
-  label: string;
-  title: string;
-  bounds: SceneBounds;
-  center: [number, number, number];
-}
 
 function isVec3Tuple(value: unknown): value is Vec3Tuple {
   return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
@@ -576,57 +582,6 @@ function applyCameraPreset(
   controls.update();
 }
 
-function getRoomBounds(
-  room: Pick<
-    SceneRoom,
-    "xMm" | "yMm" | "floorElevationMm" | "ceilingElevationMm" | "elevationMm" | "widthMm" | "depthMm" | "rotationRad"
-  > & Partial<Pick<SceneRoom, "footprint">>
-): SceneBounds {
-  if (room.footprint?.length) {
-    const xs = room.footprint.map((point) => point.x / 1000);
-    const zs = room.footprint.map((point) => -point.y / 1000);
-    return {
-      minX: Math.min(...xs),
-      maxX: Math.max(...xs),
-      minY: Math.min((room.floorElevationMm + room.elevationMm) / 1000, room.ceilingElevationMm / 1000),
-      maxY: Math.max((room.floorElevationMm + room.elevationMm) / 1000, room.ceilingElevationMm / 1000),
-      minZ: Math.min(...zs),
-      maxZ: Math.max(...zs),
-    };
-  }
-
-  const cos = Math.abs(Math.cos(room.rotationRad));
-  const sin = Math.abs(Math.sin(room.rotationRad));
-  const halfWidth = (cos * room.widthMm + sin * room.depthMm) / 2000;
-  const halfDepth = (sin * room.widthMm + cos * room.depthMm) / 2000;
-  const floorY = (room.floorElevationMm + room.elevationMm) / 1000;
-  const ceilingY = room.ceilingElevationMm / 1000;
-  const centerX = room.xMm / 1000;
-  const centerZ = -room.yMm / 1000;
-
-  return {
-    minX: centerX - halfWidth,
-    maxX: centerX + halfWidth,
-    minY: Math.min(floorY, ceilingY),
-    maxY: Math.max(floorY, ceilingY),
-    minZ: centerZ - halfDepth,
-    maxZ: centerZ + halfDepth,
-  };
-}
-
-function getLoopBounds(loop: SceneLoopFloor): SceneBounds {
-  const xs = loop.points.map((point) => point.x / 1000);
-  const zs = loop.points.map((point) => -point.y / 1000);
-  return {
-    minX: Math.min(...xs),
-    maxX: Math.max(...xs),
-    minY: loop.floorElevationMm / 1000,
-    maxY: loop.ceilingElevationMm / 1000,
-    minZ: Math.min(...zs),
-    maxZ: Math.max(...zs),
-  };
-}
-
 function animateCameraToBounds(
   camera: PerspectiveCamera,
   controls: OrbitControlsHandle,
@@ -635,14 +590,8 @@ function animateCameraToBounds(
   transitionRef: { current: CameraTransition | null }
 ) {
   const target = new Vector3(...center);
-  const distance = fitDistance(camera, bounds);
-  const directionLength = Math.hypot(0.78, 0.72, 1);
-  const scale = distance / directionLength;
-  const destination = new Vector3(
-    target.x + 0.78 * scale,
-    target.y + 0.72 * scale,
-    target.z + scale
-  );
+  const distance = fitFocusDistance(bounds, camera.fov, camera.aspect, camera.zoom);
+  const destination = new Vector3(...FOCUS_CAMERA_DIRECTION).normalize().multiplyScalar(distance).add(target);
 
   camera.far = Math.max(1000, distance * 10);
   camera.updateProjectionMatrix();
@@ -667,6 +616,7 @@ function CameraRig({
   projectId,
   ready,
   actionsRef,
+  walking,
 }: {
   command: CameraCommand;
   bounds: SceneBounds;
@@ -674,28 +624,34 @@ function CameraRig({
   projectId: string;
   ready: boolean;
   actionsRef: ViewerActionsRef;
+  walking: boolean;
 }) {
   const camera = useThree((state) => state.camera);
+  const invalidate = useThree((state) => state.invalidate);
   const controlsRef = useRef<OrbitControlsHandle | null>(null);
   const transitionRef = useRef<CameraTransition | null>(null);
   const hasFittedSceneRef = useRef(false);
   const lastProjectIdRef = useRef<string | null>(null);
   const lastCommandRevisionRef = useRef<number | null>(null);
   const focusedRoom = roomTargets.find((target) => target.id === command.roomId);
-  const focusedRoomBounds = focusedRoom?.bounds ?? null;
-  const focusedRoomCenter = focusedRoom?.center ?? null;
+  const focusedBounds = focusedRoom?.bounds ?? (command.floorId ? bounds : null);
   const { minX, maxX, minY, maxY, minZ, maxZ } = bounds;
 
   // Fit the initial project or an explicit camera command; object edits should not move the camera.
   useEffect(() => {
     const controls = controlsRef.current;
+    if (walking) {
+      transitionRef.current = null;
+      return;
+    }
     if (!ready || !(camera instanceof PerspectiveCamera) || !controls) return;
 
     const projectChanged = lastProjectIdRef.current !== projectId;
     const cameraCommandChanged = lastCommandRevisionRef.current !== command.revision;
-    if (focusedRoomBounds && focusedRoomCenter) {
+    if (focusedBounds) {
       if (projectChanged || cameraCommandChanged) {
-        animateCameraToBounds(camera, controls, focusedRoomBounds, focusedRoomCenter, transitionRef);
+        animateCameraToBounds(camera, controls, focusedBounds, focusCenter(focusedBounds), transitionRef);
+        invalidate();
       }
     } else if (!hasFittedSceneRef.current || projectChanged || cameraCommandChanged) {
       transitionRef.current = null;
@@ -705,14 +661,15 @@ function CameraRig({
     lastProjectIdRef.current = projectId;
     lastCommandRevisionRef.current = command.revision;
   }, [
+    invalidate,
     camera,
     ready,
+    walking,
     projectId,
     command.revision,
     command.preset,
     command.roomId,
-    focusedRoomBounds,
-    focusedRoomCenter,
+    focusedBounds,
     minX,
     maxX,
     minY,
@@ -754,18 +711,19 @@ function CameraRig({
         elapsed: 0,
         duration: 0.85,
       };
+      invalidate();
     };
 
     return () => {
       delete actionsRef.current.getCameraSnapshot;
       delete actionsRef.current.restoreCameraSnapshot;
     };
-  }, [actionsRef, camera]);
+  }, [actionsRef, camera, invalidate]);
 
   useFrame((_, delta) => {
     const transition = transitionRef.current;
     const controls = controlsRef.current;
-    if (!(camera instanceof PerspectiveCamera) || !controls || !transition) return;
+    if (walking || !(camera instanceof PerspectiveCamera) || !controls || !transition) return;
 
     transition.elapsed += delta;
     const progress = Math.min(transition.elapsed / transition.duration, 1);
@@ -776,12 +734,14 @@ function CameraRig({
     controls.update();
 
     if (progress === 1) transitionRef.current = null;
+    else invalidate();
   });
 
   return (
     <OrbitControls
       ref={controlsRef}
-      makeDefault
+      makeDefault={!walking}
+      enabled={!walking}
       enableDamping
       dampingFactor={0.08}
       enablePan
@@ -833,13 +793,6 @@ function CanvasCaptureBridge({ actionsRef }: { actionsRef: ViewerActionsRef }) {
   return null;
 }
 
-const VIEW_BUTTONS: Array<{ preset: CameraPreset; label: string }> = [
-  { preset: "perspective", label: "Perspective" },
-  { preset: "top", label: "Top" },
-  { preset: "front", label: "Front" },
-  { preset: "reset", label: "Reset" },
-];
-
 const LIGHTING_BUTTONS = [
   { preset: "day", label: "Day", icon: Sun },
   { preset: "golden", label: "Golden", icon: Sunrise },
@@ -870,16 +823,25 @@ export function Viewer3DWorkspace() {
   const activeFloorId = useProjectStore((state) => state.project.activeFloorId);
   const [floorDisplayMode, setFloorDisplayMode] = useState<"all" | "active">("all");
   const [hiddenFloorIds, setHiddenFloorIds] = useState<string[]>([]);
+  const [isolatedFloorId, setIsolatedFloorId] = useState<string | null>(null);
+  const displayedFloorId = floors.some((floor) => floor.id === isolatedFloorId) ? isolatedFloorId : activeFloorId;
   const freePlacement = useEditorStore((state) => state.freePlacement);
   const [transformMode, setTransformMode] = useState<TransformMode>("translate");
   const [transformPreview, setTransformPreview] = useState<{ id: string; transform: ObjectTransform } | null>(null);
   const lastTransformPreviewAtRef = useRef(0);
+  const [walkStart, setWalkStart] = useState<{ floorId: string } | null>(null);
+  const [walkCurrentFloorId, setWalkCurrentFloorId] = useState<string | null>(null);
+  const [walkAimedId, setWalkAimedId] = useState<string | null>(null);
+  const [walkSelectedId, setWalkSelectedId] = useState<string | null>(null);
+  const walkButtonRef = useRef<HTMLButtonElement>(null);
+  const [walkInput] = useState(createWalkInput);
+  const walking = walkStart !== null;
   const visibleFloorIds = useMemo(
-    () => floors
-      .filter((floor) => floorDisplayMode === "all" || floor.id === activeFloorId)
+    () => walking ? floors.map((floor) => floor.id) : floors
+      .filter((floor) => floorDisplayMode === "all" || floor.id === displayedFloorId)
       .filter((floor) => !hiddenFloorIds.includes(floor.id))
       .map((floor) => floor.id),
-    [floors, floorDisplayMode, activeFloorId, hiddenFloorIds]
+    [floors, floorDisplayMode, displayedFloorId, hiddenFloorIds, walking]
   );
   const baseScene = useMemo(
     () => deriveSceneModel({ objects, layers, floors, activeFloorId, visibleFloorIds }),
@@ -912,39 +874,37 @@ export function Viewer3DWorkspace() {
     () => getFloorSlabFootprints(objects, floors, activeFloorId),
     [objects, floors, activeFloorId]
   );
-  const roomTargets = useMemo<RoomFocusTarget[]>(() => [
-    ...scene.rooms.map((room, index) => ({
-      id: `room:${room.id}`,
-      label: room.name || `Room ${index + 1}`,
-      title: room.name,
-      bounds: getRoomBounds(room),
-      center: [
-        room.xMm / 1000,
-        ((room.floorElevationMm + room.elevationMm) + room.ceilingElevationMm) / 2000,
-        -room.yMm / 1000,
-      ] as [number, number, number],
-    })),
-    ...scene.loopFloors.map((loop) => ({
-      id: `loop:${loop.id}`,
-      label: loop.name,
-      title: loop.name,
-      bounds: getLoopBounds(loop),
-      center: [
-        loop.centerXMm / 1000,
-        (loop.floorElevationMm + loop.ceilingElevationMm) / 2000,
-        -loop.centerYMm / 1000,
-      ] as [number, number, number],
-    })),
-  ], [scene.rooms, scene.loopFloors]);
+  const roomTargets = useMemo(() => {
+    // Use all storeys for the Rooms menu so a hidden storey is still reachable.
+    const navigationScene = visibleFloorIds.length === floors.length
+      ? baseScene
+      : deriveSceneModel({ objects, layers, floors, activeFloorId });
+    return getRoomFocusTargets(navigationScene.rooms, navigationScene.loopFloors);
+  }, [objects, layers, floors, activeFloorId, visibleFloorIds.length, baseScene]);
+  const sortedFloors = useMemo(() => [...floors].sort((a, b) => b.elevationMm - a.elevationMm), [floors]);
 
   const actionsRef = useRef<ViewerActions>({});
   const [command, setCommand] = useState<CameraCommand>({ preset: "perspective", revision: 0 });
+  const walkWorld = useMemo(() => walking ? buildWalkWorld(baseScene, floors) : null, [baseScene, floors, walking]);
+  const walkSpawn = useMemo(() => {
+    if (!walkWorld || !walkStart) return null;
+    const selectedRoom = roomTargets.find((room) => room.id === command.roomId && room.floorId === walkStart.floorId);
+    const center = selectedRoom ? focusCenter(selectedRoom.bounds) : null;
+    return spawnInWalkWorld(walkWorld, walkStart.floorId, center ? { x: center[0] * 1000, y: -center[2] * 1000 } : undefined);
+  }, [command.roomId, roomTargets, walkWorld, walkStart]);
+  const exitWalkthrough = useCallback(() => {
+    setWalkStart(null);
+    setWalkCurrentFloorId(null);
+    setWalkAimedId(null);
+    setWalkSelectedId(null);
+    requestAnimationFrame(() => walkButtonRef.current?.focus({ preventScroll: true }));
+  }, []);
   const [showCeilings, setShowCeilings] = useState(false);
   const [showRoofs, setShowRoofs] = useState(true);
   const [lighting, setLighting] = useState<LightingPreset>("day");
   const [wallMode, setWallMode] = useState<WallViewMode>(() => { const id = useEditorStore.getState().selectedIds[0]; return objects.some((o) => o.id === id && isExteriorObject(o)) ? "full" : "cutaway"; });
   const [showFurniture, setShowFurniture] = useState(true);
-  const [showLabels, setShowLabels] = useState(true);
+  const [showLabels, setShowLabels] = useState(false);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [showFloorSurfaces, setShowFloorSurfaces] = useState(true);
   const [showGroundPlatform, setShowGroundPlatform] = useState(true);
@@ -958,6 +918,19 @@ export function Viewer3DWorkspace() {
     const object = objects.find((candidate) => candidate.id === selectedObjectId);
     return object && (isExteriorObject(object) || object.type === "fence") ? object : isEditable3DObject(object) ? object : null;
   }, [objects, selectedObjectId]);
+  const objectById = useMemo(() => new Map(objects.map((object) => [object.id, object])), [objects]);
+  const lockedLayerIds = useMemo(() => new Set(layers.filter((layer) => layer.locked).map((layer) => layer.id)), [layers]);
+  const isLocked = (object: PlanObject) => object.locked || lockedLayerIds.has(object.layerId);
+  const describeWalkTarget = (id: string | null) => {
+    const object = id ? objectById.get(id) : undefined;
+    return object ? { name: object.name || "Object", locked: isLocked(object) } : null;
+  };
+  const visibleWalkSelection = describeWalkTarget(walkSelectedId);
+  const delete3DObjects = useCallback((ids: string[]) => {
+    if (!actionDeleteObjects(ids)) return;
+    setTransformPreview(null);
+    setWalkSelectedId(null);
+  }, []);
   const selectedFloor = selectedObject
     ? floors.find((floor) => floor.id === selectedObject.floorId) ?? activeFloor
     : activeFloor;
@@ -979,8 +952,55 @@ export function Viewer3DWorkspace() {
 
   const selectPreset = (preset: CameraPreset) =>
     setCommand((current) => ({ preset, revision: current.revision + 1 }));
-  const selectRoom = (roomId: string) =>
-    setCommand((current) => ({ preset: "perspective", roomId, revision: current.revision + 1 }));
+  const isolateFloor = (floorId: string) => {
+    setFloorDisplayMode("active");
+    setIsolatedFloorId(floorId);
+    setHiddenFloorIds((current) => current.filter((id) => id !== floorId));
+    setSelectedObjectId(null);
+    setTransformPreview(null);
+  };
+  const selectFloor = (floorId: string) => {
+    isolateFloor(floorId);
+    setShowLabels(false);
+    setCommand((current) => ({ preset: "perspective", floorId, revision: current.revision + 1 }));
+  };
+  const revealFloor = (floorId: string) => {
+    if (visibleFloorIds.includes(floorId)) return;
+    if (floorDisplayMode === "active" && floorId !== displayedFloorId) {
+      const nextVisible = new Set([...visibleFloorIds, floorId]);
+      setFloorDisplayMode("all");
+      setIsolatedFloorId(null);
+      setHiddenFloorIds(floors.filter((level) => !nextVisible.has(level.id)).map((level) => level.id));
+    } else {
+      setHiddenFloorIds((current) => current.filter((id) => id !== floorId));
+    }
+  };
+  const changeWalkFloor = (floorId: string) => {
+    setTransformPreview(null);
+    useEditorStore.getState().setSelectedIds([]);
+    setWalkSelectedId(null);
+    setWalkStart({ floorId });
+    setWalkCurrentFloorId(floorId);
+  };
+  const startWalkthrough = () => {
+    const room = roomTargets.find((candidate) => candidate.id === command.roomId);
+    const floorId = room?.floorId ?? (floorDisplayMode === "active" ? displayedFloorId : activeFloor?.id);
+    if (!floorId) return;
+    setTransformPreview(null);
+    changeWalkFloor(floorId);
+  };
+  const selectRoom = (room: RoomFocusTarget) => {
+    // Focus is a camera move, not a room cut. Only add a storey if the
+    // selected room was on a level the separate Floors control hid.
+    revealFloor(room.floorId);
+    setCommand((current) => ({ preset: "perspective", roomId: room.id, revision: current.revision + 1 }));
+  };
+  const showAllFloors = () => {
+    setFloorDisplayMode("all");
+    setIsolatedFloorId(null);
+    setHiddenFloorIds([]);
+    selectPreset("perspective");
+  };
   const saveCurrentView = () => {
     const camera = actionsRef.current.getCameraSnapshot?.();
     if (!camera) return;
@@ -1011,12 +1031,13 @@ export function Viewer3DWorkspace() {
     setLighting("day");
     setWallMode("cutaway");
     setShowFurniture(true);
-    setShowLabels(true);
+    setShowLabels(false);
     setDoorsOpen(false);
     setShowCeilings(false);
     setShowRoofs(true);
     setShowFloorSurfaces(true);
     setFloorDisplayMode("all");
+    setIsolatedFloorId(null);
     setHiddenFloorIds([]);
     selectPreset("reset");
   };
@@ -1170,6 +1191,7 @@ export function Viewer3DWorkspace() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
       const target = event.target;
       if (target instanceof HTMLElement && (
         target.isContentEditable ||
@@ -1192,7 +1214,15 @@ export function Viewer3DWorkspace() {
         }
       }
 
-      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !selectedObjectId) return;
+      if (commandKey || event.altKey || event.shiftKey) return;
+      if (key === "delete" || key === "backspace") {
+        const ids = walking ? (walkSelectedId ? [walkSelectedId] : []) : useEditorStore.getState().selectedIds;
+        if (ids.length === 0) return;
+        event.preventDefault();
+        if (!event.repeat) delete3DObjects(ids);
+        return;
+      }
+      if (walking || !selectedObjectId) return;
       const mode = key === "g" ? "translate" : key === "r" ? "rotate" : key === "s" ? "scale" : null;
       if (!mode) return;
       event.preventDefault();
@@ -1201,7 +1231,7 @@ export function Viewer3DWorkspace() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedObjectId]);
+  }, [delete3DObjects, selectedObjectId, walking, walkSelectedId]);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") {
@@ -1219,6 +1249,7 @@ export function Viewer3DWorkspace() {
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#F4F6F8]"
     >
       <Canvas
+        frameloop="demand"
         shadows
         dpr={[1, 1.5]}
         camera={{ position: [8, 7, 10], fov: 42, near: 0.05, far: 1000 }}
@@ -1232,23 +1263,27 @@ export function Viewer3DWorkspace() {
           projectId={projectId}
           ready={hydrated}
           actionsRef={actionsRef}
+          walking={walking}
         />
+        {walkWorld && walkSpawn && walkStart && <WalkthroughCamera world={walkWorld} spawn={walkSpawn} spawnKey={walkStart}
+          input={walkInput} onFloorReached={setWalkCurrentFloorId} onAim={setWalkAimedId} onPick={setWalkSelectedId} />}
         <CanvasCaptureBridge actionsRef={actionsRef} />
         <Suspense fallback={<SceneLoadingSignal onReady={setSceneReady} />}>
           <SceneReadySignal onReady={setSceneReady} />
           <SceneRoot
             scene={scene}
-            showCeilings={showCeilings}
-            showRoofs={showRoofs}
-            showFloorSurfaces={showFloorSurfaces}
+            showCeilings={walking || showCeilings}
+            showRoofs={walking || showRoofs}
+            showFloorSurfaces={walking || showFloorSurfaces}
             showGroundPlatform={showGroundPlatform}
             showFurniture={showFurniture}
-            showLabels={showLabels}
-            doorsOpen={doorsOpen}
+            showLabels={!walking && showLabels}
+            doorsOpen={walking || doorsOpen}
             lighting={lighting}
             realSun={studyOpen ? realSun : undefined}
-            wallMode={wallMode}
-            selectedObjectId={selectedObjectId}
+            wallMode={walking ? "full" : wallMode}
+            selectedObjectId={walking ? (visibleWalkSelection ? walkSelectedId : null) : selectedObjectId}
+            walking={walking}
             transformMode={transformMode}
             onSelectObject={setSelectedObjectId}
             onTransformCommit={commitObjectTransform}
@@ -1284,13 +1319,13 @@ export function Viewer3DWorkspace() {
       </Canvas>
       {(!sceneReady || !hydrated) && <ViewerLoading />}
 
-      <CompassOverlay
+      {!walking && <CompassOverlay
         roseRef={compassRoseRef}
         onClick={() => selectPreset("north")}
         className="absolute right-3 top-3 z-20"
-      />
+      />}
 
-      {selectedObject && (isExteriorObject(selectedObject) || selectedObject.type === "fence") && (
+      {!walking && selectedObject && (isExteriorObject(selectedObject) || selectedObject.type === "fence") && (
         <aside className="absolute right-3 top-16 bottom-20 z-20 w-[292px] overflow-y-auto rounded-xl border border-slate-200 bg-white/95 shadow-lg backdrop-blur">
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white p-2">
             <div className="flex gap-1">{(["translate", "rotate", "scale"] as const).map((mode) => <button key={mode} aria-pressed={transformMode === mode} onClick={() => setTransformMode(mode)} className={`rounded px-2 py-1.5 text-[10px] capitalize ${transformMode === mode ? "bg-blue-50 text-blue-700" : "text-slate-500"}`}>{mode === "translate" ? "Move" : mode}</button>)}</div>
@@ -1299,7 +1334,7 @@ export function Viewer3DWorkspace() {
           {selectedObject.type === "fence" ? <FenceProperties object={selectedObject} in3D /> : <ExteriorProperties object={selectedObject} in3D />}
         </aside>
       )}
-      {selectedObject && selectedObject.type !== "fence" && !isExteriorObject(selectedObject) && selectedFloor && (
+      {!walking && selectedObject && selectedObject.type !== "fence" && !isExteriorObject(selectedObject) && selectedFloor && (
         <ObjectTransformPanel
           key={`${selectedObject.id}:${transformRevision}:${selectedObject.x}:${selectedObject.y}:${selectedObject.elevationMm}:${selectedObject.width}:${selectedObject.height}:${selectedObject.depth}:${selectedObject.rotation}`}
           object={selectedObject}
@@ -1309,154 +1344,95 @@ export function Viewer3DWorkspace() {
           onModeChange={setTransformMode}
           onCommit={(field, value) => commitObjectField(selectedObject.id, field, value)}
           onClose={() => setSelectedObjectId(null)}
+          onDelete={isLocked(selectedObject) ? undefined : () => delete3DObjects([selectedObject.id])}
         />
       )}
+      {!walking && <>
       {!selectedObject && (
         <div className="pointer-events-none absolute right-3 top-[6.25rem] z-20 w-[276px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white/90 p-3 text-xs text-slate-600 shadow-sm backdrop-blur">
           <div className="font-semibold text-slate-800">Edit in 3D</div>
-          <p className="mt-1 leading-5">Select a wall or object, then use G to move, R to rotate, S to scale, and Ctrl+Z to undo.</p>
+          <p className="mt-1 leading-5">Select a wall or object, then use G to move, R to rotate, S to scale, or Delete to remove it. Ctrl+Z undoes changes.</p>
         </div>
       )}
 
-      <div className="pointer-events-none absolute left-3 top-3 z-10">
+      <div className="pointer-events-none absolute left-3 top-[4rem] z-20 flex flex-col items-start gap-1.5 sm:top-3">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="Choose floors to show in 3D"
-              className="pointer-events-auto flex items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs font-medium text-slate-700 shadow-sm backdrop-blur transition-colors hover:bg-white"
-            >
-              <Layers className="h-3.5 w-3.5 text-slate-500" />
-              <span>Floors</span>
-              <span className="text-slate-400">
-                {floorDisplayMode === "active" ? activeFloor?.name ?? "This floor" : "All floors"}
-              </span>
+            <button type="button" aria-label="Focus on a floor"
+              className="pointer-events-auto flex items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-white">
+              <Layers className="h-3.5 w-3.5 text-slate-500" /> Floors
               <ChevronDown className="h-3 w-3 text-slate-400" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56">
-            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-500">In 3D</div>
-            <DropdownMenuItem onSelect={() => setFloorDisplayMode("all")}>
-              <span className="flex h-3.5 w-3.5 items-center justify-center">
-                {floorDisplayMode === "all" && <Check className="h-3 w-3" />}
-              </span>
+          <DropdownMenuContent align="start" className="max-h-[60vh] w-56 overflow-y-auto">
+            <DropdownMenuItem onSelect={showAllFloors}>
+              <span className="w-4">{floorDisplayMode === "all" && hiddenFloorIds.length === 0 && <Check className="h-3 w-3" />}</span>
               All floors
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setFloorDisplayMode("active")}>
-              <span className="flex h-3.5 w-3.5 items-center justify-center">
-                {floorDisplayMode === "active" && <Check className="h-3 w-3" />}
-              </span>
-              This floor only
-            </DropdownMenuItem>
-            <DropdownMenuCheckboxItem
-              checked={showFloorSurfaces}
-              onCheckedChange={setShowFloorSurfaces}
-              onSelect={(event) => event.preventDefault()}
-              className="justify-between"
-            >
-              Floor surfaces
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem
-              checked={showGroundPlatform}
-              onCheckedChange={setShowGroundPlatform}
-              onSelect={(event) => event.preventDefault()}
-            >
-              Ground platform
-            </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
-            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-500">Show levels</div>
-            {[...floors]
-              .sort((a, b) => b.elevationMm - a.elevationMm)
-              .map((floor) => (
-                <DropdownMenuCheckboxItem
-                  key={floor.id}
-                  checked={
-                    !hiddenFloorIds.includes(floor.id) &&
-                    (floorDisplayMode === "all" || floor.id === activeFloorId)
-                  }
-                  onCheckedChange={(checked) => {
-                    setHiddenFloorIds((current) => checked
-                      ? current.filter((id) => id !== floor.id)
-                      : current.includes(floor.id) ? current : [...current, floor.id]
-                    );
-                    if (checked && floorDisplayMode === "active" && floor.id !== activeFloorId) {
-                      setFloorDisplayMode("all");
-                    }
-                  }}
-                  onSelect={(event) => event.preventDefault()}
-                  className="justify-between"
-                >
-                  <span>{floor.name}</span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {floor.elevationMm === 0
-                      ? "±0 cm"
-                      : `${floor.elevationMm > 0 ? "+" : "−"}${Math.round(Math.abs(floor.elevationMm) / 10)} cm`}
-                  </span>
-                </DropdownMenuCheckboxItem>
-              ))}
+            {sortedFloors.map((floor) => (
+              <DropdownMenuItem key={floor.id} onSelect={() => selectFloor(floor.id)}>
+                <span className="w-4">{floorDisplayMode === "active" && displayedFloorId === floor.id && <Check className="h-3 w-3" />}</span>
+                <span className="truncate">{floor.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="Focus on a room"
+              className="pointer-events-auto flex items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-white">
+              <PanelsTopLeft className="h-3.5 w-3.5 text-slate-500" /> Rooms
+              <ChevronDown className="h-3 w-3 text-slate-400" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-[60vh] w-56 overflow-y-auto">
+            {roomTargets.length === 0 && <DropdownMenuItem disabled>No rooms to focus on</DropdownMenuItem>}
+            {roomTargets.map((room) => (
+              <DropdownMenuItem key={room.id} onSelect={() => selectRoom(room)}>
+                <span className="w-4 shrink-0">{command.roomId === room.id && <Check className="h-3 w-3" />}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{room.label}</span>
+                  <span className="block truncate text-[10px] text-slate-500">{floors.find((floor) => floor.id === room.floorId)?.name}</span>
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="3D visibility options"
+              className="pointer-events-auto flex items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-white">
+              <Settings2 className="h-3.5 w-3.5 text-slate-500" /> Visibility
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-[60vh] w-56 overflow-y-auto">
+            <DropdownMenuCheckboxItem checked={showFloorSurfaces} onCheckedChange={setShowFloorSurfaces}
+              onSelect={(event) => event.preventDefault()}>Floor surfaces</DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={showCeilings} onCheckedChange={setShowCeilings}
+              onSelect={(event) => event.preventDefault()}>Ceilings</DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={showRoofs} onCheckedChange={setShowRoofs}
+              onSelect={(event) => event.preventDefault()}>Roofs</DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={showGroundPlatform} onCheckedChange={setShowGroundPlatform}
+              onSelect={(event) => event.preventDefault()}>Ground platform</DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-500">Visible levels</div>
+            {sortedFloors.map((floor) => (
+              <DropdownMenuCheckboxItem key={floor.id} checked={visibleFloorIds.includes(floor.id)}
+                onCheckedChange={(checked) => {
+                  if (checked) revealFloor(floor.id);
+                  else setHiddenFloorIds((current) => current.includes(floor.id) ? current : [...current, floor.id]);
+                }}
+                onSelect={(event) => event.preventDefault()}>
+                <span className="truncate">{floor.name}</span>
+              </DropdownMenuCheckboxItem>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
 
-      <div className="pointer-events-none absolute left-1/2 top-3 z-10 flex flex-col items-center -translate-x-1/2">
-        <div className="pointer-events-auto flex w-fit items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 shadow-sm backdrop-blur">
-          {VIEW_BUTTONS.map(({ preset, label }) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => selectPreset(preset)}
-              aria-pressed={command.preset === preset}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                command.preset === preset
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          <span aria-hidden="true" className="mx-1 h-5 w-px bg-slate-200" />
-          <button
-            type="button"
-            onClick={() => setShowCeilings((current) => !current)}
-            aria-label="Show ceilings"
-            aria-pressed={showCeilings}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              showCeilings
-                ? "bg-slate-900 text-white"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-            }`}
-          >
-            Ceilings
-          </button>
-          <button type="button" aria-label="Show roofs" aria-pressed={showRoofs} onClick={() => setShowRoofs((current) => !current)} className={`rounded-md px-3 py-1.5 text-xs font-medium ${showRoofs ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Roofs</button>
-        </div>
-        {roomTargets.length > 0 && (
-          <div
-            role="group"
-            aria-label="Focus on a room"
-            className="pointer-events-auto mt-2 flex max-w-[90vw] items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-white/95 p-1 shadow-sm backdrop-blur"
-          >
-            {roomTargets.map((target) => (
-              <button
-                key={target.id}
-                type="button"
-                onClick={() => selectRoom(target.id)}
-                aria-label={`Focus on ${target.label}${target.title && target.title !== target.label ? `: ${target.title}` : ""}`}
-                aria-pressed={command.roomId === target.id}
-                title={target.title}
-                className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  command.roomId === target.id
-                    ? "bg-slate-900 text-white"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
-              >
-                {target.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <CameraDock preset={command.preset} ready={hydrated && sceneReady} walkButtonRef={walkButtonRef}
+        onPreset={selectPreset} onWalk={startWalkthrough} />
 
       {studyOpen && <SunStudyPanel
         study={study}
@@ -1499,8 +1475,7 @@ export function Viewer3DWorkspace() {
                 setWallMode("full");
                 setShowRoofs(true);
                 setShowCeilings(true);
-                setFloorDisplayMode("all");
-                setHiddenFloorIds([]);
+                showAllFloors();
               }
               setStudyOpen(!studyOpen);
             }}>
@@ -1673,6 +1648,11 @@ export function Viewer3DWorkspace() {
       <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-md bg-slate-900/75 px-2.5 py-1.5 text-[10px] text-white/90">
         Drag to orbit · Right-drag to pan · Scroll to zoom
       </div>
+      </>}
+      {walkStart && <WalkthroughHud input={walkInput} floors={sortedFloors} floorId={walkCurrentFloorId ?? walkStart.floorId}
+        onFloorChange={changeWalkFloor} onExit={exitWalkthrough}
+        aimed={describeWalkTarget(walkAimedId)} selected={visibleWalkSelection}
+        onDelete={() => { if (walkSelectedId) delete3DObjects([walkSelectedId]); }} />}
     </section>
   );
 }

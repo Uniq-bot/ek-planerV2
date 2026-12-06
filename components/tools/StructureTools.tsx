@@ -12,8 +12,13 @@ export function StructureTools({ compact = false }: { compact?: boolean }) {
         categoryId="structure"
         compact={compact}
         defaultOpen={true}
+        toolIds={["wall", "room", "stairs"]}
       />
       {!compact && activeTool === "stairs" && <StairStyleCatalog />}
+      <ToolCategorySection categoryId="structure" label="Roof & outdoor" compact={compact}
+        defaultOpen={false} toolIds={["roof-box", "roof-pen", "terrace-box", "terrace-pen", "fence"]} />
+      <ToolCategorySection categoryId="structure" label="Drafting & structure" compact={compact}
+        defaultOpen={false} toolIds={["rectangle", "line", "column", "beam"]} />
     </>
   );
 }
