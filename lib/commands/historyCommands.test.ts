@@ -26,10 +26,11 @@ const testWall: WallObject = {
 };
 
 describe("height history commands", () => {
-  const originalLayers = useProjectStore.getState().project.layers;
+  const originalProject = useProjectStore.getState().project;
+  const originalLayers = originalProject.layers;
   beforeEach(() => {
     jest.useFakeTimers();
-    const project = useProjectStore.getState().project;
+    const project = originalProject;
     useProjectStore.setState({
       project: {
         ...project,
@@ -52,6 +53,30 @@ describe("height history commands", () => {
     useEditorStore.getState().setSelectedIds([]);
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  test("bulk wall dimensions and dependent floors undo and redo together", () => {
+    const project = useProjectStore.getState().project;
+    const base = { ...project.floors[0], id: "ground", parentFloorId: undefined, elevationMm: 0 };
+    const walls = [{ ...testWall, floorId: "ground" }, { ...testWall, id: "second-wall", y: 5000, floorId: "ground" }];
+    useProjectStore.getState().setProject({ ...project, activeFloorId: "ground", objects: walls,
+      floors: [base, { ...base, id: "first", parentFloorId: "ground", elevationMm: 2700 },
+        { ...base, id: "second", parentFloorId: "first", elevationMm: 5700, floorToFloorHeightMm: 3000 }],
+    });
+    const before = useProjectStore.getState().project.floors.map((floor) => floor.elevationMm);
+    useHistoryStore.getState().executeCommand(createUpdateObjectsCommand(walls.map((wall) => ({
+      id: wall.id, before: { height: wall.height, depth: wall.depth }, after: { height: 3500, depth: 200 },
+    }))));
+    const changed = useProjectStore.getState().project;
+    expect(changed.objects.filter((object) => object.type === "wall").map((wall) => [wall.height, wall.depth]))
+      .toEqual([[3500, 200], [3500, 200]]);
+    expect(changed.floors.map((floor, index) => floor.elevationMm - before[index])).toEqual([0, 800, 800]);
+    expect(useHistoryStore.getState().past).toHaveLength(1);
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.floors.map((floor) => floor.elevationMm)).toEqual(before);
+    expect(useProjectStore.getState().project.objects.filter((object) => object.type === "wall").map((wall) => wall.height)).toEqual([2700, 2700]);
+    useHistoryStore.getState().redo();
+    expect(useProjectStore.getState().project.floors).toEqual(changed.floors);
   });
 
   test("overlapping wall additions do not change project data or history", () => {

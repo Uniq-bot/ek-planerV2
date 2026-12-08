@@ -216,6 +216,8 @@ export interface WallObject extends BasePlanObject {
   /** Optional for compatibility with projects saved before wall textures were added. */
   wallMaterial?: WallMaterialAssignment;
   color?: string;
+  /** Preserve intentionally offset ends instead of virtually joining nearby walls. */
+  preciseWallEnds?: boolean;
   /** Start endpoint in mm, kept in sync with x, y, width, and rotation */
   startPoint?: Point2D;
   /** End endpoint in mm, kept in sync with x, y, width, and rotation */
@@ -302,6 +304,7 @@ export interface StructureObject extends BasePlanObject {
   type: "rectangle" | "line" | "column" | "beam" | "stairs";
   material: WallMaterial | "steel";
   columnShape?: "square" | "round";
+  columnFinish?: WallMaterialAssignment;
   stepCount?: number;
   stairDirection?: "up" | "down";
   stairShape?: StairShape;

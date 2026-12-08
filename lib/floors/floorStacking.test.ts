@@ -5,6 +5,7 @@ import {
   insertFloorAbove,
   normalizeFloorStack,
   recalculateFloorElevations,
+  syncFloorElevationsToWalls,
 } from "./floorStacking";
 
 function floor(
@@ -177,5 +178,25 @@ describe("floor stacking", () => {
     expect(cloneFloorObjects(source, "ground", "walls", "walls-only", createId).map((item) => item.type))
       .toEqual(["wall"]);
     expect(cloneFloorObjects(source, "ground", "slab", "slab-only", createId)).toEqual([]);
+  });
+});
+
+describe("wall-driven floor elevations", () => {
+  const floors = [floor("ground", 100), floor("first", 3100, 3000, "ground"), floor("second", 6100, 3000, "first")];
+
+  test("uses the tallest wall top and cascades through upper levels", () => {
+    const objects = [wall("short"), { ...wall("tall"), height: 3200, elevationMm: 200 },
+      { ...wall("upper"), floorId: "first", height: 2800 }];
+    const updated = syncFloorElevationsToWalls(floors, objects, "ground");
+    expect(updated.map((item) => item.elevationMm)).toEqual([100, 3500, 6300]);
+    expect(floors.map((item) => item.elevationMm)).toEqual([100, 3100, 6100]);
+    objects[1].height = 2500;
+    expect(syncFloorElevationsToWalls(updated, objects, "ground").map((item) => item.elevationMm))
+      .toEqual([100, 2800, 5600]);
+  });
+
+  test("retains configured spacing for empty levels and resolves legacy wall floors", () => {
+    expect(syncFloorElevationsToWalls(floors, [{ ...wall("legacy"), floorId: undefined, height: 4000 }], "ground")
+      .map((item) => item.elevationMm)).toEqual([100, 4100, 7100]);
   });
 });

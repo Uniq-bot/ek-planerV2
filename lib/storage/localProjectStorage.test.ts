@@ -39,6 +39,7 @@ describe("project height persistence", () => {
       visible: true,
       locked: false,
       material: "concrete" as const,
+      preciseWallEnds: true,
       wallMaterial: {
         materialId: "finish-brick",
         textureAssetId: "brick-wall-09",
@@ -64,6 +65,7 @@ describe("project height persistence", () => {
         slabThicknessMm: 150,
         ceilingThicknessMm: 120,
         ceilingTextureId: "warm-slats",
+        autoWallLoopFloors: false,
         slabInsetMm: 20,
       }],
       layers: DEFAULT_LAYERS.map((layer) => ({ ...layer })),
@@ -135,6 +137,8 @@ describe("project height persistence", () => {
     saveProjectToLocalStorage(project);
     const reloaded = loadProjectFromLocalStorage();
     expect(reloaded?.floors[0].ceilingTextureId).toBe("warm-slats");
+    expect(reloaded?.floors[0].autoWallLoopFloors).toBe(false);
+    expect(reloaded?.objects.find((object) => object.id === wall.id)).toMatchObject({ preciseWallEnds: true });
 
     expect(reloaded?.objects[0].height).toBe(3500);
     expect(reloaded?.objects[0]).toMatchObject({

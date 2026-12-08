@@ -7,6 +7,7 @@ import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
 import { buildHostedOpeningUpdates, syncWallGeometryFields } from "@/lib/geometry/wall";
 import { wallOverlapError } from "@/lib/geometry/wallOverlap";
+import { planFloorDeletion } from "@/lib/floors/floorDeletion";
 import { findReferencedMeasurementUpdates } from "@/lib/history/historyManager";
 
 export interface ObjectUpdateEntry {
@@ -302,6 +303,78 @@ export function createClearLayerContentsCommand(layerId: string): HistoryCommand
     },
     // Restore the original array order and wall attachments, not just the IDs.
     undo: () => useProjectStore.getState().setObjects(before),
+  };
+}
+
+/** Restore only the entries changed by deletion, keeping unrelated additions made since. */
+function restoreDeletedLayout<T extends { id: string }>(before: T[], after: T[], current: T[]): T[] {
+  const afterById = new Map(after.map((entry) => [entry.id, entry]));
+  const currentById = new Map(current.map((entry) => [entry.id, entry]));
+  const restored = before.flatMap((entry) => {
+    if (afterById.get(entry.id) !== entry) return [entry];
+    const live = currentById.get(entry.id);
+    return live ? [live] : [];
+  });
+  const beforeIds = new Set(before.map((entry) => entry.id));
+  return [...restored, ...current.filter((entry) => !beforeIds.has(entry.id))];
+}
+
+export function createDeleteFloorCommand(floorId: string): HistoryCommand | null {
+  const project = useProjectStore.getState().project;
+  const floor = project.floors.find((candidate) => candidate.id === floorId);
+  if (!floor || project.floors.length <= 1) return null;
+
+  let before = project;
+  let after: ReturnType<typeof planFloorDeletion> = null;
+  let floorSelection: string[] = [];
+  const selectionKey = `${project.id}:${floorId}`;
+
+  return {
+    id: nanoid(8),
+    label: `Delete floor “${floor.name}”`,
+    validate: () => {
+      const current = useProjectStore.getState().project;
+      return current.id === project.id && current.floors.length > 1 && current.floors.some((item) => item.id === floorId)
+        ? null : "This floor cannot be deleted.";
+    },
+    execute: () => {
+      const store = useProjectStore.getState();
+      before = store.project;
+      after = planFloorDeletion(before, floorId);
+      if (!after) return;
+      floorSelection = useEditorStore.getState().selectedIdsByFloor[selectionKey] ?? [];
+      store.setProject({
+        ...before,
+        floors: after.floors,
+        objects: after.objects,
+        activeFloorId: after.activeFloorId,
+        updatedAt: new Date().toISOString(),
+      });
+      pruneLayerSelection(before.id, after.removedIds);
+      useEditorStore.setState((state) => ({
+        selectedIdsByFloor: Object.fromEntries(
+          Object.entries(state.selectedIdsByFloor).filter(([key]) => key !== selectionKey)
+        ),
+      }));
+      useEditorStore.getState().activateFloorSelection(after.activeFloorId);
+    },
+    undo: () => {
+      if (!after) return;
+      const store = useProjectStore.getState();
+      const current = store.project;
+      if (current.id !== before.id) return;
+      store.setProject({
+        ...current,
+        floors: restoreDeletedLayout(before.floors, after.floors, current.floors),
+        objects: restoreDeletedLayout(before.objects, after.objects, current.objects),
+        activeFloorId: before.activeFloorId,
+        updatedAt: new Date().toISOString(),
+      });
+      useEditorStore.setState((state) => ({
+        selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: floorSelection },
+      }));
+      useEditorStore.getState().activateFloorSelection(before.activeFloorId);
+    },
   };
 }
 

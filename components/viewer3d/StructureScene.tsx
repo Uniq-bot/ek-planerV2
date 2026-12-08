@@ -8,6 +8,7 @@ import { getWallTextureById } from "@/lib/wallTextures/catalog";
 import type { WallMaterialAssignment } from "@/types/objects";
 import { stairTreads, stairLandings, type StairTreadLayout, type StairLandingLayout } from "@/lib/3d/stairLayout";
 import type { SceneStructure } from "@/lib/3d/sceneModel";
+import { createColumnGeometry } from "@/lib/3d/columnGeometry";
 import { useOwnedGeometry } from "./useOwnedGeometry";
 
 interface StairTextureMaps {
@@ -73,7 +74,7 @@ function TexturedStructureItem({
 }
 
 function StructureItem({ item }: { item: SceneStructure }) {
-  const assignment = item.type === "stairs" ? item.stairFinish : undefined;
+  const assignment = item.type === "stairs" ? item.stairFinish : item.type === "column" ? item.columnFinish : undefined;
   const asset = getWallTextureById(assignment?.textureAssetId);
   return assignment && asset
     ? <TexturedStructureItem item={item} assignment={assignment} asset={asset} />
@@ -568,6 +569,27 @@ function StraightStairRailings({ item, treads, landings, width, depth }: { item:
   return <group>{paths.map((path, index) => <StairRailingFlight key={`${path.side}-${index}`} item={item} path={path} />)}</group>;
 }
 
+function ColumnMesh({ item, width, depth, height, maps }: {
+  item: SceneStructure; width: number; depth: number; height: number; maps?: StairTextureMaps;
+}) {
+  const round = item.columnShape === "round";
+  const geometry = useMemo(() => createColumnGeometry(width, height, depth, round), [width, height, depth, round]);
+  useOwnedGeometry(geometry);
+  return (
+    <mesh position={[0, height / 2, 0]} castShadow receiveShadow>
+      <primitive object={geometry} attach="geometry" dispose={null} />
+      <meshStandardMaterial
+        color={item.columnFinish?.colorTint ?? (maps ? "#FFFFFF" : item.fillColor ?? "#A9A69F")}
+        metalness={maps ? 0.04 : item.material === "steel" ? 0.65 : 0.04}
+        roughness={item.columnFinish?.roughness ?? (item.material === "steel" ? 0.36 : 0.82)}
+        map={maps?.map}
+        normalMap={maps?.normalMap}
+        roughnessMap={maps?.roughnessMap}
+      />
+    </mesh>
+  );
+}
+
 function StructureItemMesh({ item, textureMaps }: { item: SceneStructure; textureMaps?: StairTextureMaps }) {
   const width = Math.max(0.04, item.widthMm / 1000);
   const depth = Math.max(0.04, item.depthMm / 1000);
@@ -586,11 +608,8 @@ function StructureItemMesh({ item, textureMaps }: { item: SceneStructure; textur
       rotation={[0, item.rotationRad, 0]}
       userData={{ planObjectId: item.id }}
     >
-      {item.type === "column" && item.columnShape === "round" ? (
-        <mesh position={[0, height / 2, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[Math.min(width, depth) / 2, Math.min(width, depth) / 2, height, 24]} />
-          <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} />
-        </mesh>
+      {item.type === "column" ? (
+        <ColumnMesh item={item} width={width} depth={depth} height={height} maps={textureMaps} />
       ) : item.type === "stairs" ? (
         <group>
           {item.stairShape === "elevator" ? (

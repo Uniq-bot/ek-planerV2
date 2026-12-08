@@ -38,6 +38,28 @@ export function getFloorElevationFromWallTop(
   return floor.elevationMm + wallTopFromDatum;
 }
 
+/** Wall-bearing levels derive their spacing from the tallest wall top.
+ * Empty levels retain their configured spacing (including slab-only levels).
+ */
+export function syncFloorElevationsToWalls(
+  floors: ProjectFloor[],
+  objects: PlanObject[],
+  activeFloorId: string
+): ProjectFloor[] {
+  const wallTops = new Map<string, number>();
+  for (const object of objects) {
+    if (!isWallObject(object)) continue;
+    const top = object.elevationMm + object.height;
+    if (!Number.isFinite(top) || top <= 0) continue;
+    const floorId = object.floorId ?? activeFloorId;
+    wallTops.set(floorId, Math.max(wallTops.get(floorId) ?? 0, top));
+  }
+  return recalculateFloorElevations(floors.map((floor) => ({
+    ...floor,
+    floorToFloorHeightMm: wallTops.get(floor.id) ?? floor.floorToFloorHeightMm,
+  })));
+}
+
 /** Fills properties on older floor records and preserves their existing level spacing. */
 export function normalizeFloorStack(
   floors: ProjectFloor[],

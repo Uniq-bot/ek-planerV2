@@ -94,7 +94,6 @@ function SlabMesh({
   rotation,
   color,
   sideColor,
-  roughness,
   map,
   objectId,
 }: {
@@ -106,7 +105,6 @@ function SlabMesh({
   rotation: number;
   color: string;
   sideColor: string;
-  roughness: number;
   map?: Texture;
   objectId?: string;
 }) {
@@ -118,20 +116,15 @@ function SlabMesh({
     <group position={[x, topY - thickness, z]} rotation={[0, rotation, 0]} userData={objectId ? { planObjectId: objectId } : undefined}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
         <primitive object={geometry} attach="geometry" dispose={null} />
-        <meshStandardMaterial attach="material-0" color={color} roughness={roughness} map={map} side={DoubleSide} />
-        <meshStandardMaterial attach="material-1" color={sideColor} roughness={0.88} side={DoubleSide} />
+        {/* Diffuse finishes keep texture detail without specular hotspots. */}
+        <meshLambertMaterial attach="material-0" color={color} map={map} side={DoubleSide} />
+        <meshLambertMaterial attach="material-1" color={sideColor} side={DoubleSide} />
       </mesh>
     </group>
   );
 }
 
-const FLOOR_ROUGHNESS: Record<SceneRoom["floorMaterial"], number> = {
-  wood: 0.68,
-  tile: 0.3,
-  carpet: 0.96,
-  concrete: 0.82,
-  marble: 0.23,
-};
+
 
 function roomFloorColor(room: SceneRoom): string {
   if (room.floorMaterial === "wood") return "#FFFFFF";
@@ -196,7 +189,6 @@ function RoomFloor({ room, openings, regions }: { room: SceneRoom; openings: Sce
         z={-room.yMm / 1000}
         rotation={room.rotationRad}
         textureUrl={floorTexture.baseColorUrl}
-        roughness={floorTexture.defaultRoughness}
       />
     );
   }
@@ -212,7 +204,6 @@ function RoomFloor({ room, openings, regions }: { room: SceneRoom; openings: Sce
       thicknessMm={room.slabThicknessMm}
       color={roomFloorColor(room)}
       sideColor="#B8B3A9"
-      roughness={FLOOR_ROUGHNESS[room.floorMaterial]}
       map={room.floorMaterial === "wood" ? WOOD_TEXTURE : undefined}
     />
   );
@@ -226,7 +217,6 @@ function TexturedRoomFloor({
   z,
   rotation,
   textureUrl,
-  roughness,
 }: {
   room: SceneRoom;
   shape: Shape;
@@ -235,7 +225,6 @@ function TexturedRoomFloor({
   z: number;
   rotation: number;
   textureUrl: string;
-  roughness: number;
 }) {
   const loadedTexture = useLoader(TextureLoader, textureUrl);
   const map = useMemo(() => {
@@ -261,7 +250,6 @@ function TexturedRoomFloor({
       thicknessMm={room.slabThicknessMm}
       color="#FFFFFF"
       sideColor="#B8B3A9"
-      roughness={roughness}
       map={map}
     />
   );
@@ -293,7 +281,7 @@ function CeilingFinish({ surface, side }: { surface: SceneCeilingSurface; side: 
     <mesh position={[0, (surface.undersideMm - 1) / 1000, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
       <primitive object={geometry} attach="geometry" dispose={null} />
       {texture ? <TexturedCeilingFinish key={texture.id} texture={texture} side={side} /> : (
-        <meshStandardMaterial color="#E3E0D9" roughness={0.85} side={side} />
+        <meshLambertMaterial color="#E3E0D9" side={side} />
       )}
     </mesh>
   );
@@ -310,7 +298,7 @@ function TexturedCeilingFinish({ texture, side }: { texture: WallTextureAsset; s
     return next;
   }, [loaded, texture]);
   useEffect(() => () => map.dispose(), [map]);
-  return <meshStandardMaterial map={map} roughness={texture.defaultRoughness} side={side} />;
+  return <meshLambertMaterial map={map} side={side} />;
 }
 
 export function LoopFloors({ loops, openings, rooms }: { loops: SceneLoopFloor[]; openings: SceneFloorOpening[]; rooms: SceneRoom[] }) {
@@ -360,7 +348,6 @@ function LoopFloor({ loop, openings, regions }: { loop: SceneLoopFloor; openings
       thicknessMm={loop.slabThicknessMm}
       color="#B89663"
       sideColor="#9C8B72"
-      roughness={0.7}
       map={WOOD_TEXTURE}
     />
   );
@@ -409,7 +396,6 @@ function StructuralSlab({ slab, openings }: { slab: SceneStructuralSlab; opening
       thicknessMm={slab.thicknessMm}
       color="#C9C4B9"
       sideColor="#AFA99D"
-      roughness={0.86}
     />
   );
 }

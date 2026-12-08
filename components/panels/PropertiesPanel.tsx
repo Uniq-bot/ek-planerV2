@@ -39,6 +39,7 @@ import {
   createUpdateObjectsCommand,
 } from "@/lib/commands/historyCommands";
 import { Button } from "@/components/ui/button";
+import { BulkWallProperties } from "@/components/panels/BulkWallProperties";
 import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
 import { ExteriorProperties } from "./ExteriorProperties";
 import { FenceProperties } from "./FenceProperties";
@@ -325,6 +326,29 @@ function getHeightStep(unit: MeasurementUnit): number {
   return 0.0000001;
 }
 
+function AutoWallLoopFloors({ floorId }: { floorId: string }) {
+  const floor = useProjectStore((s) => s.project.floors.find((item) => item.id === floorId));
+  if (!floor) return null;
+  return (
+    <div className="space-y-1">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <Label htmlFor="auto-wall-loop-floors">Auto floor from walls</Label>
+        <Switch
+          id="auto-wall-loop-floors"
+          checked={floor.autoWallLoopFloors !== false}
+          onCheckedChange={(autoWallLoopFloors) => useHistoryStore.getState().executeCommand(
+            createUpdateFloorCommand(floor.id, { autoWallLoopFloors: floor.autoWallLoopFloors },
+              { autoWallLoopFloors }, "Change automatic wall floors")
+          )}
+        />
+      </div>
+      <p className="text-2xs text-slate-500">
+        For {floor.name}. Turn off to keep enclosed areas open and draw the slab yourself with Floor Box or Floor Pen.
+      </p>
+    </div>
+  );
+}
+
 function CanvasSettingsPanel() {
   const project = useProjectStore((s) => s.project);
   const updateSettings = useProjectStore((s) => s.updateSettings);
@@ -429,8 +453,9 @@ function CanvasSettingsPanel() {
             />
           </div>
           <div className="flex min-h-7 items-center justify-between gap-2">
-            <Label>Snap to Endpoints</Label>
+            <Label htmlFor="snap-to-endpoints">Snap to Endpoints</Label>
             <Switch
+              id="snap-to-endpoints"
               disabled={!settings.snapEnabled}
               checked={settings.snapEndpoint}
               onCheckedChange={(v) => updateSettings({ snapEndpoint: v })}
@@ -459,6 +484,7 @@ function CanvasSettingsPanel() {
         <h4 className="text-sm font-semibold text-slate-800">
           Wall defaults
         </h4>
+        <AutoWallLoopFloors floorId={project.activeFloorId} />
         <div className="grid grid-cols-1 gap-2">
           <DimensionField
             label="Wall thickness"
@@ -544,6 +570,10 @@ export function PropertiesPanel() {
 
   // Multi-selection view
   if (selectedObjects.length > 1) {
+    const selectedWalls = selectedObjects.filter(isWallObject);
+    const editableWalls = selectedWalls.filter((wall) =>
+      !wall.locked && !project.layers.find((layer) => layer.id === wall.layerId)?.locked
+    );
     return (
       <div className="space-y-5 p-4 text-xs">
         <div className="flex items-center justify-between">
@@ -567,6 +597,13 @@ export function PropertiesPanel() {
             Focus
           </Button>
         </div>
+
+        {selectedWalls.length > 0 && <BulkWallProperties
+          key={editableWalls.map((wall) => wall.id).sort().join(",") + project.settings.unit}
+          walls={editableWalls}
+          unit={project.settings.unit}
+          lockedCount={selectedWalls.length - editableWalls.length}
+        />}
 
         <div className="space-y-1">
           <Label>Move all to Layer</Label>
@@ -747,6 +784,12 @@ export function PropertiesPanel() {
       {/* Wall Properties */}
       {isWallObject(obj) && (
         <div className="space-y-3 border-t border-slate-100 pt-4">
+          <AutoWallLoopFloors floorId={obj.floorId ?? project.activeFloorId} />
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <Label htmlFor="preserve-wall-ends">Keep exact endpoints</Label>
+            <Switch id="preserve-wall-ends" disabled={obj.locked} checked={obj.preciseWallEnds === true}
+              onCheckedChange={(preciseWallEnds) => commitPatch({ preciseWallEnds })} />
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Length"
@@ -1231,6 +1274,27 @@ export function PropertiesPanel() {
               />
             )}
           </div>
+          {isStructureObject(obj) && obj.type === "column" && (
+            <>
+              <div className="space-y-1">
+                <Label htmlFor="column-shape">Pillar shape</Label>
+                <Select value={obj.columnShape ?? "square"}
+                  onValueChange={(columnShape: "square" | "round") => commitPatch({ columnShape }, "Change pillar shape")}>
+                  <SelectTrigger id="column-shape" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="square">Rectangular</SelectItem>
+                    <SelectItem value="round">Round</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <WallMaterialPicker key={obj.id} heading="Column texture" surfaceLabel="Pillar finish"
+                assignment={obj.columnFinish ?? makeWallMaterialAssignment(
+                  `column-${obj.id}`, null, "concrete", { roughness: 0.82, colorTint: obj.fillColor }
+                )}
+                onChange={(columnFinish) => commitPatch({ columnFinish }, "Change column texture")}
+              />
+            </>
+          )}
           {isStructureObject(obj) && obj.type === "stairs" && (() => {
             const fromFloorId = obj.fromFloorId ?? obj.floorId ?? project.activeFloorId;
             const fromFloor = project.floors.find((floor) => floor.id === fromFloorId) ?? project.floors[0];

@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Environment, TransformControls } from "@react-three/drei";
+import { TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import type { Euler, Material, Mesh } from "three";
-import { BoxHelper, CanvasTexture, Object3D, PMREMGenerator, SRGBColorSpace, Vector3 } from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { BoxHelper, CanvasTexture, Object3D, SRGBColorSpace, Vector3 } from "three";
 import {
   CeilingSurfaces,
   RoomFloors,
@@ -24,21 +23,6 @@ import type { getStudySun } from "@/lib/3d/sunStudy";
 import type { SceneModel } from "@/lib/3d/sceneModel";
 import type { LightingPreset, WallViewMode } from "./viewerTypes";
 import { addSelectionTargets, selectionId } from "@/lib/3d/selection";
-
-function MaterialLighting({ lighting, study }: { lighting: LightingPreset; study?: boolean }) {
-  const gl = useThree((state) => state.gl);
-  const environment = useMemo(() => {
-    // Generate soft studio reflections locally, without an HDR download.
-    const generator = new PMREMGenerator(gl);
-    const room = new RoomEnvironment();
-    const result = generator.fromScene(room, 0.04);
-    room.dispose();
-    generator.dispose();
-    return result;
-  }, [gl]);
-  useEffect(() => () => environment.dispose(), [environment]);
-  return <Environment map={environment.texture} environmentIntensity={study ? 0.18 : lighting === "night" ? 0.35 : lighting === "golden" ? 0.8 : 0.65} />;
-}
 
 function SelectionHighlight({ object }: { object: Object3D }) {
   const helper = useMemo(() => new BoxHelper(object, "#0284C7"), [object]);
@@ -344,28 +328,6 @@ export function SceneRoot({
       sunPosition: [centerX - lightRadius, scene.bounds.maxY + lightRadius * 0.65, centerZ - lightRadius] as [number, number, number],
     },
   }[lighting];
-  const roomLights = [
-        ...scene.rooms.filter((room) => !room.manualFloor).map((room) => ({
-          id: room.id,
-          x: room.xMm / 1000,
-          y: (room.floorElevationMm + room.elevationMm) / 1000 + 2.25,
-          z: -room.yMm / 1000,
-          distance: Math.max(room.widthMm, room.depthMm) / 1000 * 1.8,
-        })),
-        ...scene.loopFloors.map((loop) => {
-          const width = Math.max(...loop.points.map((point) => point.x)) - Math.min(...loop.points.map((point) => point.x));
-          const depth = Math.max(...loop.points.map((point) => point.y)) - Math.min(...loop.points.map((point) => point.y));
-          return {
-            id: loop.id,
-            x: loop.centerXMm / 1000,
-            y: loop.floorElevationMm / 1000 + 2.25,
-            z: -loop.centerYMm / 1000,
-            distance: Math.max(width, depth) / 1000 * 1.8,
-          };
-        }),
-      ]
-    ;
-
   const handleSceneClick = (event: ThreeEvent<MouseEvent>) => {
     if (walking || event.delta > 4) return;
     const id = selectionId(event.object);
@@ -446,12 +408,11 @@ export function SceneRoot({
   return (
     <>
       <color attach="background" args={[realSun ? (realSun.aboveHorizon ? "#DDEAF0" : "#131E2D") : lightingStyle.background]} />
-      <MaterialLighting lighting={lighting} study={Boolean(realSun)} />
+      {/* No studio environment or virtual room lights: neither respects the building envelope. */}
       <group onClick={handleSceneClick}>
         <ambientLight color={lightingStyle.ambientColor} intensity={realSun ? (realSun.aboveHorizon ? .17 : .1) : lightingStyle.ambient} />
         <hemisphereLight args={[lightingStyle.sky, lightingStyle.hemisphereGround, realSun ? (realSun.aboveHorizon ? .34 : .12) : lightingStyle.hemisphere]} />
         {realSun ? <StudyDirectLight sun={realSun} center={[centerX, centerY, centerZ]} radius={studyRadius} /> : <>
-        <directionalLight position={[centerX - lightRadius, scene.bounds.maxY + 3, centerZ - lightRadius]} color="#EAF2FF" intensity={lighting === "night" ? 0.3 : lighting === "day" ? 0.55 : 1.1} />
         <directionalLight
           color={lightingStyle.sun}
           position={lightingStyle.sunPosition}
@@ -468,17 +429,6 @@ export function SceneRoot({
           <object3D attach="target" position={[centerX, centerY, centerZ]} />
         </directionalLight>
         </>}
-        {!realSun && roomLights.map((light) => (
-          <pointLight
-            key={`room-light:${light.id}`}
-            position={[light.x, light.y, light.z]}
-            color="#FFD6A1"
-            intensity={lighting === "night" ? 28 : lighting === "day" ? 8 : 12}
-            distance={Math.max(2, light.distance)}
-            decay={2}
-          />
-        ))}
-
         {showGroundPlatform && (
           <GroundPlatform
             bounds={scene.bounds}

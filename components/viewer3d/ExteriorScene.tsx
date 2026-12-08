@@ -27,7 +27,7 @@ function finishTexture(finish: RoofObject["finish"]) {
 
 function Beam({ a, b, height, thickness=0.08, depth=0.08, color }: { a:Point2D; b:Point2D; height:number; thickness?:number; depth?:number; color:string }) {
   return <mesh position={[(a.x+b.x)/2000,height,-(a.y+b.y)/2000]} rotation={[0,Math.atan2(b.y-a.y,b.x-a.x),0]} castShadow receiveShadow>
-    <boxGeometry args={[Math.hypot(b.x-a.x,b.y-a.y)/1000,thickness,depth]}/><meshStandardMaterial color={color} roughness={0.65}/>
+    <boxGeometry args={[Math.hypot(b.x-a.x,b.y-a.y)/1000,thickness,depth]}/><meshLambertMaterial color={color}/>
   </mesh>;
 }
 
@@ -45,15 +45,14 @@ function RoofMesh({ object }: { object:RoofObject }) {
     {perimeter.map((a,i)=><Beam key={`edge:${i}`} a={a} b={perimeter[(i+1)%perimeter.length]} height={-object.height/2000} thickness={object.height/1000} depth={0.1} color={object.edgeColor}/>)}
     {slats.map(([a,b],i)=><Beam key={`slat:${i}`} a={a} b={b} height={0.025} thickness={0.08} depth={0.065} color={object.color}/>)}
   </>;
-  const metal=object.finish === "metal";
   return <>
     <mesh castShadow receiveShadow>
       <primitive object={surface} attach="geometry" dispose={null}/>
-      <meshStandardMaterial attach={object.undersideColor ? "material-0" : "material"} color={object.color} map={texture} roughness={metal?0.38:0.85} metalness={metal?0.45:0} side={DoubleSide}/>
-      {object.undersideColor && <meshStandardMaterial attach="material-1" color={object.undersideColor} roughness={0.85} side={DoubleSide}/>}
+      <meshLambertMaterial attach={object.undersideColor ? "material-0" : "material"} color={object.color} map={texture} side={DoubleSide}/>
+      {object.undersideColor && <meshLambertMaterial attach="material-1" color={object.undersideColor} side={DoubleSide}/>}
     </mesh>
-    {(["gable","shed","metal-sheet"].includes(object.roofStyle) || (object.autoElevation && object.roofStyle === "hip")) && <mesh castShadow receiveShadow><primitive object={infill} attach="geometry" dispose={null}/><meshStandardMaterial color="#dedbd4" roughness={0.85} side={DoubleSide}/></mesh>}
-    <mesh castShadow receiveShadow><primitive object={edges} attach="geometry" dispose={null}/><meshStandardMaterial color={object.edgeColor} roughness={0.7} side={DoubleSide}/></mesh>
+    {(["gable","shed","metal-sheet"].includes(object.roofStyle) || (object.autoElevation && object.roofStyle === "hip")) && <mesh castShadow receiveShadow><primitive object={infill} attach="geometry" dispose={null}/><meshLambertMaterial color="#dedbd4" side={DoubleSide}/></mesh>}
+    <mesh castShadow receiveShadow><primitive object={edges} attach="geometry" dispose={null}/><meshLambertMaterial color={object.edgeColor} side={DoubleSide}/></mesh>
   </>;
 }
 
@@ -64,19 +63,19 @@ function TerraceSlab({ object }: { object:TerraceObject }) {
   useOwnedGeometry(geometry);
   return <mesh position={[0,-object.height/1000,0]} rotation={[-Math.PI/2,0,0]} castShadow receiveShadow>
     <primitive object={geometry} attach="geometry" dispose={null}/>
-    {material ? <TerraceTexture url={material.baseColorUrl} color={object.color} roughness={material.defaultRoughness}/> : <meshStandardMaterial attach="material-0" color={object.color} roughness={0.8} side={DoubleSide}/>}
-    <meshStandardMaterial attach="material-1" color="#b7b5b0" roughness={0.85}/>
+    {material ? <TerraceTexture url={material.baseColorUrl} color={object.color}/> : <meshLambertMaterial attach="material-0" color={object.color} side={DoubleSide}/>}
+    <meshLambertMaterial attach="material-1" color="#b7b5b0"/>
   </mesh>;
 }
 
-function TerraceTexture({ url, color, roughness }: { url:string; color:string; roughness:number }) {
+function TerraceTexture({ url, color }: { url:string; color:string }) {
   const source=useLoader(TextureLoader,url);
   const texture=useMemo(()=>{
     const clone=source.clone();clone.wrapS=clone.wrapT=RepeatWrapping;clone.colorSpace=SRGBColorSpace;
     clone.repeat.set(0.5,0.5);clone.anisotropy=8;clone.needsUpdate=true;return clone;
   },[source]);
   useEffect(()=>()=>texture.dispose(),[texture]);
-  return <meshStandardMaterial attach="material-0" color={color} map={texture} roughness={roughness} side={DoubleSide}/>;
+  return <meshLambertMaterial attach="material-0" color={color} map={texture} side={DoubleSide}/>;
 }
 
 function RailingEdge({ object, a, b }: { object:TerraceObject; a:Point2D; b:Point2D }) {

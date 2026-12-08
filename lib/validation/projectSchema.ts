@@ -54,6 +54,7 @@ const ProjectFloorSchema = z.object({
   slabInsetMm: z.number().min(0).max(500).default(DEFAULT_SLAB_INSET_MM),
   parentFloorId: z.string().optional(),
   slabSourceFloorId: z.string().optional(),
+  autoWallLoopFloors: z.boolean().optional(),
 });
 
 const RulerGuideSchema = z.object({
@@ -132,6 +133,7 @@ const WallSchema = z.object({
   type: z.literal("wall"),
   material: z.enum(["concrete", "brick", "drywall", "wood", "stone", "glass"]),
   wallMaterial: WallMaterialAssignmentSchema.optional(),
+  preciseWallEnds: z.boolean().optional(),
   color: z.string().optional(),
   startPoint: Point2DSchema.optional(),
   endPoint: Point2DSchema.optional(),
@@ -209,6 +211,7 @@ const StructureSchema = z.object({
   siteContext: z.boolean().optional(),
   material: z.enum(["concrete", "brick", "drywall", "wood", "stone", "glass", "steel"]),
   columnShape: z.enum(["square", "round"]).optional(),
+  columnFinish: WallMaterialAssignmentSchema.optional(),
   stepCount: z.number().optional(),
   stairDirection: z.enum(["up", "down"]).optional(),
   stairShape: z.enum([

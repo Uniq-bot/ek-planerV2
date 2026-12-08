@@ -40,6 +40,8 @@ export interface SnapOptions {
   excludeIds?: Set<string>;
   preferWallHosting?: boolean;
   extraPoints?: Point2D[];
+  /** Target real wall corners with a screen-sized hit area while drawing walls. */
+  wallEndpointCapture?: boolean;
 }
 
 export function computeSnap(options: SnapOptions): SnapResult {
@@ -52,6 +54,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
     excludeIds,
     preferWallHosting = false,
     extraPoints = [],
+    wallEndpointCapture = false,
   } = options;
 
   if (!settings.snapEnabled) {
@@ -92,6 +95,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
   if (settings.snapEndpoint) {
     const candidates: Point2D[] = [...extraPoints];
     for (const obj of activeObjects) {
+      if (wallEndpointCapture && !isWallObject(obj)) continue;
       if (isWallObject(obj) || obj.type === "line" || obj.type === "beam") {
         const { start, end } = getWallEndpoints(obj as WallObject);
         candidates.push(start, end);
@@ -109,7 +113,9 @@ export function computeSnap(options: SnapOptions): SnapResult {
     }
 
     let closestEndpoint: Point2D | null = null;
-    let closestDist = toleranceMm;
+    let closestDist = wallEndpointCapture
+      ? Math.min(300, 10 / Math.max(effectiveScale, 1e-4))
+      : toleranceMm;
     for (const pt of candidates) {
       const d = distanceBetween(rawPoint, pt);
       if (d < closestDist) {

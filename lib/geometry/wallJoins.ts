@@ -4,6 +4,7 @@ import { distanceBetween, polygonAreaMm2, polygonCentroid } from "./math";
 import { getWallEndpoints } from "./wall";
 
 export const ENDPOINT_MERGE_TOLERANCE_MM = 15;
+export const EXACT_WALL_ENDPOINT_TOLERANCE_MM = 0.01;
 
 export interface WallSubSegmentGeometry {
   subId: string;
@@ -58,6 +59,7 @@ interface SubWallSegment {
 interface VertexCluster {
   id: number;
   point: Point2D;
+  precise: boolean;
   incidents: Array<{
     seg: SubWallSegment;
     endKind: "start" | "end";
@@ -73,7 +75,8 @@ function segmentSegmentIntersection(
   a1: Point2D,
   a2: Point2D,
   b1: Point2D,
-  b2: Point2D
+  b2: Point2D,
+  toleranceMm: number
 ): { t: number; u: number; point: Point2D } | null {
   const dax = a2.x - a1.x;
   const day = a2.y - a1.y;
@@ -90,8 +93,8 @@ function segmentSegmentIntersection(
 
   const lenA = Math.max(1, Math.hypot(dax, day));
   const lenB = Math.max(1, Math.hypot(dbx, dby));
-  const epsA = ENDPOINT_MERGE_TOLERANCE_MM / lenA;
-  const epsB = ENDPOINT_MERGE_TOLERANCE_MM / lenB;
+  const epsA = toleranceMm / lenA;
+  const epsB = toleranceMm / lenB;
 
   if (t >= -epsA && t <= 1 + epsA && u >= -epsB && u <= 1 + epsB) {
     const tc = Math.max(0, Math.min(1, t));
@@ -145,22 +148,26 @@ function splitWallsAtIntersections(walls: WallObject[]): SubWallSegment[] {
       const wj = rawEndpoints[j];
       const lenJ = Math.max(1, distanceBetween(wj.start, wj.end));
 
+      const precise = wi.wall.preciseWallEnds || wj.wall.preciseWallEnds;
+      const toleranceMm = precise ? EXACT_WALL_ENDPOINT_TOLERANCE_MM : ENDPOINT_MERGE_TOLERANCE_MM;
       // Crossing / near-endpoint intersection
       const hit = segmentSegmentIntersection(
         wi.start,
         wi.end,
         wj.start,
-        wj.end
+        wj.end,
+        toleranceMm
       );
       if (hit) {
-        if (hit.t * lenI > ENDPOINT_MERGE_TOLERANCE_MM && (1 - hit.t) * lenI > ENDPOINT_MERGE_TOLERANCE_MM) {
+        if (hit.t * lenI > toleranceMm && (1 - hit.t) * lenI > toleranceMm) {
           splitParams.get(wi.wall.id)!.push(hit.t);
         }
-        if (hit.u * lenJ > ENDPOINT_MERGE_TOLERANCE_MM && (1 - hit.u) * lenJ > ENDPOINT_MERGE_TOLERANCE_MM) {
+        if (hit.u * lenJ > toleranceMm && (1 - hit.u) * lenJ > toleranceMm) {
           splitParams.get(wj.wall.id)!.push(hit.u);
         }
       }
 
+      if (precise) continue;
       // Explicit T-junction snaps if endpoint lies slightly within tolerance of the other wall
       for (const ep of [wi.start, wi.end]) {
         const proj = projectEndpointOntoSegment(ep, wj.start, wj.end);
@@ -178,18 +185,19 @@ function splitWallsAtIntersections(walls: WallObject[]): SubWallSegment[] {
     const len = Math.max(1, distanceBetween(start, end));
     const sorted = [...splitParams.get(wall.id)!].sort((a, b) => a - b);
 
-    // Deduplicate parameters closer than 12 mm
+    const splitToleranceMm = wall.preciseWallEnds ? EXACT_WALL_ENDPOINT_TOLERANCE_MM : 12;
+    // Deduplicate nearly coincident split points.
     const mergedT: number[] = [];
     for (const t of sorted) {
       if (
         mergedT.length === 0 ||
-        (t - mergedT[mergedT.length - 1]) * len > 12
+        (t - mergedT[mergedT.length - 1]) * len > splitToleranceMm
       ) {
         mergedT.push(t);
       }
     }
     if (mergedT[mergedT.length - 1] < 1) {
-      if ((1 - mergedT[mergedT.length - 1]) * len <= 12) {
+      if ((1 - mergedT[mergedT.length - 1]) * len <= splitToleranceMm) {
         mergedT[mergedT.length - 1] = 1;
       } else {
         mergedT.push(1);
@@ -269,20 +277,23 @@ function buildSubSegmentGraph(segments: SubWallSegment[]): {
     { startCluster: number; endCluster: number; start: Point2D; end: Point2D }
   >();
 
-  const findOrAddCluster = (pt: Point2D): number => {
+  const findOrAddCluster = (pt: Point2D, precise: boolean): number => {
     for (const c of clusters) {
-      if (distanceBetween(c.point, pt) <= ENDPOINT_MERGE_TOLERANCE_MM) {
+      const toleranceMm = precise || c.precise ? EXACT_WALL_ENDPOINT_TOLERANCE_MM : ENDPOINT_MERGE_TOLERANCE_MM;
+      if (distanceBetween(c.point, pt) <= toleranceMm) {
+        c.precise ||= precise;
         return c.id;
       }
     }
     const id = clusters.length;
-    clusters.push({ id, point: { ...pt }, incidents: [] });
+    clusters.push({ id, point: { ...pt }, precise, incidents: [] });
     return id;
   };
 
   for (const seg of segments) {
-    const startCluster = findOrAddCluster(seg.start);
-    const endCluster = findOrAddCluster(seg.end);
+    const precise = seg.parentWall.preciseWallEnds === true;
+    const startCluster = findOrAddCluster(seg.start, precise);
+    const endCluster = findOrAddCluster(seg.end, precise);
     segEndpoints.set(seg.subId, {
       startCluster,
       endCluster,

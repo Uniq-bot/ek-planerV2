@@ -53,10 +53,6 @@ export function DrawingPreviewLayer({
 
   if (draft.tool === "stairs" && stairPreview) {
     const toPoints = (points: Point2D[]) => points.flatMap((point) => [point.x, point.y]);
-    const notice = stairPreview.warnings[0] ?? (stairPreview.wallSnap
-      ? `${stairPreview.wallSnap.side} wall · ${stairPreview.wallSnap.wallName}`
-      : "Free placement");
-    const labelColor = stairPreview.valid ? "#0F766E" : "#B91C1C";
     return (
       <Layer listening={false}>
         {stairPreview.openingEnabled && stairPreview.openingFootprint.length >= 3 && (
@@ -77,18 +73,6 @@ export function DrawingPreviewLayer({
           opacity={0.42}
           stroke={stairPreview.valid ? "#2563EB" : "#DC2626"}
           strokeWidth={1.8 / scale}
-        />
-        <Group x={stairPreview.x} y={stairPreview.y}>
-          <Rect x={-130} y={stairPreview.depth / 2 + 14 / scale} width={260} height={fontSize * 1.6} fill={labelColor} cornerRadius={4 / scale} />
-          <Text x={-126} y={stairPreview.depth / 2 + 17 / scale} width={252} align="center" text={notice} fontSize={fontSize * 0.85} fontStyle="600" fill="#FFFFFF" />
-        </Group>
-        <Text
-          x={stairPreview.x - stairPreview.width / 2}
-          y={stairPreview.y - fontSize - 4 / scale}
-          text={`${Math.round(stairPreview.width)} × ${Math.round(stairPreview.depth)} mm`}
-          fontSize={fontSize}
-          fontStyle="600"
-          fill={labelColor}
         />
       </Layer>
     );

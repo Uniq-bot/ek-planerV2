@@ -24,7 +24,7 @@ import {
 } from "@/lib/geometry/math";
 import {
   computeWallTopology,
-  ENDPOINT_MERGE_TOLERANCE_MM,
+  EXACT_WALL_ENDPOINT_TOLERANCE_MM,
 } from "@/lib/geometry/wallJoins";
 import {
   getEffectiveScale,
@@ -62,9 +62,12 @@ import { CompassOverlay } from "@/components/ui/CompassOverlay";
 import { Grid } from "./Grid";
 import { ReferenceImageLayer } from "./ReferenceImageLayer";
 import { SnapGuides } from "./SnapGuides";
+import { getStairOpeningsForPlan } from "@/lib/floors/stairOpenings";
+import { StairOpeningsLayer } from "./StairOpeningsLayer";
 import { PlanObjectNode } from "./nodes/PlanObjectNode";
 import { RoomLabel } from "./nodes/AnnotationAndEnvNode";
 import { CanvasGuidance } from "./CanvasGuidance";
+import { StairPlacementNotice } from "./StairPlacementNotice";
 import { SelectionLayer, type MarqueeRect } from "./SelectionLayer";
 import {
   DrawingPreviewLayer,
@@ -98,7 +101,8 @@ function getInheritedSlabFootprints(
   });
 }
 
-function getFloorLoopFootprints(objects: PlanObject[], floorId: string, layers: ProjectLayer[]): FloorLoopFootprint[] {
+function getFloorLoopFootprints(objects: PlanObject[], floorId: string, layers: ProjectLayer[], floors: ProjectFloor[]): FloorLoopFootprint[] {
+  if (floors.find((floor) => floor.id === floorId)?.autoWallLoopFloors === false) return [];
   const layerVisibility = new Map(layers.map((layer) => [layer.id, layer.visible]));
   const walls = objects.filter((object): object is WallObject =>
     isWallObject(object) &&
@@ -260,6 +264,8 @@ export function DrawingCanvas() {
   }, [hydrated, viewportSize.width, viewportSize.height]);
 
   const activeDraft = draft?.tool === activeTool ? draft : null;
+  const autoWallLoopFloors = project.floors.find((floor) => floor.id === project.activeFloorId)?.autoWallLoopFloors !== false;
+  const preciseWallEnds = !project.settings.snapEnabled || !project.settings.snapEndpoint;
   const activeMarquee = activeTool === "select" ? marquee : null;
 
   const finishPolylineDraft = useCallback(
@@ -303,7 +309,7 @@ export function DrawingCanvas() {
         newObj = createExteriorObject(tool.startsWith("roof") ? "roof" : "terrace", points, project.activeFloorId);
       } else if (tool === "floor-pen" && points.length >= 3) {
         const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
-        const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers);
+        const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers, project.floors);
         const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
         const placement = resolveFloorRegionParent(points, project.activeFloorId, project.objects, floorLoops, inheritedSlabs);
         if (placement.overlapsExistingSurface) {
@@ -391,7 +397,7 @@ export function DrawingCanvas() {
 
             let created: PlanObject | null = null;
             if (activeDraft.tool === "wall") {
-              created = createWallFromEndpoints(start, end, project.settings);
+              created = { ...createWallFromEndpoints(start, end, project.settings), preciseWallEnds };
             } else if (activeDraft.tool === "line" || activeDraft.tool === "beam") {
               created = createStructureTwoPoint(
                 activeDraft.tool,
@@ -416,10 +422,10 @@ export function DrawingCanvas() {
                 const isClosing =
                   activeDraft.points.length >= 3 &&
                   distanceBetween(end, activeDraft.points[0]) <=
-                    ENDPOINT_MERGE_TOLERANCE_MM;
+                    EXACT_WALL_ENDPOINT_TOLERANCE_MM;
                 if (isClosing) {
                   setDraft(null);
-                  toast.success("Wall loop closed — room area detected");
+                  toast.success(autoWallLoopFloors ? "Wall loop closed" : "Wall loop closed · no automatic floor");
                 } else {
                   setDraft({
                     tool: "wall",
@@ -467,7 +473,9 @@ export function DrawingCanvas() {
   }, [
     activeDraft,
     activeTool,
+    autoWallLoopFloors,
     finishPolylineDraft,
+    preciseWallEnds,
     project.settings,
     setDraft,
     toolDef.interaction,
@@ -496,6 +504,16 @@ export function DrawingCanvas() {
         return 0;
       });
   }, [project.objects, project.activeFloorId, layerMap]);
+
+  const stairOpenings = useMemo(() => getStairOpeningsForPlan(
+    project.objects,
+    project.floors,
+    project.activeFloorId
+  ).filter((opening) => {
+    const stair = project.objects.find((object) => object.id === opening.linkedStaircaseId);
+    return layerMap.get(opening.layerId)?.visible !== false &&
+      (!stair || layerMap.get(stair.layerId)?.visible !== false);
+  }), [project.objects, project.floors, project.activeFloorId, layerMap]);
 
   // Selection changes drawing order without rebuilding wall topology.
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -663,12 +681,14 @@ export function DrawingCanvas() {
           settings: project.settings,
           effectiveScale,
           preferWallHosting: isOpeningTool,
+          wallEndpointCapture: activeTool === "wall",
           extraPoints: activeDraft?.points ?? [],
         });
 
     let targetPt = snap?.point ?? coords.rawWorld;
     if (
       e.evt.shiftKey &&
+      !snap?.endpointHighlight &&
       activeDraft &&
       activeDraft.points.length > 0 &&
       toolDef.interaction === "two-point"
@@ -740,7 +760,7 @@ export function DrawingCanvas() {
         }
         let created: PlanObject | null = null;
         if (activeTool === "wall") {
-          created = createWallFromEndpoints(start, targetPt, project.settings);
+          created = { ...createWallFromEndpoints(start, targetPt, project.settings), preciseWallEnds };
         } else if (activeTool === "line" || activeTool === "beam") {
           created = createStructureTwoPoint(
             activeTool,
@@ -765,10 +785,10 @@ export function DrawingCanvas() {
             const isClosingChain =
               activeDraft.points.length >= 3 &&
               distanceBetween(targetPt, activeDraft.points[0]) <=
-                ENDPOINT_MERGE_TOLERANCE_MM;
+                EXACT_WALL_ENDPOINT_TOLERANCE_MM;
             if (isClosingChain) {
               setDraft(null);
-              toast.success("Wall loop closed — room area detected");
+              toast.success(autoWallLoopFloors ? "Wall loop closed" : "Wall loop closed · no automatic floor");
             } else {
               // Continue chaining walls smoothly from previous endpoint
               setDraft({
@@ -870,7 +890,7 @@ export function DrawingCanvas() {
             { x: maxX, y: maxY },
             { x: minX, y: maxY },
           ];
-          const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers);
+          const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers, project.floors);
           const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
           const placement = resolveFloorRegionParent(points, project.activeFloorId, project.objects, floorLoops, inheritedSlabs);
           if (placement.overlapsExistingSurface) {
@@ -1057,12 +1077,14 @@ export function DrawingCanvas() {
             settings: project.settings,
             effectiveScale,
             preferWallHosting: isOpeningTool,
+            wallEndpointCapture: activeTool === "wall",
             extraPoints: activeDraft?.points ?? [],
           });
 
       let targetPt = snap?.point ?? coords.rawWorld;
       if (
         e.evt.shiftKey &&
+        !snap?.endpointHighlight &&
         activeDraft &&
         activeDraft.points.length > 0 &&
         toolDef.interaction === "two-point"
@@ -1228,7 +1250,7 @@ export function DrawingCanvas() {
         <ReferenceImageLayer image={project.referenceImage} />
 
         <AutoLoopsFloorLayer
-          loops={wallTopology.loops}
+          loops={autoWallLoopFloors ? wallTopology.loops : []}
           rooms={visibleRooms}
           roomsLayerVisible={layerMap.get("room-labels")?.visible ?? true}
         />
@@ -1281,7 +1303,7 @@ export function DrawingCanvas() {
           walls={visibleWalls}
           rooms={visibleRooms}
           wallRenderMap={wallTopology.renderByWallId}
-          loops={wallTopology.loops}
+          loops={autoWallLoopFloors ? wallTopology.loops : []}
           selectedIds={selectedIds}
           settings={project.settings}
           scale={effectiveScale}
@@ -1297,6 +1319,8 @@ export function DrawingCanvas() {
             ))}
           </Layer>
         )}
+
+        <StairOpeningsLayer openings={stairOpenings} scale={effectiveScale} />
 
         <SnapGuides />
 
@@ -1323,6 +1347,10 @@ export function DrawingCanvas() {
 
       <CanvasGuidance empty={visibleObjects.length === 0} drawing={Boolean(activeDraft)} />
 
+      {activeDraft?.tool === "stairs" && stairPreview && !tempPanActive && !tempZoomActive && (
+        <StairPlacementNotice preview={stairPreview} />
+      )}
+
       <CompassOverlay className="absolute right-3 top-3 z-20" />
 
       {(isAltPressed || isCtrlPressed) && (
@@ -1334,7 +1362,7 @@ export function DrawingCanvas() {
       )}
 
       {activeDraft && activeDraft.points.length > 0 && (
-        <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-slate-200 bg-white/95 px-3 py-1 text-[11px] font-medium text-slate-700 shadow-sm">
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 mx-auto w-fit max-w-[calc(100%_-_1.5rem)] rounded-xl border border-slate-200 bg-white/95 px-3 py-1 text-center text-xs font-medium text-slate-700 shadow-sm">
           {toolDef.interaction === "two-point" && (
             <span>
               Click end point or type length in {project.settings.unit} + Enter ·

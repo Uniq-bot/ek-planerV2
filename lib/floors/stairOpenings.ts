@@ -134,3 +134,30 @@ export function syncStaircaseOpenings(
 
   return [...baseObjects, ...openings];
 }
+
+/** Plan markers also show arrivals on unfinished floors that have no slab yet. */
+export function getStairOpeningsForPlan(
+  objects: PlanObject[],
+  floors: ProjectFloor[],
+  activeFloorId: string
+): FloorOpeningObject[] {
+  const target = floors.find((floor) => floor.id === activeFloorId);
+  if (!target) return [];
+  const floorIds = new Set(floors.map((floor) => floor.id));
+  return objects.flatMap((stair) => {
+    if (!stairHasValidExtent(stair) || !stair.visible || stair.openingAuto === false) return [];
+    const source = floors.find((floor) => floor.id === effectiveFloorId(stair, floorIds, activeFloorId));
+    if (!source) return [];
+    const from = floors.find((floor) => floor.id === stair.fromFloorId);
+    const to = floors.find((floor) => floor.id === stair.toFloorId);
+    const bottom = (from && to ? Math.min(from.elevationMm, to.elevationMm) : (from ?? source).elevationMm)
+      + stair.elevationMm;
+    const rise = from && to ? Math.abs(to.elevationMm - from.elevationMm)
+      : (from ?? source).floorToFloorHeightMm;
+    if (target.elevationMm <= bottom || target.elevationMm > bottom + rise) return [];
+    const existing = objects.find((object) => object.type === "floor-opening" &&
+      object.linkedStaircaseId === stair.id && object.floorId === target.id && object.surface !== "ceiling");
+    if (existing?.type === "floor-opening") return existing.visible ? [existing] : [];
+    return [makeStairOpening(stair, target)];
+  });
+}

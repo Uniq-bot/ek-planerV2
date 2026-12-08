@@ -1,7 +1,7 @@
 import type { PlanObject, RoomObject, StructureObject } from "@/types/objects";
 import type { ProjectFloor } from "@/types/project";
 import { deriveSceneModel } from "@/lib/3d/sceneModel";
-import { syncStaircaseOpenings } from "./stairOpenings";
+import { getStairOpeningsForPlan, syncStaircaseOpenings } from "./stairOpenings";
 
 function floor(id: string, elevationMm: number, parentFloorId?: string): ProjectFloor {
   return {
@@ -294,5 +294,45 @@ describe("persisted staircase floor openings", () => {
       activeFloorId: "ground",
     });
     expect(scene.structures.find((item) => item.id === placedStair.id)?.heightMm).toBe(3000);
+  });
+});
+
+describe("2D stair arrival openings", () => {
+  const floors = [floor("ground", 0), floor("first", 3000, "ground"), floor("second", 6000, "first")];
+
+  test("shows an arrival on an unfinished upper floor, but not the source or unrelated floor", () => {
+    const objects = [stair(3000, "arrival", "straight", "ground", "first")];
+    expect(getStairOpeningsForPlan(objects, floors, "first")).toEqual([
+      expect.objectContaining({ linkedStaircaseId: "arrival", floorId: "first", surface: "floor" }),
+    ]);
+    expect(getStairOpeningsForPlan(objects, floors, "ground")).toEqual([]);
+    expect(getStairOpeningsForPlan(objects, floors, "second")).toEqual([]);
+    expect(getStairOpeningsForPlan([], floors, "first")).toEqual([]);
+  });
+
+  test("follows stair movement, rotated opening offsets, and shaped footprints", () => {
+    const object = { ...stair(3000, "arrival", "l-shaped", "ground", "first"),
+      x: 500, y: 600, rotation: 90, openingOffsetXmm: 100, openingOffsetYmm: 200, openingRotationDeg: 15 };
+    const [opening] = getStairOpeningsForPlan([object], floors, "first");
+    expect(opening.x).toBeCloseTo(300);
+    expect(opening.y).toBeCloseTo(700);
+    expect(opening.rotation).toBe(105);
+    expect(opening.shape).toBe("polygon");
+    expect(opening.polygonPoints?.length).toBeGreaterThan(4);
+  });
+
+  test("handles downward links and moving destination elevations", () => {
+    const object = stair(3000, "arrival", "straight", "first", "ground");
+    const raisedFloors = floors.map((level) => level.id === "first" ? { ...level, elevationMm: 3500 } : level);
+    expect(getStairOpeningsForPlan([object], raisedFloors, "first")).toHaveLength(1);
+    expect(getStairOpeningsForPlan([object], raisedFloors, "ground")).toEqual([]);
+  });
+
+  test("does not duplicate a persisted cut or display hidden or disabled stairs", () => {
+    const object = stair(3000, "arrival", "straight", "ground", "first");
+    const [opening] = getStairOpeningsForPlan([object], floors, "first");
+    expect(getStairOpeningsForPlan([object, opening], floors, "first")).toEqual([opening]);
+    expect(getStairOpeningsForPlan([{ ...object, visible: false }], floors, "first")).toEqual([]);
+    expect(getStairOpeningsForPlan([{ ...object, openingAuto: false }], floors, "first")).toEqual([]);
   });
 });

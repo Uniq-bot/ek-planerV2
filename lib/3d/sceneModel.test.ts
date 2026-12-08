@@ -608,6 +608,26 @@ describe("deriveSceneModel vertical dimensions", () => {
     expect(scene.loopFloors[0].ceilingElevationMm).toBe(2700);
   });
 
+  test("leaves an atrium open inside closed upper walls and keeps a hand-drawn half slab", () => {
+    const upper = { ...floors[0], id: "mezzanine", name: "Mezzanine",
+      elevationMm: 3000, parentFloorId: "ground", autoWallLoopFloors: false };
+    const walls = [...rectangleWalls("ground"), ...rectangleWalls(upper.id)];
+    const input = { layers, floors: [floors[0], upper], activeFloorId: upper.id };
+    const empty = deriveSceneModel({ ...input, objects: walls });
+    expect(empty.loopFloors.map((loop) => loop.floorId)).toEqual(["ground"]);
+    expect(empty.ceilingSurfaces).toHaveLength(0);
+    expect(empty.walls.filter((wall) => wall.floorId === upper.id)).toHaveLength(4);
+
+    const mezzanine = room("manual-half", { floorId: upper.id, x: 700, width: 1400, depth: 1700, manualFloor: true });
+    const furnished = deriveSceneModel({ ...input, objects: [...walls, mezzanine] });
+    expect(furnished.rooms.find((room) => room.id === mezzanine.id)).toMatchObject({
+      floorSurfaceEnabled: true, widthMm: 1400,
+    });
+    expect(furnished.rooms.find((room) => room.id === mezzanine.id)?.floorRegionParentId).toBeUndefined();
+    expect(furnished.ceilingSurfaces).toHaveLength(1);
+    expect(furnished.ceilingSurfaces[0]).toMatchObject({ floorId: "ground", previewOnly: false });
+  });
+
   test("uses one wall-derived footprint for explicit rooms and suppresses duplicate room surfaces", () => {
     const explicitRoom = room("room", { width: 3000, depth: 2000 });
     const duplicateRoom = room("room-copy", { width: 3000, depth: 2000 });

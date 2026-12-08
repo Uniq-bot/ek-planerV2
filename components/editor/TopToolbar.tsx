@@ -21,6 +21,7 @@ import {
   Ruler,
   Search,
   Share2,
+  Trash2,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -38,6 +39,8 @@ import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
+import { createDeleteFloorCommand } from "@/lib/commands/historyCommands";
+import { planFloorDeletion } from "@/lib/floors/floorDeletion";
 import type { ProjectData } from "@/types/project";
 import type { ProjectFloor } from "@/types/project";
 import {
@@ -128,6 +131,7 @@ export function TopToolbar({
   const [sharedPlansOpen, setSharedPlansOpen] = useState(false);
   const [floorCreationOpen, setFloorCreationOpen] = useState(false);
   const [floorSettingsOpen, setFloorSettingsOpen] = useState(false);
+  const [deleteFloorId, setDeleteFloorId] = useState<string | null>(null);
   const [houseOpen, setHouseOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
@@ -169,6 +173,16 @@ export function TopToolbar({
 
   const zoomPercent = Math.round(zoom * 100);
   const activeFloor = project.floors.find((floor) => floor.id === project.activeFloorId) ?? project.floors[0];
+
+  const floorDeletion = deleteFloorId ? planFloorDeletion(project, deleteFloorId) : null;
+  const confirmFloorDeletion = () => {
+    if (!floorDeletion) return;
+    const command = createDeleteFloorCommand(floorDeletion.floor.id);
+    if (!command) return;
+    useHistoryStore.getState().executeCommand(command);
+    setDeleteFloorId(null);
+    toast.success(`Deleted ${floorDeletion.floor.name}. Use Undo to restore it.`);
+  };
 
   const openFloorCreation = () => {
     setCreationBaseFloorId(activeFloor?.id ?? project.floors[0]?.id ?? "");
@@ -577,6 +591,17 @@ export function TopToolbar({
                 <Plus className="h-3.5 w-3.5" />
                 Add floor
               </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={project.floors.length <= 1}
+                onSelect={() => setDeleteFloorId(activeFloor.id)}
+                className="text-red-700 focus:bg-red-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete floor…
+              </DropdownMenuItem>
+              {project.floors.length <= 1 && (
+                <p className="px-2.5 py-1 text-2xs text-slate-500">Keep at least one floor.</p>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -850,6 +875,29 @@ export function TopToolbar({
         )}
         <AccountControls />
       </div>
+
+      <Dialog open={Boolean(floorDeletion)} onOpenChange={(open) => { if (!open) setDeleteFloorId(null); }}>
+        {floorDeletion && (
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="break-words">Delete {floorDeletion.floor.name}?</DialogTitle>
+              <DialogDescription className="break-words">
+                {floorDeletion.objectCount > 0
+                  ? `This removes the floor and its ${floorDeletion.objectCount} ${floorDeletion.objectCount === 1 ? "object" : "objects"}.`
+                  : "This removes the selected floor."}
+                {floorDeletion.linkedStairCount > 0 && ` It also removes ${floorDeletion.linkedStairCount} linked ${floorDeletion.linkedStairCount === 1 ? "staircase" : "staircases"} on other floors.`}
+                {floorDeletion.affectsStack && " Floors above move down."}
+                {floorDeletion.affectsInheritedSlabs && " Slabs inherited from this floor may change."}
+                {" You can undo this in the editor."}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setDeleteFloorId(null)}>Cancel</Button>
+              <Button variant="destructive" size="sm" onClick={confirmFloorDeletion}>Delete floor</Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
 
       <Dialog open={floorCreationOpen} onOpenChange={setFloorCreationOpen}>
         <DialogContent className="max-w-lg">

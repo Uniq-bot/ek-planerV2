@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { getWallTextureById } from "@/lib/wallTextures/catalog";
 import { Arrow, Circle, Group, Line, Rect, Text } from "react-konva";
 import type { StructureObject } from "@/types/objects";
 import { stairFootprintLocal } from "@/lib/floors/stairGeometry";
@@ -8,6 +10,44 @@ interface StructureNodeProps {
   obj: StructureObject;
   scale: number;
   isSelected: boolean;
+}
+
+function ColumnNode({ obj, stroke, strokeWidth, scale }: {
+  obj: StructureObject; stroke: string; strokeWidth: number; scale: number;
+}) {
+  const finish = obj.columnFinish;
+  const url = getWallTextureById(finish?.textureAssetId)?.previewUrl;
+  const [loaded, setLoaded] = useState<{ url: string; image: HTMLImageElement } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    const image = new window.Image();
+    image.onload = () => setLoaded({ url, image });
+    image.src = url;
+    return () => { image.onload = null; };
+  }, [url]);
+  const image = loaded && loaded.url === url ? loaded.image : undefined;
+  const round = obj.columnShape === "round";
+  const r = Math.min(obj.width, obj.depth) / 2;
+  const hw = round ? r * 0.7 : obj.width / 2;
+  const hd = round ? r * 0.7 : obj.depth / 2;
+  const props = {
+    fill: finish?.colorTint ?? obj.fillColor ?? "#94A3B8",
+    fillPriority: image ? "pattern" as const : "color" as const,
+    fillPatternImage: image,
+    fillPatternRepeat: "repeat" as const,
+    fillPatternScale: image && finish
+      ? { x: finish.scaleX * 1000 / image.naturalWidth, y: finish.scaleY * 1000 / image.naturalHeight } : undefined,
+    stroke,
+    strokeWidth,
+  };
+  return (
+    <Group>
+      {round ? <Circle radius={r} {...props} /> :
+        <Rect x={-hw} y={-hd} width={obj.width} height={obj.depth} {...props} />}
+      <Line points={[-hw, -hd, hw, hd]} stroke="#1E293B" strokeWidth={0.9 / scale} listening={false} />
+      <Line points={[-hw, hd, hw, -hd]} stroke="#1E293B" strokeWidth={0.9 / scale} listening={false} />
+    </Group>
+  );
 }
 
 export function StructureNode({ obj, scale, isSelected }: StructureNodeProps) {
@@ -54,38 +94,7 @@ export function StructureNode({ obj, scale, isSelected }: StructureNodeProps) {
   }
 
   if (obj.type === "column") {
-    if (obj.columnShape === "round") {
-      const r = Math.min(hw, hd);
-      return (
-        <Group>
-          <Circle
-            x={0}
-            y={0}
-            radius={r}
-            fill={obj.fillColor ?? "#94A3B8"}
-            stroke={stroke}
-            strokeWidth={sw}
-          />
-          <Line points={[-r * 0.7, -r * 0.7, r * 0.7, r * 0.7]} stroke="#1E293B" strokeWidth={0.9 / scale} />
-          <Line points={[-r * 0.7, r * 0.7, r * 0.7, -r * 0.7]} stroke="#1E293B" strokeWidth={0.9 / scale} />
-        </Group>
-      );
-    }
-    return (
-      <Group>
-        <Rect
-          x={-hw}
-          y={-hd}
-          width={obj.width}
-          height={obj.depth}
-          fill={obj.fillColor ?? "#94A3B8"}
-          stroke={stroke}
-          strokeWidth={sw}
-        />
-        <Line points={[-hw, -hd, hw, hd]} stroke="#1E293B" strokeWidth={0.9 / scale} />
-        <Line points={[-hw, hd, hw, -hd]} stroke="#1E293B" strokeWidth={0.9 / scale} />
-      </Group>
-    );
+    return <ColumnNode obj={obj} stroke={stroke} strokeWidth={sw} scale={scale} />;
   }
 
   if (obj.type === "stairs") {

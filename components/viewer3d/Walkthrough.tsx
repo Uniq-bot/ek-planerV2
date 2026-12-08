@@ -4,32 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, Footprints, Layers, Mouse, Trash2 } from "lucide-react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Euler, Raycaster, Vector2, Vector3 } from "three";
+import { resolveWalkInputFrame, WALK_KEYS, type WalkInput } from "@/lib/3d/walkInput";
 import { walkSelectionId } from "@/lib/3d/walkSelection";
 import { WALK_EYE_HEIGHT_MM, moveWalkWorld, type WalkPosition, type WalkWorld } from "@/lib/3d/walkthrough";
 import type { ProjectFloor } from "@/types/project";
-
-export function createWalkInput() {
-  const keys = new Set<string>();
-  let dx = 0, dy = 0, pick = false;
-  let wake: (() => void) | undefined;
-  return {
-    setWake: (next?: () => void) => { wake = next; },
-    press: (key: string) => { keys.add(key); wake?.(); },
-    release: (key: string) => { keys.delete(key); },
-    look: (x: number, y: number) => { dx += x; dy += y; wake?.(); },
-    pick: () => { pick = true; wake?.(); },
-    read: () => {
-      const frame = { keys, dx, dy, pick };
-      dx = dy = 0;
-      pick = false;
-      return frame;
-    },
-    clear: () => { keys.clear(); dx = dy = 0; pick = false; },
-  };
-}
-type WalkInput = ReturnType<typeof createWalkInput>;
-
-const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD",  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 
 export function WalkthroughCamera({ world, spawn, spawnKey, input, onFloorReached, onAim, onPick }: {
   world: WalkWorld;
@@ -80,22 +58,16 @@ export function WalkthroughCamera({ world, spawn, spawnKey, input, onFloorReache
   }, [camera, invalidate, spawn, spawnKey]);
 
   useFrame(({ scene }, delta) => {
-    const { keys, dx, dy, pick } = input.read();
+    const frame = input.read();
     const facing = orientation.current;
-    const dt = Math.min(delta, 0.05);
-    if (dx || dy) {
-      facing.y -= dx * 0.0027;
-      facing.x = Math.max(-1.47, Math.min(1.47, facing.x - dy * 0.0027));
+    const motion = resolveWalkInputFrame(frame, facing.y, facing.x, delta);
+    if (frame.dx || frame.dy) {
+      facing.set(motion.pitch, motion.yaw, 0);
       camera.quaternion.setFromEuler(facing);
     }
-    const forward = Number(keys.has("KeyW") || keys.has("ArrowUp")) - Number(keys.has("KeyS") || keys.has("ArrowDown"));
-    const right = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft"));
-    if (forward || right) {
-      const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 3100 : 1700;
-      const stride = speed * dt / Math.hypot(forward, right);
-      const c = Math.cos(facing.y), s = Math.sin(facing.y);
+    if (motion.moving) {
       const lastFloor = position.current.floorId;
-      position.current = moveWalkWorld(world, position.current, (right * c - forward * s) * stride, (right * s + forward * c) * stride);
+      position.current = moveWalkWorld(world, position.current, motion.xMm, motion.yMm);
       if (position.current.floorId !== lastFloor) onFloorReached(position.current.floorId);
       invalidate();
     }
@@ -112,7 +84,7 @@ export function WalkthroughCamera({ world, spawn, spawnKey, input, onFloorReache
       lastAim.current = aimed;
       onAim(aimed);
     }
-    if (pick) onPick(aimed);
+    if (frame.pick) onPick(aimed);
   });
 
   return null;
@@ -130,13 +102,14 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; distance: number } | null>(null);
+  const lastPointer = useRef<{ id: number; x: number; y: number } | null>(null);
   const [mouseLocked, setMouseLocked] = useState(false);
   const [lockUnavailable, setLockUnavailable] = useState(false);
 
   useEffect(() => {
     const target = surface.current;
     target?.focus({ preventScroll: true });
-    const clear = () => { input.clear(); drag.current = null; };
+    const clear = () => { input.clear(); drag.current = null; lastPointer.current = null; };
     const down = (event: KeyboardEvent) => {
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && (focused.isContentEditable ||
@@ -149,18 +122,23 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
         else onExit();
         return;
       }
-      if ((!locked && focused !== target) || !MOVE_KEYS.has(event.code)) return;
+      if ((!locked && focused !== target) || !WALK_KEYS.has(event.code)) return;
       event.preventDefault();
       input.press(event.code);
     };
     const up = (event: KeyboardEvent) => { input.release(event.code); };
     const move = (event: MouseEvent) => {
-      if (document.pointerLockElement === target) input.look(event.movementX, event.movementY);
+      if (document.pointerLockElement !== target) return;
+      const { movementX, movementY } = event;
+      if (drag.current) drag.current.distance += Math.abs(movementX) + Math.abs(movementY);
+      input.look(movementX, movementY);
     };
     const lockChanged = () => {
       const locked = document.pointerLockElement === target;
       setMouseLocked(locked);
-      if (!locked) clear();
+      lastPointer.current = null;
+      if (locked) setLockUnavailable(false);
+      else clear();
     };
     const lockFailed = () => setLockUnavailable(true);
     window.addEventListener("keydown", down, true);
@@ -193,23 +171,29 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
     <div className="pointer-events-none absolute inset-0 z-40">
       <div ref={surface} tabIndex={0} role="region" aria-label="First-person walkthrough controls"
         className="pointer-events-auto absolute inset-0 cursor-grab touch-none outline-none active:cursor-grabbing"
-        onBlur={input.clear}
+        onBlur={() => { input.clear(); lastPointer.current = null; }}
+        onPointerLeave={() => { if (!drag.current) lastPointer.current = null; }}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.focus({ preventScroll: true });
           drag.current = { id: event.pointerId, distance: 0 };
+          lastPointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
           if (document.pointerLockElement !== event.currentTarget) {
             event.currentTarget.setPointerCapture(event.pointerId);
           }
         }}
         onPointerMove={(event) => {
+          if (document.pointerLockElement === event.currentTarget) return;
+          const previous = lastPointer.current;
+          lastPointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
           const press = drag.current;
-          if (document.pointerLockElement !== event.currentTarget && press?.id === event.pointerId) {
-            const dx = event.movementX;
-            const dy = event.movementY;
-            press.distance += Math.abs(dx) + Math.abs(dy);
-            input.look(dx, dy);
-          }
+          const dragging = press?.id === event.pointerId;
+          if (!previous || previous.id !== event.pointerId) return;
+          if (!dragging && (event.pointerType !== "mouse" || !input.isMoving())) return;
+          const dx = event.clientX - previous.x;
+          const dy = event.clientY - previous.y;
+          if (dragging) press.distance += Math.abs(dx) + Math.abs(dy);
+          input.look(dx, dy);
         }}
         onPointerUp={(event) => {
           const press = drag.current;
@@ -217,8 +201,8 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
           drag.current = null;
           if (press.distance <= 4) input.pick();
         }}
-        onLostPointerCapture={() => { drag.current = null; }}
-        onPointerCancel={() => { drag.current = null; }}
+        onLostPointerCapture={() => { drag.current = null; lastPointer.current = null; }}
+        onPointerCancel={() => { drag.current = null; lastPointer.current = null; }}
       />
       <span aria-hidden="true" className={`absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-slate-800/60 ${aimed ? "bg-sky-300" : "bg-white"}`} />
       {aimed && (
@@ -275,7 +259,9 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
             </div>
           )}
           <p className="px-1 text-2xs text-slate-600">
-            WASD or arrows to walk · {mouseLocked ? "Move mouse to look · Esc to unlock" : "Drag to look"}
+            WASD or arrows to walk · Hold Shift to sprint
+            <br />
+            {mouseLocked ? "Move mouse to look · Esc to unlock" : "Move mouse while walking, or drag to look"}
           </p>
         </div>
       </div>

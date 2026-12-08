@@ -164,7 +164,7 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         id: "column",
         name: "Column",
         category: "structure",
-        description: "Place a structural column",
+        description: "Place a vertical pillar",
         interaction: "stamp",
       },
       {

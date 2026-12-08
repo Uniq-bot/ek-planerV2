@@ -15,7 +15,7 @@ import {
   getFloorElevationFromWallTop,
   insertFloorAbove,
   normalizeFloorStack,
-  recalculateFloorElevations,
+  syncFloorElevationsToWalls,
   type FloorCreationMode,
 } from "@/lib/floors/floorStacking";
 import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
@@ -63,6 +63,14 @@ function normalizePlanObject(obj: PlanObject): PlanObject {
   return isWallObject(obj) ? syncWallGeometryFields(obj) : obj;
 }
 
+function syncFloorGeometry(objects: PlanObject[], floors: ProjectFloor[], activeFloorId: string) {
+  const stackedFloors = syncFloorElevationsToWalls(floors, objects, activeFloorId);
+  return {
+    floors: stackedFloors,
+    objects: syncStaircaseOpenings(objects, stackedFloors, activeFloorId),
+  };
+}
+
 function normalizeProjectData(project: ProjectData): ProjectData {
   const floors = normalizeFloorStack(project.floors, project.settings.defaultWallHeightMm);
   const floorIds = new Set(floors.map((floor) => floor.id));
@@ -79,8 +87,7 @@ function normalizeProjectData(project: ProjectData): ProjectData {
   return {
     ...project,
     activeFloorId,
-    floors,
-    objects: syncStaircaseOpenings(project.objects.map((obj) => {
+    ...syncFloorGeometry(project.objects.map((obj) => {
       const hostedFloorId = isOpeningObject(obj) && obj.hostWallId
         ? wallFloorById.get(obj.hostWallId)
         : undefined;
@@ -221,8 +228,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     set((state) => ({
       project: {
         ...state.project,
-        floors,
-        objects: syncStaircaseOpenings(
+        ...syncFloorGeometry(
           [...state.project.objects, ...copiedObjects],
           floors,
           nextFloorId
@@ -344,7 +350,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         project: {
           ...state.project,
           updatedAt: new Date().toISOString(),
-          objects: syncStaircaseOpenings(
+          ...syncFloorGeometry(
             [...state.project.objects, ...toAdd],
             state.project.floors,
             state.project.activeFloorId
@@ -363,7 +369,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       project: {
         ...state.project,
         updatedAt: new Date().toISOString(),
-        objects: syncStaircaseOpenings(
+        ...syncFloorGeometry(
           state.project.objects.filter((o) => !idSet.has(o.id)),
           state.project.floors,
           state.project.activeFloorId
@@ -381,7 +387,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       project: {
         ...state.project,
         updatedAt: new Date().toISOString(),
-        objects: syncStaircaseOpenings(state.project.objects.map((obj) => {
+        ...syncFloorGeometry(state.project.objects.map((obj) => {
           const patch = patchMap.get(obj.id);
           if (!patch) return obj;
           if (isWallObject(obj)) {
@@ -402,7 +408,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       project: {
         ...state.project,
         updatedAt: new Date().toISOString(),
-        objects: syncStaircaseOpenings(objects.map((obj) => normalizePlanObject({
+        ...syncFloorGeometry(objects.map((obj) => normalizePlanObject({
           ...obj,
           floorId: obj.floorId ?? state.project.activeFloorId,
         } as PlanObject)), state.project.floors, state.project.activeFloorId),
@@ -440,15 +446,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   patchFloor: (floorId, patch) => {
     set((state) => {
-      const floors = recalculateFloorElevations(state.project.floors.map((floor) =>
+      const floors = state.project.floors.map((floor) =>
         floor.id === floorId ? { ...floor, ...patch } : floor
-      ));
+      );
       return {
         project: {
           ...state.project,
           updatedAt: new Date().toISOString(),
-          floors,
-          objects: syncStaircaseOpenings(
+          ...syncFloorGeometry(
             state.project.objects,
             floors,
             state.project.activeFloorId

@@ -119,3 +119,15 @@ describe("wall topology used by the 3D wall generator", () => {
     expect(topology.get(nearby.id)!.subSegments[0].startConnected).toBe(false);
   });
 });
+
+test("precise ends preserve a deliberate near miss but still join exact corners", () => {
+  const horizontal = wall("horizontal", 0, 0, 1000, 0);
+  const near = { ...wall("vertical", 500, 510, 1000, 90), preciseWallEnds: true };
+  const free = segmentsByWall([horizontal, near]);
+  expect(free.get("vertical")!.subSegments[0]).toMatchObject({
+    start: { x: 500, y: 10 }, startConnected: false,
+  });
+  expect(free.get("horizontal")!.subSegments[0].endConnected).toBe(false);
+  const joined = segmentsByWall([horizontal, { ...near, y: 500 }]);
+  expect(joined.get("vertical")!.subSegments[0].startConnected).toBe(true);
+});

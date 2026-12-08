@@ -226,6 +226,7 @@ export interface SceneStructure {
   heightMm: number;
   rotationRad: number;
   columnShape?: StructureObject["columnShape"];
+  columnFinish?: StructureObject["columnFinish"];
   stepCount?: number;
   stairDirection?: StructureObject["stairDirection"];
   stairShape?: StructureObject["stairShape"];
@@ -659,6 +660,7 @@ export function deriveSceneModel({
     if (roomsOnFloor.some((room) => room.floorSurfaceEnabled === true || includeRoomOutlines)) {
       return true;
     }
+    if (floor?.autoWallLoopFloors === false) return false;
     const walls = floorObjects.filter(isWallObject).filter(isValidWall);
     const topology = computeWallTopology(walls);
     const assignments = assignWallLoopFootprints(roomsOnFloor, topology.loops.map((loop) => loop.innerPolygon));
@@ -814,6 +816,7 @@ export function deriveSceneModel({
     }
 
     const wallTopology = computeWallTopology(walls);
+    const automaticFloorLoops = floor.autoWallLoopFloors === false ? [] : wallTopology.loops;
     for (let index = rooms.length - 1; index >= 0; index -= 1) {
       const room = rooms[index];
       if (!room.manualFloor || !room.floorSurfaceEnabled) continue;
@@ -824,7 +827,7 @@ export function deriveSceneModel({
         !isPolygonContained(roomFootprint, roomCorners(candidate)) &&
         !isPolygonContained(roomCorners(candidate), roomFootprint)
       );
-      const partiallyOverlapsLoop = wallTopology.loops.some((loop) =>
+      const partiallyOverlapsLoop = automaticFloorLoops.some((loop) =>
         polygonsOverlap(roomFootprint, loop.innerPolygon) &&
         !isPolygonContained(roomFootprint, loop.innerPolygon) &&
         !isPolygonContained(loop.innerPolygon, roomFootprint)
@@ -855,7 +858,7 @@ export function deriveSceneModel({
         continue;
       }
 
-      const loopParents = wallTopology.loops
+      const loopParents = automaticFloorLoops
         .map((loop) => ({ id: `${floor.id}:${loop.id}`, points: loop.innerPolygon }))
         .filter((loop) => Math.abs(region.elevationMm) <= 1 &&
           Math.abs(signedPolygonArea(loop.points)) > regionArea &&
@@ -867,12 +870,12 @@ export function deriveSceneModel({
     }
     const roomLoopAssignments = assignWallLoopFootprints(
       rooms,
-      wallTopology.loops.map((loop) => loop.innerPolygon)
+      automaticFloorLoops.map((loop) => loop.innerPolygon)
     );
     const matchedWallLoopIndexes = new Set(
       [...roomLoopAssignments.values()].map((assignment) => assignment.loopIndex)
     );
-    const hasUnclaimedLoopSurface = wallTopology.loops.some((loop, loopIndex) =>
+    const hasUnclaimedLoopSurface = automaticFloorLoops.some((loop, loopIndex) =>
       !matchedWallLoopIndexes.has(loopIndex) && !rooms.some((room) =>
         roomCoversLoop(room, loop.innerPolygon) || polygonsOverlap(roomCorners(room), loop.innerPolygon)
       )
@@ -1013,7 +1016,7 @@ export function deriveSceneModel({
       hasSlabAbove: floorsWithVisibleSlabAbove.has(floor.id),
     })));
 
-    loopFloors.push(...wallTopology.loops
+    loopFloors.push(...automaticFloorLoops
       .filter((loop, loopIndex) => {
         if (matchedWallLoopIndexes.has(loopIndex)) return false;
         const loopFloorId = `${floor.id}:${loop.id}`;
@@ -1095,6 +1098,7 @@ export function deriveSceneModel({
         heightMm: stairHeightMm,
         rotationRad: degToRad(obj.rotation),
         columnShape: obj.columnShape,
+        columnFinish: obj.type === "column" && obj.columnFinish ? { ...obj.columnFinish } : undefined,
         stepCount: obj.stepCount,
         stairDirection: obj.stairDirection,
         stairShape: obj.stairShape,
@@ -1308,7 +1312,7 @@ export function deriveSceneModel({
       );
       addCeiling(slab.id, points, slab.insetMm, slab.floorElevationMm - slab.thicknessMm, slab.finishRegions);
     }
-    if (ceilingSurfaces.length === before) {
+    if (ceilingSurfaces.length === before && upper.autoWallLoopFloors !== false) {
       // A deliberately blank upper level has no structural footprint yet.
       // Preview only the finish over the enclosed spaces beneath it.
       for (const room of sceneRooms.filter((room) => room.floorId === below.id && !room.manualFloor)) {

@@ -31,6 +31,8 @@ export interface ProjectFloor {
   parentFloorId?: string;
   /** Optional source floor whose room/wall footprint drives a slab-only level. */
   slabSourceFloorId?: string;
+  /** Closed wall outlines create floors unless disabled for this storey. */
+  autoWallLoopFloors?: boolean;
 }
 
 /** New floor datums align with the default wall top. */
