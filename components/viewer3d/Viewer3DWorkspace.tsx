@@ -87,6 +87,8 @@ interface CameraTransition {
 type Vec3Tuple = [number, number, number];
 type TransformMode = "translate" | "rotate" | "scale";
 
+const MIN_VIEWER_LOADING_MS = 1000;
+
 function SceneLoadingSignal({ onReady }: { onReady: (ready: boolean) => void }) {
   useEffect(() => { onReady(false); }, [onReady]);
   return null;
@@ -815,9 +817,15 @@ export function Viewer3DWorkspace() {
   const study = savedStudy ?? initialStudy;
   const realSun = useMemo(() => getStudySun(study), [study]);
   const [sceneReady, setSceneReady] = useState(false);
+  const [minimumLoadingElapsed, setMinimumLoadingElapsed] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMinimumLoadingElapsed(true), MIN_VIEWER_LOADING_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const hydrated = useProjectStore((state) => state.hydrated);
+  const viewerReady = hydrated && sceneReady && minimumLoadingElapsed;
   const compassRoseRef = useRef<HTMLDivElement | null>(null);
   const projectId = useProjectStore((state) => state.project.id);
-  const hydrated = useProjectStore((state) => state.hydrated);
   const objects = useProjectStore((state) => state.project.objects);
   const layers = useProjectStore((state) => state.project.layers);
   const floors = useProjectStore((state) => state.project.floors);
@@ -1246,7 +1254,7 @@ export function Viewer3DWorkspace() {
     <section
       aria-label="3D interior viewer"
       data-testid="viewport-3d"
-      aria-busy={!sceneReady || !hydrated}
+      aria-busy={!viewerReady}
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#F4F6F8]"
     >
       <Canvas
@@ -1318,7 +1326,7 @@ export function Viewer3DWorkspace() {
           />
         </Suspense>
       </Canvas>
-      {(!sceneReady || !hydrated) && <ViewerLoading />}
+      {!viewerReady && <ViewerLoading />}
 
       {!walking && <CompassOverlay
         roseRef={compassRoseRef}
@@ -1432,7 +1440,7 @@ export function Viewer3DWorkspace() {
         </DropdownMenu>
       </div>
 
-      <CameraDock preset={command.preset} ready={hydrated && sceneReady} walkButtonRef={walkButtonRef}
+      <CameraDock preset={command.preset} ready={viewerReady} walkButtonRef={walkButtonRef}
         onPreset={selectPreset} onWalk={startWalkthrough} />
 
       {studyOpen && <SunStudyPanel

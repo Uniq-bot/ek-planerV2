@@ -3,8 +3,8 @@ import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { downloadFurnitureModel } from "@/lib/furniture/modelCache";
+import { createModelReader } from "@/lib/3d/assets/modelReadiness";
 
-const parsedModels = new Map<string, Promise<GLTF>>();
 const dracoLoader = new DRACOLoader().setDecoderPath("/draco/");
 
 async function parseFurnitureModel(path: string): Promise<GLTF> {
@@ -33,15 +33,8 @@ async function parseFurnitureModel(path: string): Promise<GLTF> {
   }
 }
 
-/** Instances share one decoded model, while the source files persist in the browser cache. */
-export function getFurnitureModel(path: string): Promise<GLTF> {
-  let model = parsedModels.get(path);
-  if (!model) {
-    model = parseFurnitureModel(path).catch((error: unknown) => {
-      parsedModels.delete(path);
-      throw error;
-    });
-    parsedModels.set(path, model);
-  }
-  return model;
-}
+/** Instances and repeated visits share decoded models; source files remain browser-cached. */
+export const readFurnitureModels = createModelReader(
+  async (path) => (await parseFurnitureModel(path)).scene,
+  (path, error) => console.warn(`Could not load furniture asset "${path}"; using placeholder geometry.`, error),
+);
