@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState, type SyntheticEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import Image from "next/image";
-import { Armchair, Bath, BedDouble, CookingPot, Lamp, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
+import { Armchair, Bath, BedDouble, CookingPot, Lamp, LoaderCircle, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
 import type { FurnitureCategory } from "@/types/objects";
+import { downloadFurnitureModel, type ModelProgress } from "@/lib/furniture/modelCache";
+import type { FurnitureAsset } from "@/lib/3d/assets/furnitureAssetTypes";
 import { formatLength } from "@/lib/measurements/units";
 import { furnitureLibrary, getFurnitureLibraryCategories } from "@/lib/furniture/library";
 import { useEditorStore } from "@/store/editorStore";
@@ -53,6 +55,9 @@ function revealPreviewFallback(event: SyntheticEvent<HTMLImageElement>) {
 export function FurnitureTools({ compact = false }: { compact?: boolean }) {
   const [categoryFilter, setCategoryFilter] = useState<FurnitureCategory | "all">("all");
   const [search, setSearch] = useState("");
+  const [download, setDownload] = useState<{ id: string; progress?: ModelProgress; failed?: boolean } | null>(null);
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, []);
   const activeTool = useEditorStore((state) => state.activeTool);
   const selectedAssetId = useEditorStore((state) => state.selectedFurnitureAssetId);
   const unit = useProjectStore((state) => state.project.settings.unit);
@@ -68,36 +73,63 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
     });
   }, [categoryFilter, search]);
 
-  const selectAsset = (assetId: string) => {
-    useEditorStore.getState().setSelectedFurnitureAssetId(assetId);
-    useEditorStore.getState().setActiveTool("furniture-asset");
+  const selectAsset = async (asset: FurnitureAsset) => {
+    if (download?.id === asset.id && !download.failed) return;
+    const ticket = ++request.current;
+    const editor = useEditorStore.getState();
+    if (editor.activeTool === "furniture-asset") editor.setActiveTool("select");
+    const start = useEditorStore.getState();
+    setDownload({ id: asset.id });
+    try {
+      await downloadFurnitureModel(asset.modelPath, (progress) => {
+        if (ticket === request.current) setDownload({ id: asset.id, progress });
+      }, false);
+    } catch {
+      if (ticket === request.current) setDownload({ id: asset.id, failed: true });
+      return;
+    }
+    if (ticket !== request.current) return;
+    setDownload(null);
+    const current = useEditorStore.getState();
+    if (current.toolPanel !== start.toolPanel || current.activeTool !== start.activeTool) return;
+    current.setSelectedFurnitureAssetId(asset.id);
+    current.setActiveTool("furniture-asset");
   };
+
+  const downloadingText = download?.progress && download.progress.total > 1
+    ? `Downloading ${download.progress.loaded}/${download.progress.total} files`
+    : "Downloading…";
+
+  const status = download && <p role="status" className="px-2 text-xs text-slate-600">{download.failed ? "Download failed. Select the model to retry." : downloadingText}</p>;
 
   if (compact) {
     return (
       <div className="flex flex-col items-center gap-1 border-b border-slate-100 py-1.5" aria-label="Furniture library">
         {furnitureLibrary.map((asset) => {
           const Icon = CATEGORY_ICONS[asset.category] ?? Armchair;
+          const isDownloading = download?.id === asset.id && !download.failed;
           const isActive = activeTool === "furniture-asset" && selectedAssetId === asset.id;
           return (
             <button
               key={asset.id}
               type="button"
-              aria-label={`Select ${asset.name}`}
+              aria-label={`Add ${asset.name}`}
               title={`${asset.name} · ${CATEGORY_LABELS[asset.category]}`}
-              onClick={() => selectAsset(asset.id)}
+              onClick={() => void selectAsset(asset)}
+              aria-busy={isDownloading}
               className={cn(
                 "flex h-9 w-9 items-center justify-center overflow-hidden rounded-md border cursor-pointer",
                 isActive ? "border-blue-500 bg-blue-50 ring-1 ring-blue-200" : "border-slate-200 bg-white hover:bg-slate-50"
               )}
             >
               <span className="relative flex h-full w-full items-center justify-center">
-                <Image src={asset.thumbnail} alt="" width={36} height={36} unoptimized onError={revealPreviewFallback} className="h-full w-full object-contain" />
+                {isDownloading ? <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" /> : <Image src={asset.thumbnail} alt="" width={36} height={36} unoptimized onError={revealPreviewFallback} className="h-full w-full object-contain" />}
                 <Icon data-preview-fallback className="hidden h-4 w-4 text-slate-500" />
               </span>
             </button>
           );
         })}
+        {status}
       </div>
     );
   }
@@ -151,6 +183,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
       <div className="mt-1 flex flex-col gap-1 px-2">
         {visibleAssets.map((asset) => {
           const Icon = CATEGORY_ICONS[asset.category] ?? Armchair;
+          const isDownloading = download?.id === asset.id && !download.failed;
           const isActive = activeTool === "furniture-asset" && selectedAssetId === asset.id;
           return (
             <button
@@ -158,7 +191,9 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
               type="button"
               data-testid={`furniture-asset-${asset.id}`}
               aria-pressed={isActive}
-              onClick={() => selectAsset(asset.id)}
+              aria-label={`Add ${asset.name}`}
+              onClick={() => void selectAsset(asset)}
+              aria-busy={isDownloading}
               className={cn(
                 "flex min-h-[62px] w-full items-center gap-2 rounded-md border p-1.5 text-left transition-colors cursor-pointer",
                 isActive ? "border-blue-300 bg-blue-50 ring-1 ring-blue-200" : "border-transparent hover:border-slate-200 hover:bg-slate-50"
@@ -182,6 +217,9 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
                   {CATEGORY_LABELS[asset.category]} · {formatDimensions(asset.defaultDimensionsMm, unit)}
                 </span>
               </span>
+              <span className="shrink-0 text-2xs font-medium text-blue-700" aria-hidden="true">
+                {isDownloading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : isActive ? "Place" : download?.id === asset.id && download.failed ? "Retry" : "Add"}
+              </span>
             </button>
           );
         })}
@@ -189,6 +227,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
           <p className="px-2 py-4 text-center text-xs text-slate-500">No matching furniture models.</p>
         )}
       </div>
+      {status}
       <details className="mx-3 mt-2 text-2xs text-slate-500">
         <summary className="cursor-pointer">3D model credits</summary>
         <ul className="mt-1 space-y-1 pl-4">

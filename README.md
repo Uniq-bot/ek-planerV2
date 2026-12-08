@@ -24,6 +24,15 @@ your Blender executable). Rebuild the optional Garden Shade Tree GLB with
 `node scripts/build-garden-tree-model.mjs`. Pass asset IDs to the thumbnail script to refresh just those cards. The generated WebP files
 are checked in; Blender is not needed to run the editor.
 
+Furniture and outdoor models are served from `public/models/`. Browsing Furnish only loads
+thumbnails. **Add** fetches the selected model and its textures/buffers before placement.
+The 3D viewer fetches only the models referenced by the visible plan and reuses files from
+browser Cache Storage when available. Plans still store model IDs rather than file bytes.
+
+Run `npm run models:manifest` after changing model files if the dev server is already running.
+It is also run at normal dev/build startup. The generated manifest versions each model package
+independently so changed files are downloaded without invalidating the rest of the catalog.
+
 ### Auth notes
 
 - `/api/auth` uses Next.js Route Handlers, Prisma, and PostgreSQL. It returns the current account via GET and handles sign-up, sign-in, and sign-out via POST.

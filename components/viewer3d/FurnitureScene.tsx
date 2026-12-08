@@ -1,16 +1,14 @@
 "use client";
 
-import { Component, useMemo, type ReactNode } from "react";
-import { useGLTF } from "@react-three/drei";
-import { Box3, Mesh } from "three";
+import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Box3, Mesh, type Group } from "three";
 import type { FurnitureObject } from "@/types/objects";
 import type { SceneFurniture } from "@/lib/3d/sceneModel";
 import { computeFurnitureModelFit } from "@/lib/3d/assets/furnitureModelFit";
 import { resolveFurnitureAsset } from "@/lib/3d/assets/furnitureAssetResolver";
 import type { FurnitureAsset } from "@/lib/3d/assets/furnitureAssetTypes";
 
-// Keep compressed GLTF decoding local so optimized assets do not depend on a CDN.
-useGLTF.setDecoderPath("/draco/");
+import { getFurnitureModel } from "./loadFurnitureModel";
 
 const FURNITURE_FINISH: Record<FurnitureObject["material"], { roughness: number; metalness: number }> = {
   fabric: { roughness: 0.96, metalness: 0 },
@@ -129,12 +127,12 @@ function FurniturePlaceholder({ item }: { item: SceneFurniture }) {
   );
 }
 
-function LoadedFurnitureAsset({ item, asset, emitFixtureLight }: {
+function LoadedFurnitureAsset({ item, asset, scene, emitFixtureLight }: {
   item: SceneFurniture;
   asset: FurnitureAsset;
+  scene: Group;
   emitFixtureLight: boolean;
 }) {
-  const { scene } = useGLTF(asset.modelPath, "/draco/", true);
   const { widthMm, heightMm, depthMm } = item;
   const fitted = useMemo(() => {
     const model = scene.clone(true);
@@ -209,12 +207,32 @@ class FurnitureAssetErrorBoundary extends Component<
   }
 }
 
+function DownloadedFurnitureAsset({ item, asset, emitFixtureLight }: {
+  item: SceneFurniture;
+  asset: FurnitureAsset;
+  emitFixtureLight: boolean;
+}) {
+  const [scene, setScene] = useState<Group | null>(null);
+  const path = asset.modelPath;
+  useEffect(() => {
+    let mounted = true;
+    void getFurnitureModel(path).then(({ scene }) => {
+      if (mounted) setScene(scene);
+    }, (error: unknown) => {
+      if (mounted) console.warn(`Could not load furniture asset "${path}"; using placeholder geometry.`, error);
+    });
+    return () => { mounted = false; };
+  }, [path]);
+  if (!scene) return <FurniturePlaceholder item={item} />;
+  return <LoadedFurnitureAsset item={item} asset={asset} scene={scene} emitFixtureLight={emitFixtureLight} />;
+}
+
 function FurnitureItem({ item, emitFixtureLight }: { item: SceneFurniture; emitFixtureLight: boolean }) {
   const asset = resolveFurnitureAsset(item);
   if (!asset) return <FurniturePlaceholder item={item} />;
   return (
-    <FurnitureAssetErrorBoundary key={`${item.id}:${asset.id}`} item={item}>
-      <LoadedFurnitureAsset item={item} asset={asset} emitFixtureLight={emitFixtureLight} />
+    <FurnitureAssetErrorBoundary key={asset.modelPath} item={item}>
+      <DownloadedFurnitureAsset item={item} asset={asset} emitFixtureLight={emitFixtureLight} />
     </FurnitureAssetErrorBoundary>
   );
 }

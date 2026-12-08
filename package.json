@@ -4,9 +4,10 @@
   "private": true,
   "scripts": {
     "test": "jest",
-    "predev": "node scripts/build-wall-texture-manifest.mjs && node scripts/build-floor-texture-manifest.mjs",
+    "models:manifest": "node scripts/build-furniture-model-manifest.mjs",
+    "predev": "npm run models:manifest && node scripts/build-wall-texture-manifest.mjs && node scripts/build-floor-texture-manifest.mjs",
     "dev": "next dev",
-    "prebuild": "npm run db:generate && node scripts/build-wall-texture-manifest.mjs && node scripts/build-floor-texture-manifest.mjs",
+    "prebuild": "npm run models:manifest && npm run db:generate && node scripts/build-wall-texture-manifest.mjs && node scripts/build-floor-texture-manifest.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

@@ -1,0 +1,319 @@
+{
+  "/models/furniture/bed/scene.gltf": {
+    "version": "706395eab6cb24f6d9bc",
+    "resources": [
+      "/models/furniture/bed/scene.bin",
+      "/models/furniture/bed/textures/Bed_Blanket_baseColor.jpeg",
+      "/models/furniture/bed/textures/Bed_Blanket_metallicRoughness.png",
+      "/models/furniture/bed/textures/Bed_Blanket_normal.png",
+      "/models/furniture/bed/textures/Bed_DW_baseColor.jpeg",
+      "/models/furniture/bed/textures/Bed_DW_metallicRoughness.png",
+      "/models/furniture/bed/textures/Bed_DW_normal.png",
+      "/models/furniture/bed/textures/M_Mattress_baseColor.jpeg",
+      "/models/furniture/bed/textures/M_Mattress_metallicRoughness.png",
+      "/models/furniture/bed/textures/M_Mattress_normal.png",
+      "/models/furniture/bed/textures/material_4_baseColor.jpeg",
+      "/models/furniture/bed/textures/material_4_metallicRoughness.png",
+      "/models/furniture/bed/textures/material_4_normal.png",
+      "/models/furniture/bed/textures/material_baseColor.jpeg",
+      "/models/furniture/bed/textures/material_metallicRoughness.png",
+      "/models/furniture/bed/textures/material_normal.png"
+    ]
+  },
+  "/models/furniture/foyer_table/scene.gltf": {
+    "version": "0fdcfe4cf505ad2d9bfb",
+    "resources": [
+      "/models/furniture/foyer_table/scene.bin",
+      "/models/furniture/foyer_table/textures/Book_ATurn_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_BadRocks_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_Cabinet_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_Fashion_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_HiddenTruth_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_Hobbit_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_Purge_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_SunWitch_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_TheArt_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_WhiteTrash_baseColor.png",
+      "/models/furniture/foyer_table/textures/Book_WitchingHour_baseColor.png",
+      "/models/furniture/foyer_table/textures/Calendar_baseColor.png",
+      "/models/furniture/foyer_table/textures/ClothGreen_normal.png",
+      "/models/furniture/foyer_table/textures/ClothRed_normal.png",
+      "/models/furniture/foyer_table/textures/Coins_baseColor.png",
+      "/models/furniture/foyer_table/textures/CoverBlack_normal.png",
+      "/models/furniture/foyer_table/textures/CoverPurple_normal.png",
+      "/models/furniture/foyer_table/textures/FileBox_baseColor.png",
+      "/models/furniture/foyer_table/textures/LaundryCard_baseColor.png",
+      "/models/furniture/foyer_table/textures/LaundryCard_metallicRoughness.png",
+      "/models/furniture/foyer_table/textures/LipBalm_baseColor.png",
+      "/models/furniture/foyer_table/textures/Magazine_DixSept_baseColor.png",
+      "/models/furniture/foyer_table/textures/Magazine_GeoNat_baseColor.png",
+      "/models/furniture/foyer_table/textures/Magazine_Prestige_baseColor.png",
+      "/models/furniture/foyer_table/textures/Plant_Large_baseColor.png",
+      "/models/furniture/foyer_table/textures/Plant_Large_metallicRoughness.png",
+      "/models/furniture/foyer_table/textures/Plant_Large_normal.png",
+      "/models/furniture/foyer_table/textures/Plant_Small_baseColor.png",
+      "/models/furniture/foyer_table/textures/Plant_Small_metallicRoughness.png",
+      "/models/furniture/foyer_table/textures/Plant_Small_normal.png",
+      "/models/furniture/foyer_table/textures/WoodBowl_baseColor.png",
+      "/models/furniture/foyer_table/textures/WoodBowl_metallicRoughness.png",
+      "/models/furniture/foyer_table/textures/YellowPaintedWood_metallicRoughness.png"
+    ]
+  },
+  "/models/furniture/garden_swing_chair_3d_model/scene.gltf": {
+    "version": "da8d057d37ec0aa6d3c3",
+    "resources": [
+      "/models/furniture/garden_swing_chair_3d_model/scene.bin"
+    ]
+  },
+  "/models/furniture/kitchen-bath/countertop-stand-mixer.glb": {
+    "version": "6185dce79763aa9a3a6c",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/farmhouse-sink-cabinet.glb": {
+    "version": "96fa564d477f9c5a45dc",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/floating-oak-vanity.glb": {
+    "version": "b348194e7e945106b49d",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/frameless-corner-shower.glb": {
+    "version": "62c7525719233cdc32b3",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/freestanding-soaking-tub.glb": {
+    "version": "22020f22c7d10aaba41d",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/french-door-fridge.glb": {
+    "version": "4a319b3f7977aa734366",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/heated-towel-ladder.glb": {
+    "version": "30a2763522e943183816",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/induction-range.glb": {
+    "version": "1fa3455ff00706757c77",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/quartz-kitchen-island.glb": {
+    "version": "1e86481bbc86309638b6",
+    "resources": []
+  },
+  "/models/furniture/kitchen-bath/rimless-close-coupled-toilet.glb": {
+    "version": "74837391da8a888974f8",
+    "resources": []
+  },
+  "/models/furniture/living-room/blanket-ladder.glb": {
+    "version": "6d99b8e1b29f9301d415",
+    "resources": []
+  },
+  "/models/furniture/living-room/boucle-ottoman.glb": {
+    "version": "2406d7d27ef8e7a9b053",
+    "resources": []
+  },
+  "/models/furniture/living-room/cane-lounge-chair.glb": {
+    "version": "b5246cb094a171c353a8",
+    "resources": []
+  },
+  "/models/furniture/living-room/linen-sofa.glb": {
+    "version": "9b48985ae56ca7122464",
+    "resources": []
+  },
+  "/models/furniture/living-room/picture-ledge.glb": {
+    "version": "b7382e9d3357f5a8cbe5",
+    "resources": []
+  },
+  "/models/furniture/living-room/pleated-curtains.glb": {
+    "version": "610767226e58dd47bbc6",
+    "resources": []
+  },
+  "/models/furniture/living-room/tripod-lamp.glb": {
+    "version": "94b3bfba31ce4c5ba522",
+    "resources": []
+  },
+  "/models/furniture/living-room/washed-rug.glb": {
+    "version": "558c9c361014e8473bd3",
+    "resources": []
+  },
+  "/models/furniture/living-room/woven-coffee-table.glb": {
+    "version": "7f40a728afaa9c20609d",
+    "resources": []
+  },
+  "/models/furniture/picture_frame/scene.gltf": {
+    "version": "7a310cd3b030fbc4538a",
+    "resources": [
+      "/models/furniture/picture_frame/scene.bin",
+      "/models/furniture/picture_frame/textures/defaultMaterial_baseColor.jpeg",
+      "/models/furniture/picture_frame/textures/defaultMaterial_metallicRoughness.png",
+      "/models/furniture/picture_frame/textures/defaultMaterial_normal.png"
+    ]
+  },
+  "/models/furniture/room-collection/black-reading-lamp.glb": {
+    "version": "2fbc3a53af90c712ab60",
+    "resources": []
+  },
+  "/models/furniture/room-collection/ember-reading-chair.glb": {
+    "version": "93087de4dc30cc51fadf",
+    "resources": []
+  },
+  "/models/furniture/room-collection/gallery-abstract.glb": {
+    "version": "c255f05e1430ef03cef8",
+    "resources": []
+  },
+  "/models/furniture/room-collection/gallery-sofa.glb": {
+    "version": "fced0c973535762a3fc9",
+    "resources": []
+  },
+  "/models/furniture/room-collection/ivory-barrel-chair.glb": {
+    "version": "d41691ccb0b9843b05b0",
+    "resources": []
+  },
+  "/models/furniture/room-collection/juniper-library.glb": {
+    "version": "84a76d4324de00e2efc1",
+    "resources": []
+  },
+  "/models/furniture/room-collection/oak-nightstand.glb": {
+    "version": "d87102d6a2709d8bb5d4",
+    "resources": []
+  },
+  "/models/furniture/room-collection/oak-platform-bed.glb": {
+    "version": "840109e066ef4e5e59e3",
+    "resources": []
+  },
+  "/models/furniture/room-collection/walnut-plinth-table.glb": {
+    "version": "4a9ae8c5c33a0d22e987",
+    "resources": []
+  },
+  "/models/furniture/sofa_single/scene.gltf": {
+    "version": "9044b14bde3cee4a445c",
+    "resources": [
+      "/models/furniture/sofa_single/scene.bin",
+      "/models/furniture/sofa_single/textures/Sofa020_diffuse.png",
+      "/models/furniture/sofa_single/textures/Sofa020_normal.png",
+      "/models/furniture/sofa_single/textures/Sofa020_occlusion.png",
+      "/models/furniture/sofa_single/textures/Sofa020_specularGlossiness.png"
+    ]
+  },
+  "/models/furniture/table/scene.gltf": {
+    "version": "e58828211fc4fd02d473",
+    "resources": [
+      "/models/furniture/table/scene.bin",
+      "/models/furniture/table/textures/blinn1_baseColor.png",
+      "/models/furniture/table/textures/blinn1_normal.png"
+    ]
+  },
+  "/models/furniture/table_for_game_unreal_engine__high_quality_4k/scene.gltf": {
+    "version": "4c51f049c99e11a2a405",
+    "resources": [
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/scene.bin",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert7_baseColor.jpeg",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert7_metallicRoughness.png",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert7_normal.png",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert8_baseColor.jpeg",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert8_metallicRoughness.png",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert8_normal.png",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert9_baseColor.jpeg",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert9_metallicRoughness.png",
+      "/models/furniture/table_for_game_unreal_engine__high_quality_4k/textures/lambert9_normal.png"
+    ]
+  },
+  "/models/furniture/tube-lights/compact-led-tube.glb": {
+    "version": "dcf708feeab743a9cd9e",
+    "resources": []
+  },
+  "/models/furniture/tube-lights/diffused-led-tube.glb": {
+    "version": "791a3fff1ccd8033499d",
+    "resources": []
+  },
+  "/models/furniture/tube-lights/twin-led-tube.glb": {
+    "version": "20238ab300305dc982c3",
+    "resources": []
+  },
+  "/models/furniture/tube_light/scene.gltf": {
+    "version": "1d2fcc8a757efe6a7701",
+    "resources": [
+      "/models/furniture/tube_light/scene.bin"
+    ]
+  },
+  "/models/furniture/warobe_cum_dressing_computer_table/scene.gltf": {
+    "version": "3042592f7e2287efc18d",
+    "resources": [
+      "/models/furniture/warobe_cum_dressing_computer_table/scene.bin",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Greasy_wood_baseColor.jpeg",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Greasy_wood_metallicRoughness.png",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Greasy_wood_normal.jpeg",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Metal_baseColor.jpeg",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Metal_metallicRoughness.png",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Metal_normal.jpeg",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Teak_wood_polished_baseColor.jpeg",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Teak_wood_polished_metallicRoughness.png",
+      "/models/furniture/warobe_cum_dressing_computer_table/textures/Teak_wood_polished_normal.jpeg"
+    ]
+  },
+  "/models/outdoor/ac_outdoor_unit_-_low_poly/scene.gltf": {
+    "version": "24744e1ddc0739bf2510",
+    "resources": [
+      "/models/outdoor/ac_outdoor_unit_-_low_poly/scene.bin",
+      "/models/outdoor/ac_outdoor_unit_-_low_poly/textures/ICR_modelfabric_baseColor.jpeg",
+      "/models/outdoor/ac_outdoor_unit_-_low_poly/textures/ac_front_baseColor.jpeg",
+      "/models/outdoor/ac_outdoor_unit_-_low_poly/textures/klima_baseColor.jpeg",
+      "/models/outdoor/ac_outdoor_unit_-_low_poly/textures/klima_normal.png"
+    ]
+  },
+  "/models/outdoor/free_pothos_potted_plant_-_money_plant/scene.gltf": {
+    "version": "2fb6594c065d71c53838",
+    "resources": [
+      "/models/outdoor/free_pothos_potted_plant_-_money_plant/scene.bin",
+      "/models/outdoor/free_pothos_potted_plant_-_money_plant/textures/POTHOS_Mat_baseColor.png",
+      "/models/outdoor/free_pothos_potted_plant_-_money_plant/textures/POTHOS_Mat_metallicRoughness.png",
+      "/models/outdoor/free_pothos_potted_plant_-_money_plant/textures/POTHOS_Mat_normal.jpeg",
+      "/models/outdoor/free_pothos_potted_plant_-_money_plant/textures/WOODEN_LEGS_POT_baseColor.png",
+      "/models/outdoor/free_pothos_potted_plant_-_money_plant/textures/WOODEN_LEGS_POT_metallicRoughness.png"
+    ]
+  },
+  "/models/outdoor/garden-shade-tree/garden-shade-tree.glb": {
+    "version": "0ddbb26ed72b62ec776a",
+    "resources": []
+  },
+  "/models/outdoor/generic_80s_european_car/scene.gltf": {
+    "version": "e24dc6adb1c13b3a4e25",
+    "resources": [
+      "/models/outdoor/generic_80s_european_car/scene.bin",
+      "/models/outdoor/generic_80s_european_car/textures/M_car_1_baseColor.png",
+      "/models/outdoor/generic_80s_european_car/textures/M_car_1_metallicRoughness.png",
+      "/models/outdoor/generic_80s_european_car/textures/M_car_1_normal.png"
+    ]
+  },
+  "/models/outdoor/oak_trees/scene.gltf": {
+    "version": "eaa89b19d56dda00069b",
+    "resources": [
+      "/models/outdoor/oak_trees/scene.bin",
+      "/models/outdoor/oak_trees/textures/bark1_baseColor.png",
+      "/models/outdoor/oak_trees/textures/bark1_metallicRoughness.png",
+      "/models/outdoor/oak_trees/textures/bark1_normal.png",
+      "/models/outdoor/oak_trees/textures/leaf1_baseColor.png",
+      "/models/outdoor/oak_trees/textures/leaf1_metallicRoughness.png",
+      "/models/outdoor/oak_trees/textures/leaf1_normal.png"
+    ]
+  },
+  "/models/outdoor/prayer_plant/scene.gltf": {
+    "version": "0c33a2844561008527b7",
+    "resources": [
+      "/models/outdoor/prayer_plant/scene.bin",
+      "/models/outdoor/prayer_plant/textures/prayer_leaf_diffuse.png",
+      "/models/outdoor/prayer_plant/textures/prayer_leaf_normal.png",
+      "/models/outdoor/prayer_plant/textures/prayer_leaf_occlusion.png",
+      "/models/outdoor/prayer_plant/textures/prayer_leaf_specularGlossiness.png"
+    ]
+  },
+  "/models/outdoor/rhyzome_plant/scene.gltf": {
+    "version": "c14de87fb6fea9b948fb",
+    "resources": [
+      "/models/outdoor/rhyzome_plant/scene.bin",
+      "/models/outdoor/rhyzome_plant/textures/lambert2_baseColor.jpeg",
+      "/models/outdoor/rhyzome_plant/textures/lambert3_baseColor.jpeg"
+    ]
+  }
+}
