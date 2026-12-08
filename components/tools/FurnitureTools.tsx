@@ -7,7 +7,7 @@ import type { FurnitureCategory } from "@/types/objects";
 import { downloadFurnitureModel, getCachedFurnitureModelPaths, type ModelProgress } from "@/lib/furniture/modelCache";
 import type { FurnitureAsset } from "@/lib/3d/assets/furnitureAssetTypes";
 import { formatLength } from "@/lib/measurements/units";
-import { furnitureLibrary, getFurnitureLibraryCategories } from "@/lib/furniture/library";
+import { furnitureLibrary } from "@/lib/furniture/library";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { cn } from "@/lib/utils";
@@ -59,8 +59,12 @@ function furnitureAction(cached: boolean, downloading: boolean, failed: boolean)
   return { Icon: Download, label: "Download", spinning: false };
 }
 
-export function FurnitureTools({ compact = false }: { compact?: boolean }) {
-  const [categoryFilter, setCategoryFilter] = useState<FurnitureCategory | "all">("all");
+export function FurnitureTools({
+  compact = false, mode = "furnish", initialCategory = "all", searchQuery, onPlace,
+}: { compact?: boolean; mode?: "furnish" | "lighting"; initialCategory?: FurnitureCategory | "all"; searchQuery?: string; onPlace?: () => void }) {
+  const [categoryFilter, setCategoryFilter] = useState<FurnitureCategory | "all">(initialCategory);
+  const isLighting = mode === "lighting";
+  const title = isLighting ? "Downloadable light fixtures" : "Furniture library";
   const [search, setSearch] = useState("");
   const [download, setDownload] = useState<{ id: string; progress?: ModelProgress; failed?: boolean } | null>(null);
   const [cachedPaths, setCachedPaths] = useState<ReadonlySet<string>>(() => new Set());
@@ -87,17 +91,18 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
   const activeTool = useEditorStore((state) => state.activeTool);
   const selectedAssetId = useEditorStore((state) => state.selectedFurnitureAssetId);
   const unit = useProjectStore((state) => state.project.settings.unit);
-  const categories = useMemo(() => getFurnitureLibraryCategories(), []);
+  const assets = useMemo(() => furnitureLibrary.filter((asset) => (asset.category === "lighting") === isLighting), [isLighting]);
+  const categories = useMemo(() => [...new Set(assets.map((asset) => asset.category))], [assets]);
   const visibleAssets = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    return furnitureLibrary.filter((asset) => {
+    const query = (searchQuery ?? search).trim().toLocaleLowerCase();
+    return assets.filter((asset) => {
       const matchesCategory = categoryFilter === "all" || asset.category === categoryFilter;
       const matchesSearch = !query ||
         asset.name.toLocaleLowerCase().includes(query) ||
         CATEGORY_LABELS[asset.category].toLocaleLowerCase().includes(query);
       return matchesCategory && matchesSearch;
     });
-  }, [categoryFilter, search]);
+  }, [assets, categoryFilter, search, searchQuery]);
 
   const selectAsset = async (asset: FurnitureAsset) => {
     if (download?.id === asset.id && !download.failed) return;
@@ -108,6 +113,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
       setDownload(null);
       editor.setSelectedFurnitureAssetId(asset.id);
       editor.setActiveTool("furniture-asset");
+      onPlace?.();
       return;
     }
     if (editor.activeTool === "furniture-asset") editor.setActiveTool("select");
@@ -128,6 +134,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
     if (current.toolPanel !== start.toolPanel || current.activeTool !== start.activeTool) return;
     current.setSelectedFurnitureAssetId(asset.id);
     current.setActiveTool("furniture-asset");
+    onPlace?.();
   };
 
   const downloadingText = download?.progress && download.progress.total > 1
@@ -138,8 +145,8 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
 
   if (compact) {
     return (
-      <div className="flex flex-col items-center gap-1 border-b border-slate-100 py-1.5" aria-label="Furniture library">
-        {furnitureLibrary.map((asset) => {
+      <div className="flex flex-col items-center gap-1 border-b border-slate-100 py-1.5" aria-label={title}>
+        {assets.map((asset) => {
           const Icon = CATEGORY_ICONS[asset.category] ?? Armchair;
           const isDownloading = download?.id === asset.id && !download.failed;
           const { Icon: ActionIcon, label, spinning } = furnitureAction(
@@ -175,13 +182,13 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <section className="border-b border-slate-100 py-2" aria-label="Furniture library" data-testid="furniture-library">
+    <section className="border-b border-slate-100 py-2" aria-label={title} data-testid="furniture-library">
       <div className="flex items-center justify-between px-3">
-        <h2 className="text-2xs font-semibold uppercase tracking-wider text-slate-500">Furniture library</h2>
-        <span className="text-2xs text-slate-400">{furnitureLibrary.length} models</span>
+        <h2 className="text-2xs font-semibold uppercase tracking-wider text-slate-500">{title}</h2>
+        <span className="text-2xs text-slate-400">{assets.length} models</span>
       </div>
 
-      <label className="mx-2 mt-2 flex h-8 items-center gap-2 rounded-md border border-slate-200 bg-white px-2 text-slate-400 focus-within:border-blue-400">
+      {searchQuery === undefined && <label className="mx-2 mt-2 flex h-8 items-center gap-2 rounded-md border border-slate-200 bg-white px-2 text-slate-400 focus-within:border-blue-400">
         <Search className="h-3.5 w-3.5 shrink-0" />
         <input
           aria-label="Search furniture"
@@ -190,9 +197,9 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
           placeholder="Search models"
           className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
         />
-      </label>
+      </label>}
 
-      <div className="mt-2 flex flex-wrap gap-1 px-2 pb-1" aria-label="Furniture categories">
+      {/* {!isLighting && <div className="mt-2 flex flex-wrap gap-1 px-2 pb-1" aria-label="Furniture categories">
         <button
           type="button"
           onClick={() => setCategoryFilter("all")}
@@ -218,7 +225,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
             {CATEGORY_LABELS[category]}
           </button>
         ))}
-      </div>
+      </div>} */}
 
       <div className="mt-1 flex flex-col gap-1 px-2">
         {visibleAssets.map((asset) => {
@@ -268,14 +275,14 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
           );
         })}
         {visibleAssets.length === 0 && (
-          <p className="px-2 py-4 text-center text-xs text-slate-500">No matching furniture models.</p>
+          <p className="px-2 py-4 text-center text-xs text-slate-500">No matching models.</p>
         )}
       </div>
       {status}
-      <details className="mx-3 mt-2 text-2xs text-slate-500">
+      {/* <details className="mx-3 mt-2 text-2xs text-slate-500">
         <summary className="cursor-pointer">3D model credits</summary>
         <ul className="mt-1 space-y-1 pl-4">
-          {furnitureLibrary.map((asset) => (
+          {assets.map((asset) => (
             <li key={asset.id}>
               {asset.source.platform === "Local" ? (
                 <>{asset.name} by {asset.source.creator} · Original project asset</>
@@ -300,7 +307,7 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
             </li>
           ))}
         </ul>
-      </details>
+      </details> */}
       <p className="px-3 pt-2 text-2xs text-slate-400">Choose a model, then click in the floor plan to place it.</p>
     </section>
   );

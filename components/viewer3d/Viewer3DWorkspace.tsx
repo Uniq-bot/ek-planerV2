@@ -7,9 +7,10 @@ import { useAccount } from "@/components/auth/AccountProvider";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { ComponentRef, RefObject } from "react";
-import { Camera as CameraIcon, Check, ChevronDown, DoorOpen, Layers, MoreHorizontal, PanelsTopLeft, Settings2, Moon, Save, Sofa, Sparkles, Sun, Sunrise, Tags, Trash2 } from "lucide-react";
+import { Camera as CameraIcon, Check, ChevronDown, DoorOpen, Layers, Lightbulb, MoreHorizontal, PanelsTopLeft, Settings2, Moon, Save, Sofa, Sparkles, Sun, Sunrise, Tags, Trash2 } from "lucide-react";
 import { PerspectiveCamera, Vector2, Vector3 } from "three";
 import { toast } from "sonner";
+import { electricalLinks, getElectricalPreview } from "@/lib/electrical/planning";
 import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
 import { FenceProperties } from "@/components/panels/FenceProperties";
@@ -847,6 +848,20 @@ export function Viewer3DWorkspace() {
   const walkButtonRef = useRef<HTMLButtonElement>(null);
   const [walkInput] = useState(createWalkInput);
   const walking = walkStart !== null;
+  const [powerPreview, setPowerPreview] = useState<{ projectId: string; off: ReadonlySet<string> }>();
+  const { links } = useMemo(() => electricalLinks(objects, activeFloorId), [objects, activeFloorId]);
+  const { switches: electricalSwitches, switchedLights } = useMemo(() =>
+    getElectricalPreview(links, powerPreview?.projectId === projectId ? powerPreview.off : undefined),
+  [links, powerPreview, projectId]);
+  const flipSwitch = (id: string) => {
+    if (!electricalSwitches.has(id)) return;
+    setPowerPreview((previous) => {
+      const off = new Set(previous?.projectId === projectId ? previous.off : []);
+      if (off.has(id)) off.delete(id);
+      else off.add(id);
+      return { projectId, off };
+    });
+  };
   const visibleFloorIds = useMemo(
     () => walking ? floors.map((floor) => floor.id) : floors
       .filter((floor) => floorDisplayMode === "all" || floor.id === displayedFloorId)
@@ -916,6 +931,20 @@ export function Viewer3DWorkspace() {
   const [lighting, setLighting] = useState<LightingPreset>("day");
   const [wallMode, setWallMode] = useState<WallViewMode>(() => { const id = useEditorStore.getState().selectedIds[0]; return objects.some((o) => o.id === id && isExteriorObject(o)) ? "full" : "cutaway"; });
   const [showFurniture, setShowFurniture] = useState(true);
+  const visibleSwitches = useMemo(() => {
+    const visibleFixtureIds = new Set([
+      ...scene.electrical.filter(({ object }) => object.type === "light").map(({ object }) => object.id),
+      ...scene.furniture.filter((item) => showFurniture || item.category === "lighting").map(({ id }) => id),
+    ]);
+    const countBySwitch = new Map<string, number>();
+    for (const { control, light } of links) {
+      if (visibleFixtureIds.has(light.id)) countBySwitch.set(control.id, (countBySwitch.get(control.id) ?? 0) + 1);
+    }
+    return scene.electrical.flatMap(({ object }) => {
+      const count = countBySwitch.get(object.id);
+      return object.type === "switch" && count ? [{ object, count }] : [];
+    });
+  }, [scene.electrical, scene.furniture, links, showFurniture]);
   const [showLabels, setShowLabels] = useState(false);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [showFloorSurfaces, setShowFloorSurfaces] = useState(true);
@@ -935,7 +964,8 @@ export function Viewer3DWorkspace() {
   const isLocked = (object: PlanObject) => object.locked || lockedLayerIds.has(object.layerId);
   const describeWalkTarget = (id: string | null) => {
     const object = id ? objectById.get(id) : undefined;
-    return object ? { name: object.name || "Object", locked: isLocked(object) } : null;
+    return object ? { name: object.name || "Object", locked: isLocked(object),
+      switchOn: studyOpen ? undefined : electricalSwitches.get(object.id) } : null;
   };
   const visibleWalkSelection = describeWalkTarget(walkSelectedId);
   const delete3DObjects = useCallback((ids: string[]) => {
@@ -1288,7 +1318,10 @@ export function Viewer3DWorkspace() {
           walking={walking}
         />
         {walkWorld && walkSpawn && walkStart && <WalkthroughCamera world={walkWorld} spawn={walkSpawn} spawnKey={walkStart}
-          input={walkInput} onFloorReached={setWalkCurrentFloorId} onAim={setWalkAimedId} onPick={setWalkSelectedId} />}
+          input={walkInput} onFloorReached={setWalkCurrentFloorId} onAim={setWalkAimedId} onPick={(id) => {
+            if (id && electricalSwitches.has(id) && !studyOpen) flipSwitch(id);
+            else setWalkSelectedId(id);
+          }} />}
         <CanvasCaptureBridge actionsRef={actionsRef} />
         <Suspense fallback={<SceneLoadingSignal onReady={setSceneReady} />}>
           <SceneReadySignal onReady={setSceneReady} />
@@ -1301,6 +1334,9 @@ export function Viewer3DWorkspace() {
             showFurniture={showFurniture}
             showLabels={!walking && showLabels}
             doorsOpen={walking || doorsOpen}
+            switchedLights={switchedLights}
+            electricalSwitches={studyOpen ? new Map() : electricalSwitches}
+            onElectricalToggle={flipSwitch}
             lighting={lighting}
             realSun={studyOpen ? realSun : undefined}
             wallMode={walking ? "full" : wallMode}
@@ -1503,6 +1539,28 @@ export function Viewer3DWorkspace() {
             }}>
             <Sun className="h-3.5 w-3.5" />Sun Study
           </button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" /> Light switches
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" className="max-h-64 w-64 overflow-y-auto">
+              {studyOpen ? (
+                <p className="p-2 text-xs text-slate-600">Exit Sun Study to preview artificial lights.</p>
+              ) : visibleSwitches.length === 0 ? (
+                <p className="p-2 text-xs leading-relaxed text-slate-600">No linked switches in view. In 2D, place one under Annotate → Electrical and link it to a light.</p>
+              ) : visibleSwitches.map(({ object, count }) => (
+                <DropdownMenuCheckboxItem key={object.id} checked={electricalSwitches.get(object.id) === true}
+                  onCheckedChange={() => flipSwitch(object.id)} onSelect={(event) => event.preventDefault()}
+                  className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">{object.name}</span>
+                  <span className="shrink-0 text-xs text-slate-500">{count} {count === 1 ? "light" : "lights"}</span>
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           {WALL_MODE_BUTTONS.map(({ mode, label }) => (
             <button

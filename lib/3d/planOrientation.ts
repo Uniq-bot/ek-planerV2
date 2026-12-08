@@ -5,6 +5,11 @@ import type { SceneBounds } from "./sceneModel";
 // time so a normal, right-handed overhead camera matches the 2D plan.
 export const PLAN_MESH_SCALE: [number, number, number] = [1, 1, -1];
 
+/** Coordinates for meshes inside the reflected PLAN_MESH_SCALE group. */
+export function planToModelPosition(xMm: number, elevationMm: number, yMm: number): [number, number, number] {
+  return [xMm / 1000, elevationMm / 1000, -yMm / 1000];
+}
+
 export function planYToWorldZ(yMm: number): number {
   return yMm / 1000;
 }

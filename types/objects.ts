@@ -172,16 +172,8 @@ export type RoomCategory =
   | "office"
   | "custom";
 
-export type ElectricalVariant =
-  | "ceiling-light"
-  | "recessed-light"
-  | "wall-sconce"
-  | "single-switch"
-  | "double-switch"
-  | "duplex-outlet"
-  | "gfci-outlet"
-  | "distribution-panel"
-  | "data-jack";
+export const ELECTRICAL_VARIANTS = ["ceiling-light","recessed-light","pendant-light","linear-light","wall-sconce","ceiling-fan","exhaust-fan","split-ac","single-switch","double-switch","dimmer-switch","smart-switch","duplex-outlet","gfci-outlet","usb-outlet","weatherproof-outlet","smoke-alarm","co-alarm","doorbell","security-camera","distribution-panel","data-jack"] as const;
+export type ElectricalVariant = typeof ELECTRICAL_VARIANTS[number];
 
 export interface BasePlanObject {
   id: string;
@@ -431,6 +423,8 @@ export interface ElectricalObject extends BasePlanObject {
   type: "light" | "switch" | "outlet" | "electrical-symbol";
   variant: ElectricalVariant;
   circuitLabel?: string;
+  /** Same-floor fixture IDs controlled by a switch (not wire routes). */
+  linkedLightIds?: string[];
   color: string;
 }
 

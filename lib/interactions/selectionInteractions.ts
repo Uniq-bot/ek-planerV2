@@ -168,6 +168,7 @@ export function cloneObjectsWithOffset(
   suffix = " Copy"
 ): PlanObject[] {
   const groupMap = new Map<string, string>();
+  const ids = new Map(sourceObjects.map(({ id }) => [id, nanoid(10)]));
   return sourceObjects.map((o) => {
     let nextGroupId = o.groupId;
     if (o.groupId) {
@@ -178,7 +179,8 @@ export function cloneObjectsWithOffset(
     }
     return {
       ...o,
-      id: nanoid(10),
+      id: ids.get(o.id)!,
+      ...(o.type === "switch" ? { linkedLightIds: o.linkedLightIds?.flatMap((id) => ids.has(id) ? [ids.get(id)!] : []) } : {}),
       name: suffix ? `${o.name}${suffix}` : o.name,
       x: mmRound(o.x + offsetX),
       y: mmRound(o.y + offsetY),

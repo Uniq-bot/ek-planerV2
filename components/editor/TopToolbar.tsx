@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { WALL_TEXTURES } from "@/lib/wallTextures/catalog";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { exportProjectAsJson } from "@/lib/export/exportJson";
+import { NAVY_BALCONY_STARTER_NAME } from "@/lib/storage/navyBalconyApartment";
 import { createInitialPlannerProject } from "@/lib/storage/initialProject";
 import { useAccount } from "@/components/auth/AccountProvider";
 import { AccountControls } from "@/components/auth/AccountControls";
@@ -463,7 +464,7 @@ export function TopToolbar({
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTemplateOpen(true)}>
                   <House className="h-3.5 w-3.5" />
-                  Open Garden Atrium House...
+                  Open {NAVY_BALCONY_STARTER_NAME}…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => chooseImport("image")}>
@@ -1090,7 +1091,7 @@ export function TopToolbar({
       <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Open Garden Atrium House?</DialogTitle>
+            <DialogTitle>Open {NAVY_BALCONY_STARTER_NAME}?</DialogTitle>
             <DialogDescription>
               Opening this editable starter replaces the current plan saved in this browser.
               {" "}{isArchitect ? "Download a backup first if you want to keep it." : "This cannot be undone."}

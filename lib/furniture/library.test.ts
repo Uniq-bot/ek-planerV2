@@ -122,7 +122,7 @@ describe("dynamic furniture library", () => {
       category: item.category,
       subcategory: item.subcategory,
       shape: item.shape,
-      layerId: "furniture",
+      layerId: "electrical",
     });
     expect(instance.id).toMatch(/^[\w-]+$/);
     expect(instance.createdAt).toBe(instance.modifiedAt);

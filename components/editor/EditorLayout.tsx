@@ -17,6 +17,7 @@ import { ToolSearchDialog } from "@/components/panels/ToolSearchDialog";
 import { AccountProvider } from "@/components/auth/AccountProvider";
 import { TopToolbar } from "./TopToolbar";
 import { LeftToolbar } from "./LeftToolbar";
+import { CatalogSidebar, type CatalogSelection } from "./CatalogSidebar";
 import { RightInspector } from "./RightInspector";
 import { BottomStatusBar } from "./BottomStatusBar";
 import { MobileEditorPanels, type MobilePanel } from "./MobileEditorPanels";
@@ -63,8 +64,10 @@ const desktopSnapshot = () => false;
 
 function EditorWorkspace() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
+  const [catalog, setCatalog] = useState<CatalogSelection | null>(null);
   const subscribe = useCallback((onChange: () => void) => subscribeToEditorWidth(() => {
     setMobilePanel(null);
+    setCatalog(null);
     onChange();
   }), []);
   const compact = useSyncExternalStore(subscribe, readCompactEditor, desktopSnapshot);
@@ -92,12 +95,12 @@ function EditorWorkspace() {
     <div className="editor-shell flex h-dvh w-full flex-col overflow-hidden text-sm text-slate-900">
       <TopToolbar
         workspaceMode={workspaceMode}
-        onWorkspaceModeChange={(mode) => { setMobilePanel(null); setWorkspaceMode(mode); }}
+        onWorkspaceModeChange={(mode) => { setMobilePanel(null); setCatalog(null); setWorkspaceMode(mode); }}
       />
 
       {workspaceMode === "2d" && compact && <MobileEditorPanels panel={mobilePanel} setPanel={setMobilePanel} />}
       <div className={`flex min-h-0 flex-1 overflow-hidden ${workspaceMode === "2d" ? "editor-workspace-frame" : ""}`}>
-        {workspaceMode === "2d" && !compact && <div className="editor-side-panel hidden h-full lg:flex"><LeftToolbar /></div>}
+        {workspaceMode === "2d" && !compact && <div className="editor-side-panel hidden h-full lg:flex"><LeftToolbar catalog={catalog} onCatalogChange={setCatalog} /></div>}
 
         <main className={`relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F7F5] ${workspaceMode === "2d" ? "editor-canvas-frame" : ""}`}>
           {workspaceMode === "2d" ? (
@@ -142,6 +145,13 @@ function EditorWorkspace() {
                   <DrawingCanvas />
                 </div>
               </div>
+              {!compact && catalog && (
+                <CatalogSidebar
+                  selection={catalog}
+                  insetForRuler={showRulers}
+                  onClose={() => setCatalog(null)}
+                />
+              )}
             </section>
           ) : (
             <Viewer3DWorkspace />

@@ -72,11 +72,17 @@ export function createDeleteObjectsCommand(
     }
   }
 
+  const switchPatches = allObjects.flatMap((object) =>
+    object.type === "switch" && !deletedSet.has(object.id) && object.linkedLightIds?.some((id) => deletedSet.has(id))
+      ? [{ id: object.id, before: { linkedLightIds: object.linkedLightIds },
+        after: { linkedLightIds: object.linkedLightIds.filter((id) => !deletedSet.has(id)) } }]
+      : []);
   return {
     id: nanoid(8),
     label,
     execute: () => {
       const store = useProjectStore.getState();
+      store.patchObjects(switchPatches.map(({ id, after: patch }) => ({ id, patch })));
       if (detachedOpenings.length > 0) {
         store.patchObjects(
           detachedOpenings.map((d) => ({ id: d.id, patch: d.after }))
@@ -91,6 +97,7 @@ export function createDeleteObjectsCommand(
     undo: () => {
       const store = useProjectStore.getState();
       store.insertObjects(objects);
+      store.patchObjects(switchPatches.map(({ id, before: patch }) => ({ id, patch })));
       if (detachedOpenings.length > 0) {
         store.patchObjects(
           detachedOpenings.map((d) => ({ id: d.id, patch: d.before }))
@@ -290,7 +297,9 @@ export function createClearLayerContentsCommand(layerId: string): HistoryCommand
   const after = before.filter((object) => !removed.has(object.id)).map((object) =>
     isOpeningObject(object) && object.hostWallId && removed.has(object.hostWallId)
       ? { ...object, hostWallId: null }
-      : object
+      : object.type === "switch" && object.linkedLightIds?.some((id) => removed.has(id))
+        ? { ...object, linkedLightIds: object.linkedLightIds.filter((id) => !removed.has(id)) }
+        : object
   );
 
   return {

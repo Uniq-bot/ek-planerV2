@@ -74,11 +74,11 @@ function dimensionLabel(style: OpeningStyleDefinition, unit: "mm" | "cm" | "m") 
   return `${formatLength(style.widthMm, unit)} × ${formatLength(style.heightMm, unit)}`;
 }
 
-export function OpeningStyleCatalog({ kind }: { kind: "door" | "window" }) {
-  return <OpeningStyleCatalogContent key={kind} kind={kind} />;
+export function OpeningStyleCatalog({ kind, onPlace }: { kind: "door" | "window"; onPlace?: () => void }) {
+  return <OpeningStyleCatalogContent key={kind} kind={kind} onPlace={onPlace} />;
 }
 
-function OpeningStyleCatalogContent({ kind }: { kind: "door" | "window" }) {
+function OpeningStyleCatalogContent({ kind, onPlace }: { kind: "door" | "window"; onPlace?: () => void }) {
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const unit = useProjectStore((state) => state.project.settings.unit);
@@ -108,6 +108,7 @@ function OpeningStyleCatalogContent({ kind }: { kind: "door" | "window" }) {
     if (kind === "door") setDoorStyle(style.id);
     else setWindowStyle(style.id);
     setActiveTool(kind);
+    onPlace?.();
   };
 
   return (

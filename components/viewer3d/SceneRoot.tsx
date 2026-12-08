@@ -14,6 +14,7 @@ import {
 import { GroundPlatform } from "./GroundPlatform";
 import { WallScene } from "./WallScene";
 import { OpeningScene } from "./OpeningScene";
+import { ElectricalScene } from "./ElectricalScene";
 import { FurnitureScene } from "./FurnitureScene";
 import { StructureScene } from "./StructureScene";
 import { ExteriorScene } from "./ExteriorScene";
@@ -210,6 +211,9 @@ export function SceneRoot({
   walking,
   transformMode,
   onSelectObject,
+  switchedLights,
+  electricalSwitches,
+  onElectricalToggle,
   onTransformCommit,
   onTransformPreviewValidate,
   onTransformPreviewChange,
@@ -228,6 +232,9 @@ export function SceneRoot({
   selectedObjectId: string | null;
   walking: boolean;
   transformMode: "translate" | "rotate" | "scale";
+  switchedLights: ReadonlySet<string>;
+  electricalSwitches: ReadonlyMap<string, boolean>;
+  onElectricalToggle: (id: string) => void;
   onSelectObject: (id: string | null) => void;
   onTransformCommit: (id: string, transform: {
     x: number;
@@ -258,12 +265,14 @@ export function SceneRoot({
   } | null) => void;
 }) {
   const threeScene = useThree((state) => state.scene);
+  const visibleFurniture = useMemo(() => showFurniture ? scene.furniture : scene.furniture.filter((item) => item.category === "lighting"),
+    [scene.furniture, showFurniture]);
   useEffect(() => walking ? undefined : addSelectionTargets(threeScene, new Set([
-    ...(showFurniture ? scene.furniture.map((item) => item.id) : []),
+    ...visibleFurniture.map((item) => item.id),
     ...scene.structures.map((item) => item.id),
     ...scene.landscape.filter((item) => item.type !== "path").map((item) => item.id),
     ...scene.walls.flatMap((wall) => wall.openings.map((opening) => opening.id)),
-  ])), [threeScene, scene, showFurniture, showRoofs, walking]);
+  ])), [threeScene, scene, visibleFurniture, showRoofs, walking]);
   const [selectedObject, setSelectedObject] = useState<Object3D | null>(null);
   useLayoutEffect(() => {
     // Resolve after child groups mount, including a selection carried over from 2D.
@@ -475,7 +484,9 @@ export function SceneRoot({
             target={{ x: centerX, z: centerZ }}
             doorsOpen={doorsOpen}
           />
-          {showFurniture && <FurnitureScene items={scene.furniture} emitFixtureLights={!realSun} />}
+          {visibleFurniture.length > 0 && <FurnitureScene items={visibleFurniture} emitFixtureLights={!realSun} switchedLights={switchedLights} />}
+          <ElectricalScene points={scene.electrical} switchedLights={switchedLights} switches={electricalSwitches}
+            emit={!realSun} onToggle={onElectricalToggle} walking={walking} />
           <StructureScene items={scene.structures} />
           <ExteriorScene items={scene.exteriors} showRoofs={showRoofs} />
           <FenceScene items={scene.fences} />

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FENCE_STYLES } from "@/types/objects";
+import { ELECTRICAL_VARIANTS, FENCE_STYLES } from "@/types/objects";
 import { isPolygonContained, isSimplePolygon } from "@/lib/geometry/floorOpening";
 import {
   DEFAULT_CEILING_THICKNESS_MM,
@@ -349,18 +349,9 @@ const LandscapeSchema = z.object({
 const ElectricalSchema = z.object({
   ...BaseObjectFields,
   type: z.enum(["light", "switch", "outlet", "electrical-symbol"]),
-  variant: z.enum([
-    "ceiling-light",
-    "recessed-light",
-    "wall-sconce",
-    "single-switch",
-    "double-switch",
-    "duplex-outlet",
-    "gfci-outlet",
-    "distribution-panel",
-    "data-jack",
-  ]),
+  variant: z.enum(ELECTRICAL_VARIANTS),
   circuitLabel: z.string().optional(),
+  linkedLightIds: z.array(z.string().min(1)).optional(),
   color: z.string(),
 });
 

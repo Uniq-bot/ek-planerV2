@@ -24,6 +24,8 @@ interface ToolCategorySectionProps {
   defaultOpen?: boolean;
   toolIds?: ToolId[];
   label?: string;
+  onToolSelect?: (tool: ToolId) => void;
+  isToolExpanded?: (tool: ToolId) => boolean | undefined;
 }
 
 export function ToolCategorySection({
@@ -33,6 +35,8 @@ export function ToolCategorySection({
   defaultOpen = true,
   toolIds,
   label,
+  onToolSelect,
+  isToolExpanded,
 }: ToolCategorySectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const activeTool = useEditorStore((s) => s.activeTool);
@@ -50,17 +54,20 @@ export function ToolCategorySection({
         {category.tools.map((tool) => {
           const Icon = icons[tool.id];
           const isActive = activeTool === tool.id;
+          const expanded = isToolExpanded?.(tool.id);
           const shortcutDisplay =
             getToolShortcutDisplay(tool.id, customShortcuts) ?? tool.shortcut;
           const buttonEl = (
             <button
               type="button"
-              onClick={() => setActiveTool(tool.id)}
+              onClick={() => (onToolSelect ?? setActiveTool)(tool.id)}
+              aria-expanded={expanded}
+              aria-controls={expanded ? "editor-catalog" : undefined}
               aria-label={tool.name}
-              aria-pressed={isActive}
+              aria-pressed={expanded === undefined ? isActive : undefined}
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-md transition-colors cursor-pointer",
-                isActive
+                (isActive || expanded)
                   ? "bg-blue-600 text-white shadow-xs"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               )}
@@ -106,16 +113,19 @@ export function ToolCategorySection({
         {category.tools.map((tool) => {
           const Icon = icons[tool.id];
           const isActive = activeTool === tool.id;
+          const expanded = isToolExpanded?.(tool.id);
           const shortcutDisplay =
             getToolShortcutDisplay(tool.id, customShortcuts) ?? tool.shortcut;
           const rowButton = (
             <button
               type="button"
-              onClick={() => setActiveTool(tool.id)}
-              aria-pressed={isActive}
+              onClick={() => (onToolSelect ?? setActiveTool)(tool.id)}
+              aria-expanded={expanded}
+              aria-controls={expanded ? "editor-catalog" : undefined}
+              aria-pressed={expanded === undefined ? isActive : undefined}
               className={cn(
                 "group flex min-h-9 w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs transition-colors cursor-pointer text-left",
-                isActive
+                (isActive || expanded)
                   ? "bg-blue-50 text-blue-800 font-medium"
                   : "text-slate-700 hover:bg-slate-100/80 hover:text-slate-900"
               )}
@@ -125,7 +135,7 @@ export function ToolCategorySection({
                   <Icon
                     className={cn(
                       "h-3.5 w-3.5 shrink-0",
-                      isActive
+                      (isActive || expanded)
                         ? "text-blue-600"
                         : "text-slate-500 group-hover:text-slate-700"
                     )}
@@ -133,11 +143,12 @@ export function ToolCategorySection({
                 )}
                 <span className="truncate">{tool.name}</span>
               </span>
+              {expanded !== undefined && !shortcutDisplay && <ChevronRight aria-hidden="true" className="ml-1 size-3.5 shrink-0 text-slate-400" />}
               {shortcutDisplay && (
                 <kbd
                   className={cn(
                     "ml-2 shrink-0 rounded border px-1.5 py-0.5 font-mono text-2xs leading-none",
-                    isActive
+                    (isActive || expanded)
                       ? "border-blue-200 bg-white text-blue-700"
                       : "border-slate-200 bg-slate-50 text-slate-500"
                   )}

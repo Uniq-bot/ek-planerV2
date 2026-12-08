@@ -11,6 +11,8 @@ function local(
     category: id === "juniper-library" ? "living" : type === "bed" || type === "wardrobe" ? "bedroom" : type === "lamp" ? "lighting" : "living",
     defaultDimensionsMm: { width, depth, height }, placementSettings: { elevationMm },
     shape, material, color, explicitAssetOnly: true, status: "installed", defaultScale: [1, 1, 1],
+    // Normalize authored backs/headboards to the same side as the 2D footprints.
+    defaultRotation: type === "chair" || type === "sofa" || type === "bed" ? [0, Math.PI, 0] : undefined,
     thumbnail: `/models/furniture/previews/${id}.svg`, modelPath,
     source: { platform: "Local", creator: "EK Planner", modelName: name, modelUrl: modelPath,
       license: "Project asset", attribution: "Original procedural EK Planner model." },

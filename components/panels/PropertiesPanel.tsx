@@ -42,6 +42,7 @@ import { Button } from "@/components/ui/button";
 import { BulkWallProperties } from "@/components/panels/BulkWallProperties";
 import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
 import { ExteriorProperties } from "./ExteriorProperties";
+import { SwitchLinks } from "./SwitchLinks";
 import { FenceProperties } from "./FenceProperties";
 import { FloorTexturePicker } from "@/components/panels/FloorTexturePicker";
 import { StairDesignerDialog } from "@/components/tools/StairDesignerDialog";
@@ -1204,6 +1205,15 @@ export function PropertiesPanel() {
         </div>
       )}
 
+      {isElectricalObject(obj) && (
+        <div className="space-y-3 border-t border-slate-100 pt-4">
+          <DimensionField label="Height above floor" valueMm={obj.elevationMm} unit={unit} minMm={0}
+            onCommitMm={(elevationMm) => {
+              if (!obj.locked && !project.layers.find((layer) => layer.id === obj.layerId)?.locked) commitPatch({ elevationMm });
+            }} />
+          {obj.type === "switch" && <SwitchLinks control={obj} project={project} />}
+        </div>
+      )}
       {/* Generic fallback dimensions for Structure, Measurement, Landscape, Electrical, Text */}
       {(isStructureObject(obj) ||
         isMeasurementObject(obj) ||

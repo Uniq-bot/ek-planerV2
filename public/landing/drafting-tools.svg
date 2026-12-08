@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 300" fill="none">
+  <defs>
+    <pattern id="ticks" width="20" height="12" patternUnits="userSpaceOnUse">
+      <path d="M.5 0v11M5.5 0v4m5-4v7m5-7v4" stroke="#836c4e" stroke-width=".9"/>
+    </pattern>
+  </defs>
+  <g stroke="#77816f" stroke-width="1">
+    <path d="M57 182h227m-214-10v20m201-20v20M61 176l13 12m191-12 13 12" stroke-dasharray="2 3"/>
+    <path d="M70 171l105-61 96 54m-169-14v-26l75-43 62 35v29m-137-21 74 41 63-49m-63 49v-27m-74-14 75-43 62 35m-126 17v10m13-2v10m12-3v9m69-10v-10m13-1v-9" opacity=".68"/>
+    <path d="M115 175l61 35 63-36m-92 2v-11l30-17 23 13v12l-24 13z" opacity=".78"/>
+  </g>
+  <g transform="rotate(-21 164 114)">
+    <rect x="41" y="76" width="251" height="36" rx="1" fill="#c5a271" fill-opacity=".56" stroke="#9b7c54"/>
+    <path d="M49 78h232v12H49z" fill="url(#ticks)"/>
+    <circle cx="281" cy="100" r="3.2" stroke="#9b7c54"/>
+    <g fill="#816846" font-size="7" font-family="monospace">
+      <text x="48" y="101">0</text><text x="87" y="101">2</text><text x="127" y="101">4</text>
+      <text x="167" y="101">6</text><text x="207" y="101">8</text><text x="244" y="101">10</text>
+    </g>
+  </g>
+  <g transform="rotate(-14 165 218)">
+    <path d="M77 223l25-7h155v14H102z" fill="#ddbd8e" stroke="#a07e54"/>
+    <path d="M102 216h135v14H102z" fill="#b78259" stroke="#a07251"/>
+    <path d="M102 220h135m-135 6h135" stroke="#e7b18a" stroke-width=".9"/>
+    <path d="M237 216h8v14h-8z" fill="#b7af9c" stroke="#a2927e"/>
+    <path d="M245 216h12q7 7 0 14h-12z" fill="#ae7566" stroke="#97695d"/>
+    <path d="M77 223l9-2v4z" fill="#66594d"/>
+  </g>
+  <path d="M81 249h36m-36-3v6m36-6v6" stroke="#847764" stroke-width=".8"/>
+</svg>

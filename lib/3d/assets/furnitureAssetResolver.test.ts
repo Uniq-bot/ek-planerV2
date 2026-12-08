@@ -84,3 +84,22 @@ describe("computeFurnitureModelFit", () => {
     )).toThrow(/invalid bounds/i);
   });
 });
+
+describe("2D and 3D furniture facing", () => {
+  test.each([
+    "cane-lounge-chair", "ivory-barrel-chair", "ember-reading-chair",
+    "linen-sofa", "gallery-sofa", "oak-platform-bed",
+  ])("%s places the authored back on the same side as its 2D footprint", (id) => {
+    const asset = FURNITURE_ASSET_REGISTRY.find((model) => model.id === id)!;
+    // At zero plan rotation, the 2D back points up (-Y). 3D sources for
+    // this family have a rear vector of local -Z before model correction.
+    const modelYaw = asset.defaultRotation?.[1] ?? 0;
+    for (const planAngle of [0, 30, 90, 180, 270]) {
+      const angle = planAngle * Math.PI / 180;
+      const meshYaw = angle + modelYaw;
+      const worldBack = { x: -Math.sin(meshYaw), z: Math.cos(meshYaw) };
+      expect(worldBack.x).toBeCloseTo(Math.sin(angle));
+      expect(worldBack.z).toBeCloseTo(-Math.cos(angle));
+    }
+  });
+});

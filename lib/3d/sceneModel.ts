@@ -1,6 +1,8 @@
 import {
   isExteriorObject,
   isFurnitureObject,
+  isElectricalObject,
+  type ElectricalObject,
   isFloorOpeningObject,
   isLandscapeObject,
   isOpeningObject,
@@ -299,7 +301,13 @@ export interface SceneFence {
   locked: boolean;
 }
 
+export interface SceneElectricalPoint {
+  object: ElectricalObject;
+  floorElevationMm: number;
+}
+
 export interface SceneModel {
+  electrical: SceneElectricalPoint[];
   fences: SceneFence[];
   exteriors: SceneExterior[];
   floorId: string;
@@ -572,6 +580,11 @@ export function deriveSceneModel({
     (obj) => obj.visible && objectLayerIsVisible(obj, layerById)
   );
   const objectById = new Map(objects.map((object) => [object.id, object]));
+  const electrical = visibleObjects.filter(isElectricalObject).flatMap((object) => {
+    const id = getObjectFloorId(object, floorIds, activeFloor.id, wallFloorById);
+    const floor = includedFloors.find((candidate) => candidate.id === id);
+    return floor ? [{ object, floorElevationMm: floor.elevationMm }] : [];
+  });
   const sceneFloorOpenings: SceneFloorOpening[] = visibleObjects
     .filter(isFloorOpeningObject)
     .filter((opening) =>
@@ -1342,6 +1355,11 @@ export function deriveSceneModel({
   }));
 
   const bounds = createBounds();
+  // Also frame an electrical-only plan, even if all its points sit outside the current room outlines.
+  for (const { object, floorElevationMm } of electrical) {
+    addPointBounds(bounds, object, floorElevationMm);
+    addPointBounds(bounds, object, floorElevationMm + object.elevationMm);
+  }
   for (const wall of visibleWalls) {
     addRotatedRectBounds(bounds, wall.xMm, wall.yMm, wall.floorElevationMm + wall.elevationMm, 0, wall.widthMm, wall.depthMm, wall.heightMm, wall.rotationRad);
   }
@@ -1460,6 +1478,7 @@ export function deriveSceneModel({
     ceilingSurfaces,
     floorOpenings: sceneFloorOpenings,
     furniture: visibleFurniture,
+    electrical,
     structures: visibleStructures,
     landscape: visibleLandscape,
     diagnostics,

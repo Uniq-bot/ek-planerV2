@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useState } from "react";
 import { SlidersHorizontal, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,7 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useEditorStore } from "@/store/editorStore";
+import { CatalogSidebar, type CatalogSelection } from "./CatalogSidebar";
 import { LeftToolbar } from "./LeftToolbar";
 import { RightInspector } from "./RightInspector";
 
@@ -20,16 +20,8 @@ export function MobileEditorPanels({ panel, setPanel }: {
   panel: MobilePanel;
   setPanel: (panel: MobilePanel) => void;
 }) {
-  useEffect(() => {
-    if (panel !== "tools") return;
-    return useEditorStore.subscribe((state, previous) => {
-      // When someone picks a Furnish model, get out of the way for placement.
-      if (state.activeTool === "furniture-asset" && (
-        state.activeTool !== previous.activeTool ||
-        state.selectedFurnitureAssetId !== previous.selectedFurnitureAssetId
-      )) setPanel(null);
-    });
-  }, [panel, setPanel]);
+  const [catalog, setCatalog] = useState<CatalogSelection | null>(null);
+  const closeForPlacement = () => { setCatalog(null); setPanel(null); };
 
   const entries = [
     { id: "tools", label: "Tools", Icon: Wrench, description: "Build, furnish, and annotate the floor plan." },
@@ -39,7 +31,7 @@ export function MobileEditorPanels({ panel, setPanel }: {
   return (
     <div role="group" aria-label="Workspace panels" className="flex shrink-0 gap-2 border-b border-slate-200 bg-slate-50 px-2 py-1.5 lg:hidden">
       {entries.map(({ id, label, Icon, description }) => (
-        <Dialog key={id} open={panel === id} onOpenChange={(open) => setPanel(open ? id : null)}>
+        <Dialog key={id} open={panel === id} onOpenChange={(open) => { if (!open) setCatalog(null); setPanel(open ? id : null); }}>
           <DialogTrigger asChild>
             <Button variant="outline" className="h-9 flex-1 font-semibold">
               <Icon aria-hidden="true" className="size-4" />{label}
@@ -51,7 +43,11 @@ export function MobileEditorPanels({ panel, setPanel }: {
               <DialogDescription>{description}</DialogDescription>
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
-              {id === "tools" ? <LeftToolbar inDrawer /> : <RightInspector inDrawer />}
+              {id === "tools" ? (
+                catalog
+                  ? <CatalogSidebar selection={catalog} inDrawer onClose={() => setCatalog(null)} onPlace={closeForPlacement} />
+                  : <LeftToolbar inDrawer catalog={catalog} onCatalogChange={setCatalog} onPlace={closeForPlacement} />
+              ) : <RightInspector inDrawer />}
             </div>
           </DialogContent>
         </Dialog>

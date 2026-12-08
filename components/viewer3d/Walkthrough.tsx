@@ -97,7 +97,7 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
   floorId: string;
   onFloorChange: (id: string) => void;
   onExit: () => void;
-  aimed: { name: string; locked: boolean } | null;
+  aimed: { name: string; locked: boolean; switchOn?: boolean } | null;
   selected: { name: string; locked: boolean } | null;
   onDelete: () => void;
 }) {
@@ -208,7 +208,7 @@ export function WalkthroughHud({ input, floors, floorId, onFloorChange, onExit, 
       <span aria-hidden="true" className={`absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-slate-800/60 ${aimed ? "bg-sky-300" : "bg-white"}`} />
       {aimed && (
         <div className="absolute left-1/2 top-1/2 mt-4 max-w-[70%] -translate-x-1/2 truncate rounded-md bg-white/95 px-2 py-1 text-xs text-slate-800 shadow-sm">
-          {aimed.name} · {aimed.locked ? "Locked" : "Click to select"}
+          {aimed.name} · {aimed.switchOn !== undefined ? (aimed.switchOn ? "Click to turn off" : "Click to turn on") : aimed.locked ? "Locked" : "Click to select"}
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2 sm:inset-x-4 sm:top-4">

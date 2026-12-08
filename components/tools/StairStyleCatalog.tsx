@@ -29,7 +29,7 @@ function StairShapePreview({ shape }: { shape: string }) {
   );
 }
 
-export function StairStyleCatalog() {
+export function StairStyleCatalog({ onPlace }: { onPlace?: () => void } = {}) {
   const [designerOpen, setDesignerOpen] = useState(false);
   const project = useProjectStore((state) => state.project);
   const setActiveFloor = useProjectStore((state) => state.setActiveFloor);
@@ -95,12 +95,14 @@ export function StairStyleCatalog() {
         : {};
     setConfig({ ...config, ...spiralDefaults, stairShape: shape, fromFloorId: project.activeFloorId, toFloorId: nextFloor?.id ?? "", configuredPlacement: false });
     setActiveTool("stairs");
+    onPlace?.();
   };
 
   const applyDesign = (values: StairDesignValues) => {
     setConfig({ ...values, configuredPlacement: true });
     if (project.activeFloorId !== values.fromFloorId) setActiveFloor(values.fromFloorId);
     setActiveTool("stairs");
+    onPlace?.();
     setDesignerOpen(false);
   };
 

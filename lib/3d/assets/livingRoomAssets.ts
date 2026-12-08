@@ -11,6 +11,9 @@ function localAsset(
     id, name, category: type === "lamp" ? "lighting" : "living", objectTypes: [type], subcategory: id,
     shape, material, color, explicitAssetOnly: true, defaultDimensionsMm: { width, depth, height },
     placementSettings: { elevationMm }, defaultScale: [1, 1, 1], status: "installed",
+    // These meshes were authored with backs along -Z. The 2D symbol's back
+    // is north at zero rotation, represented by +Z inside the plan mesh group.
+    defaultRotation: type === "chair" || type === "sofa" ? [0, Math.PI, 0] : undefined,
     modelPath, thumbnail: `/models/furniture/previews/${id}.svg`,
     source: {
       platform: "Local", creator: "EK Planner", modelName: name, modelUrl: modelPath,

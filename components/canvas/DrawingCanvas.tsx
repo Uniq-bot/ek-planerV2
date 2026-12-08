@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type Konva from "konva";
-import { Group, Layer, Stage } from "react-konva";
+import { Circle, Group, Layer, Line, Stage } from "react-konva";
 import { toast } from "sonner";
 import {
   isRoomObject,
+  isElectricalObject,
   isFurnitureObject,
   isLandscapeObject,
   isWallObject,
@@ -43,7 +44,7 @@ import {
   createWallFromEndpoints,
 } from "@/lib/geometry/objectFactory";
 import { unitToMm } from "@/lib/measurements/units";
-import { isPolygonContained, isSimplePolygon, polygonsOverlap, roomFootprint } from "@/lib/geometry/floorOpening";
+import { isPolygonContained, isSimplePolygon, pointInPolygon, polygonsOverlap, roomFootprint } from "@/lib/geometry/floorOpening";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
 import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
 import { getOpeningStyleById } from "@/lib/openings/styles";
@@ -54,6 +55,10 @@ import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
 import { createFence } from "@/lib/fences/factory";
 import { isGateStyle } from "@/lib/fences/catalog";
 import { exteriorBoxPoints, isExteriorTool, terracePlacementElevation } from "@/lib/geometry/exterior";
+import { deriveSceneModel } from "@/lib/3d/sceneModel";
+import { applyElectricalCatalogItem, getElectricalCatalogItem } from "@/lib/electrical/catalog";
+import { electricalLinks, isWallElectricalTool, isSwitchableLight, snapElectricalPoint } from "@/lib/electrical/planning";
+import { toggleLightLink } from "@/lib/electrical/actions";
 import { createAddObjectsCommand } from "@/lib/commands/historyCommands";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
@@ -198,6 +203,8 @@ export function DrawingCanvas() {
   const project = useProjectStore((s) => s.project);
   const hydrated = useProjectStore((s) => s.hydrated);
   const activeTool = useEditorStore((s) => s.activeTool);
+  const linkSwitchId = useEditorStore((s) => s.electricalLinkSwitchId);
+  const selectedElectricalVariant = useEditorStore((s) => s.selectedElectricalVariant);
   const selectedIds = useEditorStore((s) => s.selectedIds);
   const zoom = useEditorStore((s) => s.zoom);
   const pan = useEditorStore((s) => s.pan);
@@ -217,6 +224,9 @@ export function DrawingCanvas() {
     () => getFurnitureAssetById(selectedFurnitureAssetId),
     [selectedFurnitureAssetId]
   );
+  const electricalPreset = getElectricalCatalogItem(selectedElectricalVariant);
+  const wallElectrical = electricalPreset ? electricalPreset.mount === "wall" : isWallElectricalTool(activeTool);
+  const lightingAsset = activeTool === "furniture-asset" && selectedFurnitureAsset?.category === "lighting";
   const furniturePreview = useMemo<FurnitureObject | null>(
     () => selectedFurnitureAsset
       ? createFurnitureFromLibrary(selectedFurnitureAsset, 0, 0)
@@ -350,6 +360,10 @@ export function DrawingCanvas() {
   // Keyboard listener for cancelling active draft or typing exact numeric length while drawing
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && useEditorStore.getState().electricalLinkSwitchId) {
+        useEditorStore.setState({ electricalLinkSwitchId: null });
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -517,6 +531,15 @@ export function DrawingCanvas() {
 
   // Selection changes drawing order without rebuilding wall topology.
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const linking = activeTool === "select" && !!linkSwitchId && selectedSet.has(linkSwitchId) &&
+    visibleObjects.some((object) => object.id === linkSwitchId && object.type === "switch" &&
+      !object.locked && !layerMap.get(object.layerId)?.locked);
+  const { links, controllerByLight } = useMemo(() => electricalLinks(project.objects, project.activeFloorId),
+    [project.objects, project.activeFloorId]);
+  const visibleIds = useMemo(() => new Set(visibleObjects.map(({ id }) => id)), [visibleObjects]);
+  const linkCandidates = linking ? visibleObjects.filter((object) =>
+    isSwitchableLight(object) && (!controllerByLight.has(object.id) || controllerByLight.get(object.id) === linkSwitchId)
+  ) : [];
   const orderedObjects = useMemo(() => [...visibleObjects].sort((a, b) => {
     if (a.type === "room" || b.type === "room") return 0;
     const order = (layerMap.get(a.layerId)?.order ?? 0) - (layerMap.get(b.layerId)?.order ?? 0);
@@ -642,12 +665,25 @@ export function DrawingCanvas() {
 
     // Right click cancels active drawing chain
     if (e.evt.button === 2) {
+      if (linking) useEditorStore.setState({ electricalLinkSwitchId: null });
       setDraft(null);
       useEditorStore.getState().setSnapVisuals([], null, []);
       return;
     }
 
     if (e.evt.button !== 0) return;
+    if (linking) {
+      let target: Konva.Node | null = e.target;
+      while (target && !target.hasName("plan-object")) target = target.getParent();
+      if (target && linkCandidates.some((object) => object.id === target?.id())) {
+        toggleLightLink(linkSwitchId, target.id());
+      }
+      return;
+    }
+    if ((toolDef.category === "electrical" || lightingAsset) && (layerMap.get("electrical")?.locked || layerMap.get("electrical")?.visible === false)) {
+      toast.error("Show and unlock the Electrical layer before placing points.");
+      return;
+    }
 
     // Select tool on empty stage starts marquee selection
     if (activeTool === "select") {
@@ -685,7 +721,10 @@ export function DrawingCanvas() {
           extraPoints: activeDraft?.points ?? [],
         });
 
-    let targetPt = snap?.point ?? coords.rawWorld;
+    const wallPoint = project.settings.snapEnabled && project.settings.snapWall && !freePlacement && wallElectrical
+      ? snapElectricalPoint(coords.rawWorld, visibleWalls, effectiveScale)
+      : null;
+    let targetPt = wallPoint ?? snap?.point ?? coords.rawWorld;
     if (
       e.evt.shiftKey &&
       !snap?.endpointHighlight &&
@@ -730,7 +769,27 @@ export function DrawingCanvas() {
         );
       }
       if (newObj) {
-        if (!freePlacement && (isFurnitureObject(newObj) || isLandscapeObject(newObj))) {
+        if (wallPoint) newObj.rotation = wallPoint.rotation;
+        const floor = project.floors.find((entry) => entry.id === project.activeFloorId);
+        let ceilingMm = floor?.defaultCeilingHeightMm ?? project.settings.defaultWallHeightMm;
+        const ceilingMounted = (isElectricalObject(newObj) && (electricalPreset ?? getElectricalCatalogItem(newObj.variant))?.mount === "ceiling")
+          || (lightingAsset && isFurnitureObject(newObj) && newObj.subcategory === "tube-light");
+        if (floor && ceilingMounted && project.floors.some((entry) => entry.parentFloorId === floor.id)) {
+          const placements = deriveSceneModel({ ...project, visibleFloorIds: [floor.id] });
+          const overhead = placements.ceilingSurfaces.filter((surface) => {
+            const inset = surface.insetMm ? insetPolygon(surface.footprint, surface.insetMm) : surface.footprint;
+            return pointInPolygon(targetPt, inset.length >= 3 ? inset : surface.footprint)
+              && !surface.holes.some((hole) => pointInPolygon(targetPt, hole));
+          });
+          if (overhead.length) ceilingMm = Math.min(...overhead.map((entry) => entry.undersideMm)) - floor.elevationMm;
+        }
+        if (isElectricalObject(newObj)) {
+          newObj = applyElectricalCatalogItem(newObj, selectedElectricalVariant, ceilingMm);
+        }
+        if (isFurnitureObject(newObj) && lightingAsset && newObj.subcategory === "tube-light") {
+          newObj.elevationMm = Math.max(0, ceilingMm - newObj.height);
+        }
+        if (!freePlacement && !lightingAsset && (isFurnitureObject(newObj) || isLandscapeObject(newObj))) {
           const surface = terracePlacementElevation(targetPt, visibleObjects);
           if (surface !== undefined) newObj.elevationMm += surface;
         }
@@ -1081,7 +1140,10 @@ export function DrawingCanvas() {
             extraPoints: activeDraft?.points ?? [],
           });
 
-      let targetPt = snap?.point ?? coords.rawWorld;
+      const wallPoint = project.settings.snapEnabled && project.settings.snapWall && !freePlacement && wallElectrical
+        ? snapElectricalPoint(coords.rawWorld, visibleWalls, effectiveScale)
+        : null;
+      let targetPt = wallPoint ?? snap?.point ?? coords.rawWorld;
       if (
         e.evt.shiftKey &&
         !snap?.endpointHighlight &&
@@ -1278,6 +1340,15 @@ export function DrawingCanvas() {
           </Layer>
         )}
 
+        <Layer listening={false}>
+          {links.filter(({ control, light }) => visibleIds.has(control.id) && visibleIds.has(light.id)).map(({ control, light }) => (
+            <Line key={light.id} points={[control.x, control.y, light.x, light.y]}
+              stroke={selectedSet.has(control.id) ? "#2563eb" : "#6366a8"}
+              opacity={selectedSet.has(control.id) ? 0.9 : 0.55}
+              strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} />
+          ))}
+        </Layer>
+
         <Layer ref={objectsLayerRef}>
           {orderedObjects.map((obj) => (
             <PlanObjectNode
@@ -1288,7 +1359,7 @@ export function DrawingCanvas() {
               isSelected={selectedSet.has(obj.id)}
               isLayerLocked={Boolean(layerMap.get(obj.layerId)?.locked)}
               canSelectAndDrag={
-                activeTool === "select" && !tempPanActive && !tempZoomActive
+                activeTool === "select" && !linking && !tempPanActive && !tempZoomActive
               }
               wallRenderGeometry={
                 isWallObject(obj)
@@ -1298,6 +1369,11 @@ export function DrawingCanvas() {
             />
           ))}
         </Layer>
+
+        {linking && <Layer listening={false}>
+          {linkCandidates.map((light) => <Circle key={light.id} x={light.x} y={light.y} radius={13 / effectiveScale}
+            stroke="#2563eb" strokeWidth={1.5 / effectiveScale} />)}
+        </Layer>}
 
         <WallLoopsAndDimsLayer
           walls={visibleWalls}
@@ -1345,6 +1421,10 @@ export function DrawingCanvas() {
         />
       </Stage>
 
+      {linking && <div role="status" className="absolute left-1/2 top-3 z-20 flex max-w-[90%] -translate-x-1/2 items-center gap-3 rounded-md border border-blue-200 bg-white px-3 py-2 text-xs text-blue-950 shadow-sm">
+        <span>Click a highlighted light to link or unlink it.</span>
+        <button type="button" className="font-semibold underline" onClick={() => useEditorStore.setState({ electricalLinkSwitchId: null })}>Done</button>
+      </div>}
       <CanvasGuidance empty={visibleObjects.length === 0} drawing={Boolean(activeDraft)} />
 
       {activeDraft?.tool === "stairs" && stairPreview && !tempPanActive && !tempZoomActive && (

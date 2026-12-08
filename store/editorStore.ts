@@ -2,6 +2,7 @@ import type Konva from "konva";
 import { create } from "zustand";
 import type {
   DoorSwingDirection,
+  ElectricalVariant,
   FenceStyle,
   PlanObject,
   Point2D,
@@ -17,7 +18,8 @@ import {
   zoomAroundScreenPoint,
 } from "@/lib/geometry/viewport";
 import { useProjectStore } from "./projectStore";
-import { DEFAULT_FURNITURE_ASSET_ID } from "@/lib/furniture/library";
+import { DEFAULT_FURNITURE_ASSET_ID, getFurnitureAssetById } from "@/lib/furniture/library";
+import { getElectricalCatalogItem } from "@/lib/electrical/catalog";
 
 export type InspectorTab = "layers" | "properties" | "areas" | "history";
 
@@ -61,10 +63,12 @@ interface EditorState {
   ignoreNextSelectionClick: boolean;
   activeTool: ToolId;
   selectedFurnitureAssetId: string | null;
+  selectedElectricalVariant: ElectricalVariant | null;
   selectedFenceStyle: FenceStyle;
   selectedDoorStyleId: string;
   selectedWindowStyleId: string;
   stairPlacementConfig: StairPlacementConfig;
+  electricalLinkSwitchId: string | null;
   selectedIds: string[];
   selectedIdsByFloor: Record<string, string[]>;
   enteredGroupId: string | null;
@@ -107,6 +111,7 @@ interface EditorState {
 
   setActiveTool: (tool: ToolId) => void;
   setSelectedFurnitureAssetId: (assetId: string) => void;
+  selectElectricalVariant: (variant: ElectricalVariant) => void;
   setSelectedFenceStyle: (style: FenceStyle) => void;
   setSelectedDoorStyleId: (styleId: string) => void;
   setSelectedWindowStyleId: (styleId: string) => void;
@@ -161,10 +166,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   selectedFenceStyle: "picket",
   setSelectedFenceStyle: (selectedFenceStyle) => set({ selectedFenceStyle }),
   workspaceMode: "3d",
-  setWorkspaceMode: (workspaceMode) => set({ workspaceMode }),
+  setWorkspaceMode: (workspaceMode) => set({ workspaceMode, electricalLinkSwitchId: null }),
   ignoreNextSelectionClick: false,
   activeTool: "select",
   selectedFurnitureAssetId: DEFAULT_FURNITURE_ASSET_ID,
+  selectedElectricalVariant: null,
   selectedDoorStyleId: "door-classic-model",
   selectedWindowStyleId: "window-single-light",
   stairPlacementConfig: {
@@ -210,6 +216,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     rotationDeg: 0,
     configuredPlacement: false,
   },
+  electricalLinkSwitchId: null,
   selectedIds: [],
   selectedIdsByFloor: {},
   enteredGroupId: null,
@@ -252,8 +259,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveTool: (tool) =>
     set({
       activeTool: tool,
+      selectedElectricalVariant: null,
+      electricalLinkSwitchId: null,
       ...(tool === "select" || tool === "pan" ? {} : {
-        toolPanel: tool === "furniture-asset" ? "furnish" :
+        toolPanel: tool === "furniture-asset" ? (getFurnitureAssetById(get().selectedFurnitureAssetId)?.category === "lighting" ? "annotate" : "furnish") :
           ["measurements", "electrical"].includes(getToolDefinition(tool).category ?? "") ? "annotate" : "build",
       }),
       ...(tool === "fence" ? { leftSidebarOpen: true } : {}),
@@ -265,6 +274,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
 
   setSelectedFurnitureAssetId: (assetId) => set({ selectedFurnitureAssetId: assetId }),
+  selectElectricalVariant: (variant) => {
+    const item = getElectricalCatalogItem(variant);
+    if (!item) return;
+    get().setActiveTool(item.tool);
+    set({ selectedElectricalVariant: variant });
+  },
   setSelectedDoorStyleId: (styleId) => set({ selectedDoorStyleId: styleId }),
   setSelectedWindowStyleId: (styleId) => set({ selectedWindowStyleId: styleId }),
   setStairPlacementConfig: (config) => set({ stairPlacementConfig: config }),

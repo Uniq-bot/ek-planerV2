@@ -38,7 +38,7 @@ export function createFurnitureFromLibrary(
     height: dimensions.height,
     elevationMm: item.placementSettings?.elevationMm ?? 0,
     rotation: item.defaultPlanRotationDeg ?? 0,
-    layerId: "furniture",
+    layerId: item.category === "lighting" ? "electrical" : "furniture",
     visible: true,
     locked: false,
     shape: item.shape,

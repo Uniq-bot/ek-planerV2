@@ -25,17 +25,17 @@ export function FencePreview({ preset }: { preset: FencePreset }) {
   </svg>;
 }
 
-export function FenceCatalog() {
+export function FenceCatalog({ embedded = false, onPlace }: { embedded?: boolean; onPlace?: () => void } = {}) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("All");
   const selected = useEditorStore((s) => s.selectedFenceStyle);
   const presets = FENCE_CATALOG.filter((p) => (category === "All" || p.category === category) && `${p.name} ${p.category}`.toLowerCase().includes(query.toLowerCase()));
   return <section className="space-y-3 p-3" aria-label="Fence catalog">
-    <button className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900" onClick={() => useEditorStore.getState().setActiveTool("select")}><ArrowLeft size={13} />All tools</button>
-    <div><h2 className="text-sm font-semibold text-slate-900">Fences, Gates & Railings</h2><p className="mt-1 text-2xs text-slate-500">12 styles · adjustable height · 2D & 3D</p></div>
+    {!embedded && <><button className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900" onClick={() => useEditorStore.getState().setActiveTool("select")}><ArrowLeft size={13} />All tools</button>
+    <div><h2 className="text-sm font-semibold text-slate-900">Fences, Gates & Railings</h2><p className="mt-1 text-2xs text-slate-500">12 styles · adjustable height · 2D & 3D</p></div></>}
     <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-2 py-2 text-slate-400"><Search size={14}/><input aria-label="Search fences" placeholder="Search fences, gates, railings…" value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 text-xs text-slate-700 outline-none" /></label>
     <div className="flex flex-wrap gap-1">{["All", ...FENCE_CATEGORIES].map((c) => <button key={c} aria-pressed={category === c} onClick={() => setCategory(c)} className={`rounded-full border px-2 py-1 text-2xs ${category === c ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 text-slate-600"}`}>{c}</button>)}</div>
-    <div className="grid grid-cols-2 gap-2">{presets.map((preset) => <button key={preset.id} aria-pressed={selected === preset.id} onClick={() => useEditorStore.getState().setSelectedFenceStyle(preset.id)} className={`overflow-hidden rounded-lg border p-1.5 text-center ${selected === preset.id ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600" : "border-slate-200 bg-stone-50 hover:border-slate-400"}`}>
+    <div className="grid grid-cols-2 gap-2">{presets.map((preset) => <button key={preset.id} aria-pressed={selected === preset.id} onClick={() => { const editor = useEditorStore.getState(); editor.setSelectedFenceStyle(preset.id); if (embedded) editor.setActiveTool("fence"); onPlace?.(); }} className={`overflow-hidden rounded-lg border p-1.5 text-center ${selected === preset.id ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600" : "border-slate-200 bg-stone-50 hover:border-slate-400"}`}>
       <FencePreview preset={preset}/><span className="mt-2 block text-2xs font-semibold text-slate-800">{preset.name}</span><span className="mt-1 block font-mono text-[9px] text-slate-500">{(preset.postSpacingMm / 1000).toFixed(2)} m × {(preset.heightMm / 1000).toFixed(2)} m</span>
     </button>)}</div>
     {presets.length === 0 && <p className="py-6 text-center text-xs text-slate-500">No matching fence styles.</p>}

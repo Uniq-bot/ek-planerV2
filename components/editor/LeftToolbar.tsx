@@ -1,25 +1,25 @@
 "use client";
 
 import {
+  ArrowRight,
   Hand,
   Box,
   Hammer,
+  Layers,
   Sofa,
   Ruler,
   MousePointer2,
   PanelLeftClose,
   PanelLeftOpen,
+  Trees,
+  Zap,
 } from "lucide-react";
 import { useEditorStore } from "@/store/editorStore";
 import { usePreferencesStore } from "@/store/preferencesStore";
 import { getToolShortcutDisplay } from "@/lib/keyboard/shortcutRegistry";
-import { StructureTools } from "@/components/tools/StructureTools";
-import { OpeningTools } from "@/components/tools/OpeningTools";
-import { FurnitureTools } from "@/components/tools/FurnitureTools";
-import { FenceCatalog } from "@/components/tools/FenceCatalog";
-import { MeasurementTools } from "@/components/tools/MeasurementTools";
-import { LandscapeTools } from "@/components/tools/LandscapeTools";
-import { ElectricalTools } from "@/components/tools/ElectricalTools";
+import { getFurnitureLibraryCategories } from "@/lib/furniture/library";
+import type { ToolId } from "@/types/tools";
+import { FURNITURE_GROUP_LABELS, type CatalogId, type CatalogSelection } from "./CatalogSidebar";
 import { ToolCategorySection } from "@/components/tools/ToolCategorySection";
 import {
   Tooltip,
@@ -28,7 +28,23 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
+const TOOL_CATALOG: Partial<Record<ToolId, CatalogId>> = {
+  door: "door",
+  window: "window",
+  stairs: "stairs",
+  fence: "fence",
+  "roof-box": "roof",
+  "terrace-box": "terrace",
+};
+
+const FURNITURE_CATEGORIES = getFurnitureLibraryCategories().filter((category) => category !== "lighting");
+
+export function LeftToolbar({ inDrawer = false, catalog, onCatalogChange, onPlace }: {
+  inDrawer?: boolean;
+  catalog: CatalogSelection | null;
+  onCatalogChange: (selection: CatalogSelection | null) => void;
+  onPlace?: () => void;
+}) {
   const panel = useEditorStore((s) => s.toolPanel);
   const setPanel = useEditorStore((s) => s.setToolPanel);
   const activeTool = useEditorStore((s) => s.activeTool);
@@ -40,11 +56,36 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
   const selectKey = getToolShortcutDisplay("select", customShortcuts) ?? "V";
   const panKey = getToolShortcutDisplay("pan", customShortcuts) ?? "H";
 
+  const openCatalog = (selection: CatalogSelection) => {
+    if (catalog?.id !== selection.id) setActiveTool("select");
+    onCatalogChange(selection);
+  };
+  const selectTool = (tool: ToolId) => {
+    const id = TOOL_CATALOG[tool];
+    if (id) {
+      openCatalog({ id });
+    } else {
+      onCatalogChange(null);
+      setActiveTool(tool);
+      onPlace?.();
+    }
+  };
+  const changeQuickTool = (tool: "select" | "pan") => {
+    onCatalogChange(null);
+    setActiveTool(tool);
+    onPlace?.();
+  };
+  const catalogProps = {
+    compact: !open,
+    onToolSelect: selectTool,
+    isToolExpanded: (tool: ToolId) => TOOL_CATALOG[tool] ? catalog?.id === TOOL_CATALOG[tool] : undefined,
+  };
+
   return (
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col bg-white select-none",
-        inDrawer ? "w-full border-r-0" : open ? "w-64" : "w-12"
+        inDrawer ? "w-full border-r-0" : open ? "w-52 xl:w-64" : "w-12"
       )}
     >
       {/* Top quick tools + sidebar collapse */}
@@ -57,7 +98,7 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
                   <button
                     type="button"
                     aria-pressed={activeTool === "select"}
-                    onClick={() => setActiveTool("select")}
+                    onClick={() => changeQuickTool("select")}
                     className={cn(
                       "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                       activeTool === "select"
@@ -78,7 +119,7 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
                   <button
                     type="button"
                     aria-pressed={activeTool === "pan"}
-                    onClick={() => setActiveTool("pan")}
+                    onClick={() => changeQuickTool("pan")}
                     className={cn(
                       "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                       activeTool === "pan"
@@ -130,7 +171,7 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
                 <button
                   type="button"
                   aria-pressed={activeTool === "select"}
-                    onClick={() => setActiveTool("select")}
+                    onClick={() => changeQuickTool("select")}
                   aria-label="Select tool"
                   className={cn(
                     "flex h-8 w-8 items-center justify-center rounded-md cursor-pointer",
@@ -150,7 +191,7 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
                 <button
                   type="button"
                   aria-pressed={activeTool === "pan"}
-                    onClick={() => setActiveTool("pan")}
+                    onClick={() => changeQuickTool("pan")}
                   aria-label="Pan tool"
                   className={cn(
                     "flex h-8 w-8 items-center justify-center rounded-md cursor-pointer",
@@ -175,7 +216,7 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
           ["annotate", "Annotate", Ruler],
         ] as const).map(([id, label, Icon]) => (
           <button key={id} type="button" aria-label={label} aria-pressed={panel === id}
-            title={label} onClick={() => { setPanel(id); if (!open) setOpen(true); }}
+            title={label} onClick={() => { setPanel(id); if (!open) setOpen(true); onCatalogChange(id === "furnish" ? { id: "furniture" } : null); }}
             className={cn("flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-lg py-2.5 text-2xs font-medium transition-colors",
               panel === id ? "bg-blue-50/80 text-blue-800" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800")}>
             <Icon className="h-4 w-4" />
@@ -185,16 +226,38 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">
         {panel === "build" && <>
-          <StructureTools compact={!open} />
-          {activeTool === "fence" && open && <FenceCatalog />}
-          <OpeningTools compact={!open} />
-          <ToolCategorySection categoryId="floor" compact={!open} defaultOpen={false} />
-          <LandscapeTools compact={!open} />
+          <ToolCategorySection categoryId="structure" toolIds={["wall", "room", "stairs"]} {...catalogProps} />
+          <ToolCategorySection categoryId="openings" {...catalogProps} />
+          <div className="py-1">
+            <CatalogLink label="Floor" icon={Layers} expanded={catalog?.id === "floor"} compact={!open}
+              onClick={() => openCatalog({ id: "floor" })} />
+          </div>
+          <ToolCategorySection categoryId="structure" label="Roof & outdoor" defaultOpen toolIds={["roof-box", "terrace-box", "fence"]} {...catalogProps} />
+          <div className="py-1">
+            <CatalogLink label="Landscape catalog" icon={Trees} expanded={catalog?.id === "landscape"} compact={!open}
+              onClick={() => openCatalog({ id: "landscape" })} />
+          </div>
+          <ToolCategorySection categoryId="structure" label="Drafting & structure" defaultOpen={false} toolIds={["rectangle", "line", "column", "beam"]} {...catalogProps} />
         </>}
-        {panel === "furnish" && <FurnitureTools compact={!open} />}
+        {panel === "furnish" && <>
+          <CatalogLink label="Furniture catalog" icon={Sofa} expanded={catalog?.id === "furniture" && !catalog.furnitureCategory}
+            compact={!open} onClick={() => openCatalog({ id: "furniture" })} />
+          {open && FURNITURE_CATEGORIES.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5 px-3 pb-3" aria-label="Furniture category shortcuts">
+              {FURNITURE_CATEGORIES.map((category) => (
+                <button key={category} type="button" onClick={() => openCatalog({ id: "furniture", furnitureCategory: category })}
+                  aria-pressed={catalog?.id === "furniture" && catalog.furnitureCategory === category}
+                  className="rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 aria-pressed:border-blue-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">
+                  {FURNITURE_GROUP_LABELS[category]}
+                </button>
+              ))}
+            </div>
+          )}
+        </>}
         {panel === "annotate" && <>
-          <MeasurementTools compact={!open} />
-          <ElectricalTools compact={!open} />
+          <CatalogLink label="Electrical catalog" icon={Zap} expanded={catalog?.id === "electrical"}
+            compact={!open} onClick={() => openCatalog({ id: "electrical" })} />
+          <ToolCategorySection categoryId="measurements" {...catalogProps} />
         </>}
       </div>
       {!inDrawer && <div className="shrink-0 border-t border-slate-100 p-3">
@@ -204,5 +267,24 @@ export function LeftToolbar({ inDrawer = false }: { inDrawer?: boolean }) {
         </button>
       </div>}
     </aside>
+  );
+}
+
+function CatalogLink({ label, icon: Icon, expanded, compact, onClick }: {
+  label: string;
+  icon: typeof Sofa;
+  expanded: boolean;
+  compact: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" aria-label={label} title={label} aria-expanded={expanded} aria-controls={expanded ? "editor-catalog" : undefined}
+      onClick={onClick} className={cn(
+        "mx-auto flex min-h-9 items-center rounded-lg border border-slate-200 text-xs  text-slate-800 hover:border-blue-300 hover:bg-blue-50 aria-expanded:border-blue-200 aria-expanded:bg-blue-50 aria-expanded:text-blue-900",
+        compact ? "w-8 justify-center" : "w-[calc(100%-1.5rem)] gap-2 px-2.5 text-left",
+      )}>
+      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      {!compact && <><span className="min-w-0 flex-1">{label}</span></>}
+    </button>
   );
 }

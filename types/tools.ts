@@ -306,7 +306,7 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         name: "Lights",
         category: "electrical",
         shortcut: "E",
-        description: "Place a ceiling or wall light fixture",
+        description: "Place a ceiling light point",
         interaction: "stamp",
       },
       {
@@ -325,9 +325,9 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
       },
       {
         id: "electrical-symbol",
-        name: "Electrical symbols",
+        name: "Electrical panel",
         category: "electrical",
-        description: "Place an electrical distribution/data symbol",
+        description: "Place a distribution board marker",
         interaction: "stamp",
       },
     ],

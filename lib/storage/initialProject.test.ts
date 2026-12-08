@@ -24,16 +24,16 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "window");
 });
 
-test("seeds Garden Atrium House once in a browser with no saved project", () => {
+test("seeds Navy Balcony Apartment once in a browser with no saved project", () => {
   const storage = mockStorage();
   useProjectStore.getState().initializeFromStorage();
   const project = useProjectStore.getState().project;
-  expect(project.name).toBe("Garden Atrium House");
+  expect(project.name).toBe("Navy Balcony Apartment");
   expect(ProjectDataSchema.parse(project).objects.length).toBeGreaterThan(0);
   expect(storage.setItem).toHaveBeenCalledTimes(1);
   expect(storage.setItem.mock.calls[0][0]).toBe(storageKey);
   expect(ProjectDataSchema.parse(JSON.parse(storage.setItem.mock.calls[0][1]))).toMatchObject({
-    id: project.id, name: "Garden Atrium House",
+    id: project.id, name: "Navy Balcony Apartment",
   });
   // Simulate a fresh page load on the same browser, not another initialization of the hydrated store.
   useProjectStore.setState(useProjectStore.getInitialState(), true);

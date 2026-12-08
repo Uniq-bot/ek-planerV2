@@ -3,6 +3,7 @@ jest.mock("nanoid", () => ({ nanoid: () => "house-test-id" }));
 import { deriveSceneModel } from "@/lib/3d/sceneModel";
 import { getOpeningStyleById } from "@/lib/openings/styles";
 import { createInitialPlannerProject } from "@/lib/storage/initialProject";
+import { NAVY_BALCONY_STARTER_NAME } from "@/lib/storage/navyBalconyApartment";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import type { RoofObject } from "@/types/objects";
 import { buildHouse, houseDefaults, HOUSE_STYLES } from "./houseBuilder";
@@ -42,5 +43,5 @@ test("style switches remove optional assemblies and do not change the starter",(
   expect(modern.objects.some(o=>/house-(garage|modern-balcony$|yard)/.test(o.id))).toBe(false);
   expect(modern.objects.filter(o=>o.type==="roof").every(o=>o.roofStyle==="flat-concrete")).toBe(true);
   expect(()=>buildHouse({...houseDefaults("modern"),pitchDeg:30})).toThrow();
-  expect(createInitialPlannerProject().name).toBe("Garden Atrium House");
+  expect(createInitialPlannerProject().name).toBe(NAVY_BALCONY_STARTER_NAME);
 });

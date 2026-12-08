@@ -160,7 +160,7 @@ function LoadedFurnitureAsset({ item, asset, scene, emitFixtureLight }: {
   }, [asset, depthMm, heightMm, scene, widthMm]);
 
   const base = (item.floorElevationMm + item.elevationMm) / 1000;
-  const light = emitFixtureLight ? asset.fixtureLight : undefined;
+  const light = asset.fixtureLight;
   return (
     <group
       position={[item.xMm / 1000, base, -item.yMm / 1000]}
@@ -173,7 +173,7 @@ function LoadedFurnitureAsset({ item, asset, scene, emitFixtureLight }: {
       </group>
       {light && (
         <pointLight position={[0, -0.04, 0]} color={light.color}
-          intensity={light.intensity} distance={light.distance} decay={2} />
+          intensity={emitFixtureLight ? light.intensity : 0} distance={light.distance} decay={2} />
       )}
     </group>
   );
@@ -207,7 +207,11 @@ class FurnitureAssetErrorBoundary extends Component<
   }
 }
 
-export function FurnitureScene({ items, emitFixtureLights = true }: { items: SceneFurniture[]; emitFixtureLights?: boolean }) {
+export function FurnitureScene({ items, emitFixtureLights = true, switchedLights }: {
+  items: SceneFurniture[];
+  emitFixtureLights?: boolean;
+  switchedLights?: ReadonlySet<string>;
+}) {
   const entries = items.map((item) => ({ item, asset: resolveFurnitureAsset(item) }));
   const paths = new Set(entries.flatMap(({ asset }) => asset ? [asset.modelPath] : []));
   const models = readFurnitureModels(paths);
@@ -219,7 +223,7 @@ export function FurnitureScene({ items, emitFixtureLights = true }: { items: Sce
         if (!asset || !scene) return <FurniturePlaceholder key={item.id} item={item} />;
         return (
           <FurnitureAssetErrorBoundary key={`${item.id}:${asset.modelPath}`} item={item}>
-            <LoadedFurnitureAsset item={item} asset={asset} scene={scene} emitFixtureLight={emitFixtureLights} />
+            <LoadedFurnitureAsset item={item} asset={asset} scene={scene} emitFixtureLight={emitFixtureLights && !switchedLights?.has(item.id)} />
           </FurnitureAssetErrorBoundary>
         );
       })}

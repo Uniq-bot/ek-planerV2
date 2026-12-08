@@ -345,7 +345,7 @@ export function ElectricalNode({
   scale: number;
   isSelected: boolean;
 }) {
-  const r = Math.min(obj.width, obj.depth) / 2;
+  const r = Math.max(Math.min(obj.width, obj.depth) / 2, 8 / scale);
   const stroke = isSelected ? "#2563EB" : obj.color;
   const sw = (isSelected ? 1.9 : 1.4) / scale;
   const fontSize = 9 / Math.max(scale, 0.01);
@@ -378,7 +378,7 @@ export function ElectricalNode({
           y={-fontSize / 2}
           width={r * 2}
           align="center"
-          text="S"
+          text={obj.variant === "double-switch" ? "S2" : obj.variant === "dimmer-switch" ? "D" : "S"}
           fontSize={fontSize}
           fontStyle="700"
           fill={stroke}
@@ -398,7 +398,11 @@ export function ElectricalNode({
     );
   }
 
-  // Electrical Panel / Symbol
+  const symbol: Partial<Record<ElectricalObject["variant"], string>> = {
+    "ceiling-fan": "F", "exhaust-fan": "EX", "split-ac": "AC",
+    "smoke-alarm": "SA", "co-alarm": "CO", "doorbell": "B",
+    "security-camera": "CAM", "data-jack": "NET", "distribution-panel": "DB",
+  };
   return (
     <Group>
       <Rect
@@ -410,7 +414,8 @@ export function ElectricalNode({
         stroke={stroke}
         strokeWidth={sw}
       />
-      <Line points={[-r, -r * 0.65, r, r * 0.65]} stroke={stroke} strokeWidth={sw} />
+      <Text x={-r} y={-fontSize / 2} width={r * 2} align="center" text={symbol[obj.variant] ?? "E"}
+        fontSize={fontSize} fontStyle="700" fill={stroke} listening={false} />
     </Group>
   );
 }
