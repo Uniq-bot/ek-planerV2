@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { downloadFurnitureModel } from "./modelCache";
+import { downloadFurnitureModel, getCachedFurnitureModelPaths } from "./modelCache";
 import manifest from "./modelManifest.json";
 import { furnitureLibrary } from "./library";
 jest.mock("nanoid", () => ({ nanoid: () => "test-id" }));
@@ -18,6 +18,7 @@ afterEach(() => {
 
 function setupCache(saved = new Map<string, Response>()) {
   const cache = {
+    keys: jest.fn(async () => [...saved.keys()].map((key) => ({ url: "https://planner.test" + key }))),
     match: jest.fn(async (key: string) => saved.get(key)?.clone()),
     put: jest.fn(async (key: string, value: Response) => {
       // Simulate persistent storage taking ownership of the full body.
@@ -75,4 +76,28 @@ test("the planner still downloads and uses a model when Cache Storage is blocked
   cache.put.mockRejectedValue(new Error("quota exceeded"));
   await expect(downloadFurnitureModel(GLB)).resolves.toHaveProperty("size", 1);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("catalog status reads the cache without downloading, and ignores partial or old versions", async () => {
+  const revision = manifest[GLTF].version;
+  const saved = new Map<string, Response>([
+    [GLTF + "?v=" + revision, new Response("model")],
+    [GLB + "?v=old", new Response("outdated")],
+  ]);
+  const { fetch } = setupCache(saved);
+  expect(await getCachedFurnitureModelPaths()).toEqual(new Set());
+  for (const dependency of manifest[GLTF].resources) saved.set(dependency + "?v=" + revision, new Response("dependency"));
+  saved.set(GLB + "?v=" + manifest[GLB].version, new Response("updated"));
+  expect(await getCachedFurnitureModelPaths()).toEqual(new Set([GLTF, GLB]));
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("downloaded status is visible from a new catalog session; storage errors stay safe", async () => {
+  const { saved } = setupCache();
+  await downloadFurnitureModel(GLB, undefined, false);
+  const later = setupCache(saved);
+  expect((await getCachedFurnitureModelPaths()).has(GLB)).toBe(true);
+  later.cache.keys.mockRejectedValueOnce(new Error("storage blocked"));
+  expect((await getCachedFurnitureModelPaths()).has(GLB)).toBe(false);
+  expect(later.fetch).not.toHaveBeenCalled();
 });

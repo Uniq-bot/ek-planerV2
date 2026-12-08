@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronDown, Footprints, Layers, Mouse, Trash2 } from "lucid
 import { useFrame, useThree } from "@react-three/fiber";
 import { Euler, Raycaster, Vector2, Vector3 } from "three";
 import { resolveWalkInputFrame, WALK_KEYS, type WalkInput } from "@/lib/3d/walkInput";
+import { planYToWorldZ } from "@/lib/3d/planOrientation";
 import { walkSelectionId } from "@/lib/3d/walkSelection";
 import { WALK_EYE_HEIGHT_MM, moveWalkWorld, type WalkPosition, type WalkWorld } from "@/lib/3d/walkthrough";
 import type { ProjectFloor } from "@/types/project";
@@ -51,7 +52,7 @@ export function WalkthroughCamera({ world, spawn, spawnKey, input, onFloorReache
     lastSpawnKey.current = spawnKey;
     position.current = spawn;
     camera.up.set(0, 1, 0);
-    camera.position.set(spawn.x / 1000, (spawn.elevationMm + WALK_EYE_HEIGHT_MM) / 1000, -spawn.y / 1000);
+    camera.position.set(spawn.x / 1000, (spawn.elevationMm + WALK_EYE_HEIGHT_MM) / 1000, planYToWorldZ(spawn.y));
     camera.quaternion.setFromEuler(orientation.current);
     camera.updateMatrixWorld();
     invalidate();
@@ -75,7 +76,7 @@ export function WalkthroughCamera({ world, spawn, spawnKey, input, onFloorReache
     const eye = (feet.elevationMm + WALK_EYE_HEIGHT_MM) / 1000;
     const difference = eye - camera.position.y;
     const y = Math.abs(difference) < 0.003 ? eye : camera.position.y + difference * (1 - Math.exp(-Math.min(delta, 0.05) * 17));
-    camera.position.set(feet.x / 1000, y, -feet.y / 1000);
+    camera.position.set(feet.x / 1000, y, planYToWorldZ(feet.y));
     if (y !== eye) invalidate();
     camera.updateMatrixWorld();
     ray.current.setFromCamera(crosshair.current, camera);

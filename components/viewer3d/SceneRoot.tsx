@@ -20,6 +20,7 @@ import { ExteriorScene } from "./ExteriorScene";
 import { FenceScene } from "./FenceScene";
 import { LandscapeScene } from "./LandscapeScene";
 import type { getStudySun } from "@/lib/3d/sunStudy";
+import { modelToWorldBounds, PLAN_MESH_SCALE, planYToWorldZ } from "@/lib/3d/planOrientation";
 import type { SceneModel } from "@/lib/3d/sceneModel";
 import type { LightingPreset, WallViewMode } from "./viewerTypes";
 import { addSelectionTargets, selectionId } from "@/lib/3d/selection";
@@ -90,7 +91,7 @@ function RoomLabels({ scene }: { scene: SceneModel }) {
           position={[
             room.xMm / 1000,
             (room.floorElevationMm + room.elevationMm) / 1000 + 0.08,
-            -room.yMm / 1000,
+            planYToWorldZ(room.yMm),
           ]}
         />
       ))}
@@ -101,7 +102,7 @@ function RoomLabels({ scene }: { scene: SceneModel }) {
           position={[
             loop.centerXMm / 1000,
             loop.floorElevationMm / 1000 + 0.08,
-            -loop.centerYMm / 1000,
+            planYToWorldZ(loop.centerYMm),
           ]}
         />
       ))}
@@ -275,14 +276,28 @@ export function SceneRoot({
   const selectedFenceItem = scene.fences.find((item) => item.object.id === selectedObjectId);
   const selectedStair = scene.structures.some((item) => item.id === selectedObjectId && item.type === "stairs");
   const selectedOpening = selectedObject?.userData.planObjectType === "opening";
+  const transformHandle = useMemo(() => new Object3D(), []);
+  const syncHandle = () => {
+    if (!selectedObject) return;
+    selectedObject.getWorldPosition(transformHandle.position);
+    // The plan reflection negates the yaw but not the object dimensions.
+    transformHandle.rotation.set(0, -selectedObject.rotation.y - (selectedOpening ? selectedObject.parent?.rotation.y ?? 0 : 0), 0, "YXZ");
+    transformHandle.scale.copy(selectedObject.scale);
+    transformHandle.updateMatrixWorld(true);
+  };
   const dragSnapshotRef = useRef({
     transform: null as DragTransformSnapshot | null,
     tint: [] as DragTintEntry[],
     valid: true,
   });
+  // Sync before browser paint so selection and gizmo appear together.
+  useLayoutEffect(() => {
+    if (!dragSnapshotRef.current.transform) syncHandle();
+  });
+  const worldBounds = modelToWorldBounds(scene.bounds);
   const centerX = (scene.bounds.minX + scene.bounds.maxX) / 2;
   const centerY = (scene.bounds.minY + scene.bounds.maxY) / 2;
-  const centerZ = (scene.bounds.minZ + scene.bounds.maxZ) / 2;
+  const centerZ = (worldBounds.minZ + worldBounds.maxZ) / 2;
   const lightRadius = Math.max(
     4,
     scene.bounds.maxX - scene.bounds.minX,
@@ -303,7 +318,7 @@ export function SceneRoot({
       hemisphere: 0.52,
       sun: "#FFF4DE",
       sunIntensity: 1.6,
-      sunPosition: [centerX + lightRadius, scene.bounds.maxY + lightRadius, centerZ + lightRadius * 0.65] as [number, number, number],
+      sunPosition: [centerX + lightRadius, scene.bounds.maxY + lightRadius, centerZ - lightRadius * 0.65] as [number, number, number],
     },
     golden: {
       background: "#F1D7BC",
@@ -314,7 +329,7 @@ export function SceneRoot({
       hemisphere: 0.6,
       sun: "#FFB65C",
       sunIntensity: 2.7,
-      sunPosition: [centerX + lightRadius * 1.6, scene.bounds.minY + lightRadius * 0.45, centerZ + lightRadius * 1.45] as [number, number, number],
+      sunPosition: [centerX + lightRadius * 1.6, scene.bounds.minY + lightRadius * 0.45, centerZ - lightRadius * 1.45] as [number, number, number],
     },
     night: {
       background: "#101A2B",
@@ -325,7 +340,7 @@ export function SceneRoot({
       hemisphere: 0.36,
       sun: "#9BB9FF",
       sunIntensity: 0.65,
-      sunPosition: [centerX - lightRadius, scene.bounds.maxY + lightRadius * 0.65, centerZ - lightRadius] as [number, number, number],
+      sunPosition: [centerX - lightRadius, scene.bounds.maxY + lightRadius * 0.65, centerZ + lightRadius] as [number, number, number],
     },
   }[lighting];
   const handleSceneClick = (event: ThreeEvent<MouseEvent>) => {
@@ -367,27 +382,35 @@ export function SceneRoot({
 
   const beginTransformDrag = () => {
     if (!selectedObject) return;
-    dragSnapshotRef.current.transform = {
-      position: selectedObject.position.clone(),
-      rotation: selectedObject.rotation.clone(),
-      scale: selectedObject.scale.clone(),
-    };
-    const initialTransform = captureSelectedTransform();
-    dragSnapshotRef.current.valid = Boolean(
-      selectedObjectId && initialTransform && onTransformPreviewValidate(selectedObjectId, initialTransform)
-    );
-    dragSnapshotRef.current.tint = beginDragTint(selectedObject);
-    tintDragMaterials(dragSnapshotRef.current.tint, dragSnapshotRef.current.valid ? "#22C55E" : "#EF4444");
     const transform = captureSelectedTransform();
+    const valid = Boolean(selectedObjectId && transform && onTransformPreviewValidate(selectedObjectId, transform));
+    const tint = beginDragTint(selectedObject);
+    dragSnapshotRef.current = {
+      transform: {
+        position: selectedObject.position.clone(),
+        rotation: selectedObject.rotation.clone(),
+        scale: selectedObject.scale.clone(),
+      },
+      tint,
+      valid,
+    };
+    tintDragMaterials(tint, valid ? "#22C55E" : "#EF4444");
     if (selectedObjectId && transform) onTransformPreviewChange(selectedObjectId, transform);
   };
 
   const previewTransformDrag = () => {
     if (!selectedObjectId || !dragSnapshotRef.current.transform) return;
+    if (!selectedObject || !selectedObject.parent) return;
+    const parent = selectedObject.parent;
+    selectedObject.position.copy(parent.worldToLocal(transformHandle.position.clone()));
+    if (transformMode === "rotate" && !selectedOpening) selectedObject.rotation.set(0, -transformHandle.rotation.y, 0);
+    if (transformMode === "scale") selectedObject.scale.copy(transformHandle.scale);
     const transform = captureSelectedTransform();
     if (!transform) return;
-    dragSnapshotRef.current.valid = onTransformPreviewValidate(selectedObjectId, transform);
-    tintDragMaterials(dragSnapshotRef.current.tint, dragSnapshotRef.current.valid ? "#22C55E" : "#EF4444");
+    const valid = onTransformPreviewValidate(selectedObjectId, transform);
+    const drag = dragSnapshotRef.current;
+    dragSnapshotRef.current = { ...drag, valid };
+    tintDragMaterials(drag.tint, valid ? "#22C55E" : "#EF4444");
     onTransformPreviewChange(selectedObjectId, transform);
   };
 
@@ -401,8 +424,8 @@ export function SceneRoot({
     }
     endDragTint(dragSnapshotRef.current.tint);
     if (selectedObjectId) onTransformPreviewChange(selectedObjectId, null);
-    dragSnapshotRef.current.transform = null;
-    dragSnapshotRef.current.tint = [];
+    dragSnapshotRef.current = { transform: null, tint: [], valid: true };
+    syncHandle();
   };
 
   return (
@@ -431,36 +454,39 @@ export function SceneRoot({
         </>}
         {showGroundPlatform && (
           <GroundPlatform
-            bounds={scene.bounds}
+            bounds={worldBounds}
             lighting={lighting}
             sunStudy={realSun ? (realSun.aboveHorizon ? "day" : "night") : null}
           />
         )}
-        {showFloorSurfaces && (
-          <>
-            <RoomFloors rooms={scene.rooms} openings={scene.floorOpenings} />
-            <LoopFloors loops={scene.loopFloors} openings={scene.floorOpenings} rooms={scene.rooms} />
-            <StructuralSlabs slabs={scene.structuralSlabs} openings={scene.floorOpenings} />
-          </>
-        )}
-        {showCeilings && <CeilingSurfaces surfaces={scene.ceilingSurfaces} showFloorSurfaces={showFloorSurfaces} />}
-        <WallScene walls={scene.walls} mode={wallMode} target={{ x: centerX, z: centerZ }} />
-        <OpeningScene
-          walls={scene.walls}
-          mode={wallMode}
-          target={{ x: centerX, z: centerZ }}
-          doorsOpen={doorsOpen}
-        />
-        {showFurniture && <FurnitureScene items={scene.furniture} emitFixtureLights={!realSun} />}
-        <StructureScene items={scene.structures} />
-        <ExteriorScene items={scene.exteriors} showRoofs={showRoofs} />
-        <FenceScene items={scene.fences} />
-        <LandscapeScene items={scene.landscape} />
+        <group scale={PLAN_MESH_SCALE}>
+          {showFloorSurfaces && (
+            <>
+              <RoomFloors rooms={scene.rooms} openings={scene.floorOpenings} />
+              <LoopFloors loops={scene.loopFloors} openings={scene.floorOpenings} rooms={scene.rooms} />
+              <StructuralSlabs slabs={scene.structuralSlabs} openings={scene.floorOpenings} />
+            </>
+          )}
+          {showCeilings && <CeilingSurfaces surfaces={scene.ceilingSurfaces} showFloorSurfaces={showFloorSurfaces} />}
+          <WallScene walls={scene.walls} mode={wallMode} target={{ x: centerX, z: centerZ }} />
+          <OpeningScene
+            walls={scene.walls}
+            mode={wallMode}
+            target={{ x: centerX, z: centerZ }}
+            doorsOpen={doorsOpen}
+          />
+          {showFurniture && <FurnitureScene items={scene.furniture} emitFixtureLights={!realSun} />}
+          <StructureScene items={scene.structures} />
+          <ExteriorScene items={scene.exteriors} showRoofs={showRoofs} />
+          <FenceScene items={scene.fences} />
+          <LandscapeScene items={scene.landscape} />
+        </group>
         {showLabels && <RoomLabels scene={scene} />}
+        <primitive object={transformHandle} />
         {selectedObject && <SelectionHighlight object={selectedObject} />}
         {!walking && selectedObject && !selectedFenceItem?.locked && !selectedExteriorItem?.locked && !scene.rooms.some((room) => room.id === selectedObjectId) && !scene.structuralSlabs.some((slab) => slab.id === selectedObjectId) && (
           <TransformControls
-            object={selectedObject}
+            object={transformHandle}
             mode={selectedOpening && transformMode === "rotate" ? "translate" : transformMode}
             space={transformMode === "scale" || selectedOpening ? "local" : "world"}
             size={0.8}

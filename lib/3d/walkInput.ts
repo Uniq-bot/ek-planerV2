@@ -58,7 +58,7 @@ export function resolveWalkInputFrame(
     const stride = speed * Math.min(delta, 0.05) / Math.hypot(forward, right);
     const c = Math.cos(nextYaw), s = Math.sin(nextYaw);
     xMm = (right * c - forward * s) * stride;
-    yMm = (right * s + forward * c) * stride;
+    yMm = -(right * s + forward * c) * stride;
   }
   return { yaw: nextYaw, pitch: nextPitch, moving, xMm, yMm };
 }

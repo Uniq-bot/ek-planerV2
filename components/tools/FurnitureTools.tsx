@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import Image from "next/image";
-import { Armchair, Bath, BedDouble, CookingPot, Lamp, LoaderCircle, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
+import { Armchair, Bath, BedDouble, CookingPot, Download, Lamp, LoaderCircle, Plus, RotateCw, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
 import type { FurnitureCategory } from "@/types/objects";
-import { downloadFurnitureModel, type ModelProgress } from "@/lib/furniture/modelCache";
+import { downloadFurnitureModel, getCachedFurnitureModelPaths, type ModelProgress } from "@/lib/furniture/modelCache";
 import type { FurnitureAsset } from "@/lib/3d/assets/furnitureAssetTypes";
 import { formatLength } from "@/lib/measurements/units";
 import { furnitureLibrary, getFurnitureLibraryCategories } from "@/lib/furniture/library";
@@ -52,12 +52,38 @@ function revealPreviewFallback(event: SyntheticEvent<HTMLImageElement>) {
   event.currentTarget.parentElement?.querySelector("[data-preview-fallback]")?.classList.remove("hidden");
 }
 
+function furnitureAction(cached: boolean, downloading: boolean, failed: boolean) {
+  if (downloading) return { Icon: LoaderCircle, label: "Downloading", spinning: true };
+  if (failed) return { Icon: RotateCw, label: "Retry download", spinning: false };
+  if (cached) return { Icon: Plus, label: "Add", spinning: false };
+  return { Icon: Download, label: "Download", spinning: false };
+}
+
 export function FurnitureTools({ compact = false }: { compact?: boolean }) {
   const [categoryFilter, setCategoryFilter] = useState<FurnitureCategory | "all">("all");
   const [search, setSearch] = useState("");
   const [download, setDownload] = useState<{ id: string; progress?: ModelProgress; failed?: boolean } | null>(null);
-  const request = useRef(0);
-  useEffect(() => () => { request.current++; }, []);
+  const [cachedPaths, setCachedPaths] = useState<ReadonlySet<string>>(() => new Set());
+  const operations = useRef({ request: 0, cacheCheck: 0, mounted: false });
+  const refreshCacheStatus = useCallback(async () => {
+    const state = operations.current;
+    const check = ++state.cacheCheck;
+    const paths = await getCachedFurnitureModelPaths();
+    if (state.mounted && state.cacheCheck === check) setCachedPaths(paths);
+  }, []);
+  useEffect(() => {
+    const state = operations.current;
+    state.mounted = true;
+    void refreshCacheStatus();
+    const onFocus = () => { void refreshCacheStatus(); };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      state.mounted = false;
+      state.request++;
+      state.cacheCheck++;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshCacheStatus]);
   const activeTool = useEditorStore((state) => state.activeTool);
   const selectedAssetId = useEditorStore((state) => state.selectedFurnitureAssetId);
   const unit = useProjectStore((state) => state.project.settings.unit);
@@ -75,20 +101,28 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
 
   const selectAsset = async (asset: FurnitureAsset) => {
     if (download?.id === asset.id && !download.failed) return;
-    const ticket = ++request.current;
+    const state = operations.current;
+    const ticket = ++state.request;
     const editor = useEditorStore.getState();
+    if (cachedPaths.has(asset.modelPath)) {
+      setDownload(null);
+      editor.setSelectedFurnitureAssetId(asset.id);
+      editor.setActiveTool("furniture-asset");
+      return;
+    }
     if (editor.activeTool === "furniture-asset") editor.setActiveTool("select");
     const start = useEditorStore.getState();
     setDownload({ id: asset.id });
     try {
       await downloadFurnitureModel(asset.modelPath, (progress) => {
-        if (ticket === request.current) setDownload({ id: asset.id, progress });
+        if (ticket === state.request) setDownload({ id: asset.id, progress });
       }, false);
     } catch {
-      if (ticket === request.current) setDownload({ id: asset.id, failed: true });
+      if (ticket === state.request) setDownload({ id: asset.id, failed: true });
       return;
     }
-    if (ticket !== request.current) return;
+    if (state.mounted) void refreshCacheStatus();
+    if (ticket !== state.request) return;
     setDownload(null);
     const current = useEditorStore.getState();
     if (current.toolPanel !== start.toolPanel || current.activeTool !== start.activeTool) return;
@@ -108,13 +142,16 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
         {furnitureLibrary.map((asset) => {
           const Icon = CATEGORY_ICONS[asset.category] ?? Armchair;
           const isDownloading = download?.id === asset.id && !download.failed;
+          const { Icon: ActionIcon, label, spinning } = furnitureAction(
+            cachedPaths.has(asset.modelPath), isDownloading, download?.id === asset.id && !!download.failed,
+          );
           const isActive = activeTool === "furniture-asset" && selectedAssetId === asset.id;
           return (
             <button
               key={asset.id}
               type="button"
-              aria-label={`Add ${asset.name}`}
-              title={`${asset.name} · ${CATEGORY_LABELS[asset.category]}`}
+              aria-label={`${label} ${asset.name}`}
+              title={`${label} ${asset.name}`}
               onClick={() => void selectAsset(asset)}
               aria-busy={isDownloading}
               className={cn(
@@ -123,8 +160,11 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
               )}
             >
               <span className="relative flex h-full w-full items-center justify-center">
-                {isDownloading ? <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" /> : <Image src={asset.thumbnail} alt="" width={36} height={36} unoptimized onError={revealPreviewFallback} className="h-full w-full object-contain" />}
+                <Image src={asset.thumbnail} alt="" width={36} height={36} unoptimized onError={revealPreviewFallback} className="h-full w-full object-contain" />
                 <Icon data-preview-fallback className="hidden h-4 w-4 text-slate-500" />
+                <span aria-hidden="true" className="absolute bottom-0 right-0 grid size-4 place-items-center rounded-tl border-l border-t border-slate-200 bg-white text-blue-700">
+                  <ActionIcon className={cn("size-3", spinning && "animate-spin")} />
+                </span>
               </span>
             </button>
           );
@@ -184,6 +224,9 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
         {visibleAssets.map((asset) => {
           const Icon = CATEGORY_ICONS[asset.category] ?? Armchair;
           const isDownloading = download?.id === asset.id && !download.failed;
+          const { Icon: ActionIcon, label, spinning } = furnitureAction(
+            cachedPaths.has(asset.modelPath), isDownloading, download?.id === asset.id && !!download.failed,
+          );
           const isActive = activeTool === "furniture-asset" && selectedAssetId === asset.id;
           return (
             <button
@@ -191,7 +234,8 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
               type="button"
               data-testid={`furniture-asset-${asset.id}`}
               aria-pressed={isActive}
-              aria-label={`Add ${asset.name}`}
+              aria-label={`${label} ${asset.name}`}
+              title={`${label} ${asset.name}`}
               onClick={() => void selectAsset(asset)}
               aria-busy={isDownloading}
               className={cn(
@@ -217,8 +261,8 @@ export function FurnitureTools({ compact = false }: { compact?: boolean }) {
                   {CATEGORY_LABELS[asset.category]} · {formatDimensions(asset.defaultDimensionsMm, unit)}
                 </span>
               </span>
-              <span className="shrink-0 text-2xs font-medium text-blue-700" aria-hidden="true">
-                {isDownloading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : isActive ? "Place" : download?.id === asset.id && download.failed ? "Retry" : "Add"}
+              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-blue-50 text-blue-700" aria-hidden="true">
+                <ActionIcon className={cn("size-4", spinning && "animate-spin")} />
               </span>
             </button>
           );

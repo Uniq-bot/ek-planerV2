@@ -160,7 +160,7 @@ interface EditorState {
 export const useEditorStore = create<EditorState>((set, get) => ({
   selectedFenceStyle: "picket",
   setSelectedFenceStyle: (selectedFenceStyle) => set({ selectedFenceStyle }),
-  workspaceMode: "2d",
+  workspaceMode: "3d",
   setWorkspaceMode: (workspaceMode) => set({ workspaceMode }),
   ignoreNextSelectionClick: false,
   activeTool: "select",

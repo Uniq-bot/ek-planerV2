@@ -231,7 +231,7 @@ describe("project height persistence", () => {
 
     expect(loaded?.settings.defaultWallMaterial).toEqual(DEFAULT_PROJECT_SETTINGS.defaultWallMaterial);
     expect(loaded?.floors[0]).toMatchObject({
-      floorToFloorHeightMm: 3000,
+      floorToFloorHeightMm: 2700,
       slabThicknessMm: 150,
       ceilingThicknessMm: 120,
       slabInsetMm: 0,

@@ -11,7 +11,7 @@ test("places editable context outside the property and preserves the study in ex
   const study = defaultSunStudy(new Date("2026-12-21T00:00:00Z"));
   project.settings.sunStudy = study;
   const block = createNeighborBuilding(project, bounds, "south", 9);
-  expect(block.y + block.depth / 2).toBeLessThan(0);
+  expect(block.y - block.depth / 2).toBe(7200);
   expect(block.floorId).toBe(project.activeFloorId);
   expect(block.locked).toBe(false);
   project.objects.push(block);
@@ -24,12 +24,12 @@ test("places editable context outside the property and preserves the study in ex
   // at Kathmandu's winter noon, using the same ray direction as the renderer.
   const [,, northSouth] = getStudySun(study).direction;
   const [,up] = getStudySun(study).direction;
-  expect((-(block.y + block.depth / 2) / 1000) - 9 * northSouth / up).toBeLessThan(-5);
+  expect((block.y - block.depth / 2) / 1000 - 9 * northSouth / up).toBeLessThan(0);
 });
 
 test.each(["north", "east", "west"] as const)("adds a neighbor at the %s side without intersecting the site", side => {
   const block = createNeighborBuilding(createBlankProject("Site"), bounds, side, 6);
-  if (side === "north") expect(block.y - block.depth/2).toBeGreaterThan(5000);
+  if (side === "north") expect(block.y + block.depth/2).toBe(-2200);
   if (side === "east") expect(block.x - block.width/2).toBeGreaterThan(6000);
   if (side === "west") expect(block.x + block.width/2).toBeLessThan(0);
 });

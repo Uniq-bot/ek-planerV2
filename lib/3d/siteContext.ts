@@ -11,9 +11,9 @@ export function createNeighborBuilding(project: ProjectData, bounds: SceneBounds
   const middleX = (bounds.minX + bounds.maxX) * 500;
   const middleY = -(bounds.minZ + bounds.maxZ) * 500;
   const west = bounds.minX * 1000, east = bounds.maxX * 1000;
-  const north = -bounds.minZ * 1000, south = -bounds.maxZ * 1000;
+  const north = -bounds.maxZ * 1000, south = -bounds.minZ * 1000;
   const x = Math.round(side === "west" ? west - gap - width / 2 : side === "east" ? east + gap + width / 2 : middleX);
-  const y = Math.round(side === "north" ? north + gap + depth / 2 : side === "south" ? south - gap - depth / 2 : middleY);
+  const y = Math.round(side === "north" ? north - gap - depth / 2 : side === "south" ? south + gap + depth / 2 : middleY);
   const block = createStructureBox("rectangle", {x: x-width/2, y: y-depth/2}, {x: x+width/2, y: y+depth/2});
   const next = project.objects.filter(object => object.type === "rectangle" && object.siteContext).length + 1;
   return {

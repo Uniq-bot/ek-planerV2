@@ -18,6 +18,7 @@ import { ExteriorProperties } from "@/components/panels/ExteriorProperties";
 import { exteriorBaseElevation } from "@/lib/geometry/exterior";
 import { useHistoryStore } from "@/store/historyStore";
 import { CompassOverlay } from "@/components/ui/CompassOverlay";
+import { modelToWorldBounds, modelToWorldVector, planYToWorldZ } from "@/lib/3d/planOrientation";
 import { getCompassRotation, SCENE_NORTH } from "@/lib/3d/compass";
 import { ViewerLoading } from "@/components/ui/ViewerLoading";
 import { wallsOverlapAlongLane } from "@/lib/geometry/wallOverlap";
@@ -180,7 +181,7 @@ function createTransformDraft(
   return {
     x: (object.x / 1000).toFixed(7),
     y: ((floorElevationMm + object.elevationMm - floorSlabEmbedMm) / 1000).toFixed(7),
-    z: (-object.y / 1000).toFixed(7),
+    z: planYToWorldZ(object.y).toFixed(7),
     width: (object.width / 1000).toFixed(7),
     height: (object.height / 1000).toFixed(7),
     depth: (object.depth / 1000).toFixed(7),
@@ -495,6 +496,7 @@ interface SavedCameraView {
   id: string;
   name: string;
   camera: CameraSnapshot;
+  northUp?: true;
   lighting: LightingPreset;
   wallMode: WallViewMode;
   showFurniture: boolean;
@@ -637,7 +639,7 @@ function CameraRig({
   const lastProjectIdRef = useRef<string | null>(null);
   const lastCommandRevisionRef = useRef<number | null>(null);
   const focusedRoom = roomTargets.find((target) => target.id === command.roomId);
-  const focusedBounds = focusedRoom?.bounds ?? (command.floorId ? bounds : null);
+  const focusedBounds = focusedRoom ? modelToWorldBounds(focusedRoom.bounds) : command.floorId ? bounds : null;
   const { minX, maxX, minY, maxY, minZ, maxZ } = bounds;
 
   // Fit the initial project or an explicit camera command; object edits should not move the camera.
@@ -879,6 +881,7 @@ export function Viewer3DWorkspace() {
       : baseScene,
     [transformPreview, previewObjects, layers, floors, activeFloorId, visibleFloorIds, baseScene]
   );
+  const worldBounds = useMemo(() => modelToWorldBounds(scene.bounds), [scene.bounds]);
   const slabFootprints = useMemo(
     () => getFloorSlabFootprints(objects, floors, activeFloorId),
     [objects, floors, activeFloorId]
@@ -953,7 +956,16 @@ export function Viewer3DWorkspace() {
       const parsed: unknown = stored ? JSON.parse(stored) : [];
       // Read browser-only saved views after hydration to keep server output deterministic.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSavedViews(Array.isArray(parsed) ? parsed.filter(isSavedCameraView) : []);
+      setSavedViews(Array.isArray(parsed) ? parsed.filter(isSavedCameraView).map((view): SavedCameraView => view.northUp ? view : {
+        ...view,
+        northUp: true,
+        camera: {
+          position: modelToWorldVector(view.camera.position),
+          target: modelToWorldVector(view.camera.target),
+          // Older overhead saves used the opposite world heading for canvas north.
+          up: view.camera.up[1] === 0 ? [0, 0, -1] : modelToWorldVector(view.camera.up),
+        },
+      }) : []);
     } catch {
       setSavedViews([]);
     }
@@ -1019,6 +1031,7 @@ export function Viewer3DWorkspace() {
         id: `${Date.now()}-${savedViews.length}`,
         name: `View ${savedViews.length + 1}`,
         camera,
+        northUp: true as const,
         lighting,
         wallMode,
         showFurniture,
@@ -1132,7 +1145,7 @@ export function Viewer3DWorkspace() {
     const patch: Partial<PlanObject> & { points?: Point2D[] } = {};
     if (field === "x") patch.x = mmRound(value * 1000);
     if (field === "y") patch.elevationMm = mmRound(value * 1000 - (floor?.elevationMm ?? 0) + wallSlabEmbedMm);
-    if (field === "z") patch.y = -mmRound(value * 1000);
+    if (field === "z") patch.y = mmRound(value * 1000);
     if (field === "width") {
       const nextWidth = Math.max(1, mmRound(value * 1000));
       patch.width = nextWidth;
@@ -1267,7 +1280,7 @@ export function Viewer3DWorkspace() {
         <CompassRotationTracker roseRef={compassRoseRef} />
         <CameraRig
           command={command}
-          bounds={scene.bounds}
+          bounds={worldBounds}
           roomTargets={roomTargets}
           projectId={projectId}
           ready={hydrated}

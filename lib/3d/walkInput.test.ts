@@ -45,3 +45,12 @@ test("look remains independent of movement, clamps pitch, and still wakes the vi
   input.clear();
   expect(input.read()).toMatchObject({ keys: new Set(), dx: 0, dy: 0, pick: false });
 });
+
+test("walking toward 3D north moves up on the 2D plan", () => {
+  const input = createWalkInput();
+  input.press("KeyW");
+  expect(resolveWalkInputFrame(input.read(), 0, 0, 0.02)).toMatchObject({ xMm: 0, yMm: -48 });
+  input.release("KeyW");
+  input.press("KeyD");
+  expect(resolveWalkInputFrame(input.read(), Math.PI / 2, 0, 0.02).yMm).toBeCloseTo(-48);
+});

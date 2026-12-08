@@ -17,7 +17,7 @@ function floor(id: string, elevationMm: number, parentFloorId?: string): Project
   };
 }
 
-function room(id: string, floorId: string): RoomObject {
+function slab(id: string, floorId: string): RoomObject {
   return {
     id,
     type: "room",
@@ -35,6 +35,7 @@ function room(id: string, floorId: string): RoomObject {
     floorId,
     roomCategory: "hall",
     floorMaterial: "concrete",
+    floorSurfaceEnabled: true,
     fillColor: "#cccccc",
     showArea: true,
   };
@@ -75,17 +76,16 @@ describe("persisted staircase floor openings", () => {
   test("creates stable clear openings only in intersected floors with a slab footprint", () => {
     const objects: PlanObject[] = [
       stair(6200, "stair-1", "straight", "ground", "second"),
-      room("room-first", "first"),
-      room("room-second", "second"),
+      slab("room-first", "first"),
+      slab("room-second", "second"),
     ];
     const firstSync = syncStaircaseOpenings(objects, floors, "ground");
     const openings = firstSync.filter((object) => object.type === "floor-opening");
 
-    expect(openings).toHaveLength(3);
-    expect(openings.filter((opening) => opening.surface !== "ceiling").map((opening) => opening.floorId)).toEqual(["first", "second"]);
-    expect(openings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ floorId: "first", surface: "ceiling" }),
-    ]));
+    expect(openings).toHaveLength(2);
+    expect(openings.map(({ floorId, surface }) => [floorId, surface])).toEqual([
+      ["first", "floor"], ["second", "floor"],
+    ]);
     expect(openings[0]).toMatchObject({
       id: "floor-opening:stair:stair-1:floor:first",
       width: 1394,
@@ -100,7 +100,7 @@ describe("persisted staircase floor openings", () => {
     const noUpperSlab = syncStaircaseOpenings([stair(6200)], floors, "ground");
     const shortStair = syncStaircaseOpenings([
       { ...stair(2700), fromFloorId: undefined },
-      room("room-first", "first"),
+      slab("room-first", "first"),
     ], [
       { ...floors[0], floorToFloorHeightMm: 2700 },
       ...floors.slice(1),
@@ -110,12 +110,18 @@ describe("persisted staircase floor openings", () => {
     expect(shortStair.some((object) => object.type === "floor-opening")).toBe(false);
   });
 
+  test("does not cut a room outline that has no 3D floor surface", () => {
+    const outline = { ...slab("outline-first", "first"), floorSurfaceEnabled: false };
+    const synced = syncStaircaseOpenings([stair(3000, "outline-only"), outline], floors, "ground");
+    expect(synced.filter((object) => object.type === "floor-opening")).toEqual([]);
+  });
+
   test("keeps separate staircase openings on the same upper slab", () => {
     const secondStair = { ...stair(3000), id: "stair-2", x: 1500, name: "Second stair" };
     const synced = syncStaircaseOpenings([
       stair(3000),
       secondStair,
-      room("room-first", "first"),
+      slab("room-first", "first"),
     ], floors, "ground");
     const openings = synced.filter((object) => object.type === "floor-opening");
 
@@ -135,7 +141,7 @@ describe("persisted staircase floor openings", () => {
     };
     const synced = syncStaircaseOpenings([
       diagonalFlight,
-      room("room-first", "first"),
+      slab("room-first", "first"),
     ], floors, "ground");
     const opening = synced.find((object) =>
       object.type === "floor-opening" && object.floorId === "first"
@@ -160,7 +166,7 @@ describe("persisted staircase floor openings", () => {
       openingOffsetYmm: 50,
       openingRotationDeg: 15,
     };
-    const synced = syncStaircaseOpenings([linkedStair, room("room-first", "first")], floors, "ground");
+    const synced = syncStaircaseOpenings([linkedStair, slab("room-first", "first")], floors, "ground");
     const adjustedOpening = synced.find((object) => object.id === "floor-opening:stair:adjusted-opening:floor:first");
     expect(adjustedOpening?.x).toBeCloseTo(50, 8);
     expect(adjustedOpening?.y).toBe(500);
@@ -170,7 +176,7 @@ describe("persisted staircase floor openings", () => {
   test("removing its linked stair removes the derived openings and restores the slab", () => {
     const created = syncStaircaseOpenings([
       stair(3000),
-      room("room-first", "first"),
+      slab("room-first", "first"),
     ], floors, "ground");
     const withoutStair = syncStaircaseOpenings(
       created.filter((object) => object.id !== "stair-1"),
@@ -178,6 +184,7 @@ describe("persisted staircase floor openings", () => {
       "ground"
     );
 
+    expect(created.some((object) => object.type === "floor-opening")).toBe(true);
     expect(withoutStair.some((object) => object.type === "floor-opening")).toBe(false);
   });
 
@@ -188,7 +195,7 @@ describe("persisted staircase floor openings", () => {
       floor("second", 6000, "first"),
     ];
     const houseRooms = houseFloors.map((level) => ({
-      ...room(`room-${level.id}`, level.id),
+      ...slab(`room-${level.id}`, level.id),
       width: 20000,
       depth: 16000,
     }));
@@ -245,24 +252,23 @@ describe("persisted staircase floor openings", () => {
           surface: "floor",
         }),
         expect.objectContaining({
-          linkedStaircaseId: groundStairId,
-          floorId: "ground",
-          surface: "ceiling",
-        }),
-        expect.objectContaining({
           linkedStaircaseId: firstStairId,
           floorId: "second",
           surface: "floor",
         }),
-        expect.objectContaining({
-          linkedStaircaseId: firstStairId,
-          floorId: "first",
-          surface: "ceiling",
-        }),
       ]));
     }
-    expect(openings).toHaveLength(shapes.length * 4);
-    expect(scene.floorOpenings).toHaveLength(shapes.length * 4);
+    // One cut per real slab. Its ceiling below shares the cut instead of
+    // saving a duplicate ceiling opening that can drift out of sync.
+    expect(openings).toHaveLength(shapes.length * 2);
+    expect(scene.floorOpenings).toHaveLength(shapes.length * 2);
+    for (const [upper, lower] of [["first", "ground"], ["second", "first"]]) {
+      const cuts = scene.floorOpenings.filter((opening) => opening.floorId === upper);
+      const underside = scene.ceilingSurfaces.find((surface) => surface.floorId === lower);
+      expect(underside?.previewOnly).toBe(false);
+      expect(underside?.holes).toHaveLength(shapes.length);
+      expect(underside?.holes).toEqual(expect.arrayContaining(cuts.map((cut) => cut.points)));
+    }
     expect(scene.diagnostics.filter((diagnostic) => diagnostic.id.startsWith("floor-opening-footprint:"))).toHaveLength(0);
   });
 
@@ -273,7 +279,7 @@ describe("persisted staircase floor openings", () => {
       toFloorId: "",
     };
     const synced = syncStaircaseOpenings(
-      [placedStair, room("room-first", "first")],
+      [placedStair, slab("room-first", "first")],
       floors,
       "ground"
     );

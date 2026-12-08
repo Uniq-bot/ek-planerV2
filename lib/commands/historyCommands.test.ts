@@ -198,7 +198,7 @@ describe("height history commands", () => {
 
   test("stair opening generation, movement, undo, and redo stay linked in project data", () => {
     const current = useProjectStore.getState().project;
-    const ground = { ...current.floors[0], id: "ground", name: "Ground", elevationMm: 0 };
+    const ground = { ...current.floors[0], id: "ground", name: "Ground", elevationMm: 0, floorToFloorHeightMm: 3000 };
     const upper = {
       ...ground,
       id: "upper",
@@ -223,6 +223,7 @@ describe("height history commands", () => {
       floorId: "upper",
       roomCategory: "hall",
       floorMaterial: "concrete",
+      floorSurfaceEnabled: true,
       fillColor: "#cccccc",
       showArea: true,
     };

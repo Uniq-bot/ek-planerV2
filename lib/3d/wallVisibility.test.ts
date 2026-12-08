@@ -2,7 +2,7 @@ import { isWallHiddenByCutaway } from "./wallVisibility";
 import type { SceneWall } from "./sceneModel";
 
 const target = { x: 0, z: 0 };
-const camera = { x: 3, y: 3, z: 3 } as import("three").Vector3;
+const camera = { x: 3, y: 3, z: -3 } as import("three").Vector3;
 
 function wall(xMm: number, yMm: number, rotationRad: number): SceneWall {
   return { xMm, yMm, rotationRad } as SceneWall;

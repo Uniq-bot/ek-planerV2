@@ -62,3 +62,13 @@ test("keyboard tools reveal the correct collection; changing collections exits p
   editor.setToolPanel("furnish");
   expect(useEditorStore.getState().activeTool).toBe("select");
 });
+
+test("the editor starts in 3D and can switch to the same plan in 2D and back", () => {
+  const project = useProjectStore.getState().project;
+  expect(useEditorStore.getState().workspaceMode).toBe("3d");
+  useEditorStore.getState().setWorkspaceMode("2d");
+  expect(useEditorStore.getState().workspaceMode).toBe("2d");
+  useEditorStore.getState().setWorkspaceMode("3d");
+  expect(useEditorStore.getState().workspaceMode).toBe("3d");
+  expect(useProjectStore.getState().project).toBe(project);
+});

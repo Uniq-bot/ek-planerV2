@@ -316,7 +316,7 @@ describe("deriveSceneModel vertical dimensions", () => {
     expect(planObjects).toEqual(originalPlanObjects);
   });
 
-  test("keeps a small room rectangle when the only wall loop is a much larger perimeter", () => {
+  test("keeps the enclosing loop slab and treats an inset room as a finish region", () => {
     const smallRoom = room("small-room", { width: 1000, depth: 800 });
     const scene = deriveSceneModel({
       objects: [smallRoom, ...rectangleWalls()],
@@ -328,7 +328,9 @@ describe("deriveSceneModel vertical dimensions", () => {
     expect(scene.rooms[0].footprint).toBeUndefined();
     expect(scene.rooms[0].widthMm).toBe(1000);
     expect(scene.rooms[0].depthMm).toBe(800);
-    expect(scene.loopFloors).toHaveLength(0);
+    expect(scene.loopFloors).toHaveLength(1);
+    expect(scene.rooms[0].floorRegionParentId).toBe(scene.loopFloors[0].id);
+    expect(scene.loopFloors[0].points).toHaveLength(4);
   });
 
   test("creates a live slab-only level from the source footprint without adding rooms or walls", () => {

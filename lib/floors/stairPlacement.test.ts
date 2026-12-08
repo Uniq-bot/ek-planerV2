@@ -12,7 +12,7 @@ function room(id: string, floorId: string): PlanObject {
     id, type: "room", name: id, x: 0, y: 0, width: 10000, depth: 10000,
     height: 2700, elevationMm: 0, rotation: 0, layerId: "room-labels",
     visible: true, locked: false, floorId, roomCategory: "hall",
-    floorMaterial: "concrete", fillColor: "#ccc", showArea: true,
+    floorMaterial: "concrete", floorSurfaceEnabled: true, fillColor: "#ccc", showArea: true,
   };
 }
 

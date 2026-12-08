@@ -4,6 +4,11 @@ const MODEL_CACHE = "ekplanner-furniture-models-v1";
 const downloadInFlight = new Map<string, Promise<Response>>();
 type ModelPackage = { version: string; resources: string[] };
 export type ModelProgress = { loaded: number; total: number };
+const modelPackages: Record<string, ModelPackage> = manifest;
+
+function versionedFile(path: string, version: string) {
+  return path + "?v=" + version;
+}
 
 async function openModelCache(): Promise<Cache | undefined> {
   try {
@@ -11,6 +16,24 @@ async function openModelCache(): Promise<Cache | undefined> {
   } catch {
     // Private browsing, insecure contexts and storage restrictions can disable Cache Storage.
     return undefined;
+  }
+}
+
+/** A model is downloaded only when this revision and every dependency are cached. */
+export async function getCachedFurnitureModelPaths(): Promise<ReadonlySet<string>> {
+  const cache = await openModelCache();
+  if (!cache) return new Set();
+  try {
+    const cachedFiles = new Set((await cache.keys()).map(({ url }) => {
+      const { pathname, search } = new URL(url);
+      return pathname + search;
+    }));
+    return new Set(Object.entries(modelPackages)
+      .filter(([path, { version, resources }]) =>
+        [path, ...resources].every((file) => cachedFiles.has(versionedFile(file, version))))
+      .map(([path]) => path));
+  } catch {
+    return new Set();
   }
 }
 
@@ -51,7 +74,7 @@ export async function downloadFurnitureModel(
   onProgress?: (progress: ModelProgress) => void,
   retainFiles = true
 ): Promise<Map<string, Blob>> {
-  const entry = (manifest as Record<string, ModelPackage>)[modelPath];
+  const entry = modelPackages[modelPath];
   if (!entry?.version) throw new Error("Missing furniture model manifest entry: " + modelPath);
   const paths = [modelPath, ...entry.resources];
   const cache = await openModelCache();
@@ -65,7 +88,7 @@ export async function downloadFurnitureModel(
     try {
       while (!failed && next < total) {
         const path = paths[next++];
-        const response = await getModelFile(cache, path + "?v=" + entry.version);
+        const response = await getModelFile(cache, versionedFile(path, entry.version));
         const body = await response.blob();
         if (failed) return;
         if (retainFiles) files.set(path, body);

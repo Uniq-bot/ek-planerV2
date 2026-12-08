@@ -75,6 +75,10 @@ function dimensionLabel(style: OpeningStyleDefinition, unit: "mm" | "cm" | "m") 
 }
 
 export function OpeningStyleCatalog({ kind }: { kind: "door" | "window" }) {
+  return <OpeningStyleCatalogContent key={kind} kind={kind} />;
+}
+
+function OpeningStyleCatalogContent({ kind }: { kind: "door" | "window" }) {
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const unit = useProjectStore((state) => state.project.settings.unit);
@@ -86,10 +90,6 @@ export function OpeningStyleCatalog({ kind }: { kind: "door" | "window" }) {
   const setDoorStyle = useEditorStore((state) => state.setSelectedDoorStyleId);
   const setWindowStyle = useEditorStore((state) => state.setSelectedWindowStyleId);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
-  useEffect(() => {
-    setCategory("All");
-    setSearch("");
-  }, [kind]);
   useEffect(() => {
     if (kind === "door" && !doorStyles.some((style) => style.id === selectedDoorStyleId)) {
       const firstStyle = doorStyles[0];
