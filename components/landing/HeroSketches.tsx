@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 const sketches = [
-  { id: "floor-plan", ratio: 330 / 300, width: 230 },
+  { id: "floor-plan", ratio: 330 / 300, width: 400 },
   { id: "spiral", ratio: 252 / 288, width: 219 },
   { id: "compass", ratio: 122 / 126, width: 76 },
   { id: "scale", ratio: 332 / 71, width: 260 },

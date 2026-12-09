@@ -137,10 +137,7 @@ export default function HomePage() {
                 </span>
                 .
               </h1>
-              <p className="landing-summary">
-                Draw a room to scale, plan the garden, then walk through the
-                whole house in 3D.
-              </p>
+            
               <div className="landing-actions">
                 <EditorLink />
                 <a href="#sample" className="landing-action landing-secondary">

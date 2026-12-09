@@ -80,7 +80,7 @@ export function WorkspacePreview() {
   }
 
   return (
-    <figure id="sample" className="landing-preview" aria-labelledby="landing-sample-title">
+    <figure id="sample" className=" w-[80vh] " aria-labelledby="landing-sample-title">
       <div className="landing-plate">
         <div className="landing-plate-heading landing-label">
           <span id="landing-sample-title">Garden Artium House</span>
