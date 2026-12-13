@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { nanoid } from "nanoid";
 import { isOpeningObject, isWallObject, type PlanObject } from "@/types/objects";
+import { createCircuitCourtyardHouse } from "@/lib/storage/circuitCourtyardHouse";
 import type {
   Layer,
   ProjectData,
@@ -21,6 +22,7 @@ import {
 import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
 import { createInitialPlannerProject } from "@/lib/storage/initialProject";
 import {
+  isCircuitDemoWorkspace,
   loadProjectFromLocalStorage,
   saveProjectToLocalStorage,
 } from "@/lib/storage/localProjectStorage";
@@ -119,7 +121,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   initializeFromStorage: () => {
     if (get().hydrated) return;
     const saved = loadProjectFromLocalStorage();
-    const initial = normalizeProjectData(saved ?? createInitialPlannerProject());
+    const initial = normalizeProjectData(saved ??
+      (isCircuitDemoWorkspace() ? createCircuitCourtyardHouse() : createInitialPlannerProject()));
     if (!saved) {
       try {
         saveProjectToLocalStorage(initial);

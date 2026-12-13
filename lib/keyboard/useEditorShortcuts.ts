@@ -134,7 +134,6 @@ export function useEditorShortcuts(active = true) {
       editor.setShiftPressed(false);
       editor.setAltPressed(false);
       editor.setIsPanning(false);
-      editor.setIsAltZooming(false);
       manager.resetSequence();
     };
 
@@ -183,19 +182,7 @@ export function useEditorShortcuts(active = true) {
         e.key === "ArrowUp" ||
         e.key === "ArrowDown"
       ) {
-        // Alt + Up/Down quick zoom fallback
-        if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-          if (e.key === "ArrowUp") {
-            e.preventDefault();
-            useEditorStore.getState().zoomByFactor(1.15);
-            return;
-          }
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            useEditorStore.getState().zoomByFactor(1 / 1.15);
-            return;
-          }
-        }
+        if (e.altKey) return;
 
         if (useEditorStore.getState().selectedIds.length === 0) return;
 
@@ -231,7 +218,6 @@ export function useEditorShortcuts(active = true) {
         editor.setShiftPressed(false);
       } else if (e.key === "Alt") {
         editor.setAltPressed(false);
-        editor.setIsAltZooming(false);
       }
     };
 

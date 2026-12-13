@@ -19,6 +19,8 @@ import { TopToolbar } from "./TopToolbar";
 import { LeftToolbar } from "./LeftToolbar";
 import { CatalogSidebar, type CatalogSelection } from "./CatalogSidebar";
 import { RightInspector } from "./RightInspector";
+import { ResizablePanel } from "./ResizablePanel";
+import { MIN_PANEL, resolvePanelWidths } from "@/lib/editor/panelWidths";
 import { BottomStatusBar } from "./BottomStatusBar";
 import { MobileEditorPanels, type MobilePanel } from "./MobileEditorPanels";
 import { ViewerLoading } from "@/components/ui/ViewerLoading";
@@ -61,6 +63,12 @@ function subscribeToEditorWidth(onChange: () => void) {
 }
 const readCompactEditor = () => window.matchMedia(COMPACT_EDITOR).matches;
 const desktopSnapshot = () => false;
+const readViewportWidth = () => document.documentElement.clientWidth;
+const serverViewportWidth = () => 1280;
+function subscribeViewportWidth(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+}
 
 function EditorWorkspace() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
@@ -71,6 +79,18 @@ function EditorWorkspace() {
     onChange();
   }), []);
   const compact = useSyncExternalStore(subscribe, readCompactEditor, desktopSnapshot);
+  const viewportWidth = useSyncExternalStore(subscribeViewportWidth, readViewportWidth, serverViewportWidth);
+  const leftOpen = useEditorStore((s) => s.leftSidebarOpen);
+  const rightOpen = useEditorStore((s) => s.rightSidebarOpen);
+  const leftSaved = usePreferencesStore((s) => s.preferences.leftPanelWidth);
+  const rightSaved = usePreferencesStore((s) => s.preferences.rightPanelWidth);
+  const updatePreferences = usePreferencesStore((s) => s.updatePreferences);
+  const [leftPreview, setLeftPreview] = useState<number | null>(null);
+  const [rightPreview, setRightPreview] = useState<number | null>(null);
+  const { widths, limits } = resolvePanelWidths(viewportWidth, {
+    left: leftPreview ?? leftSaved,
+    right: rightPreview ?? rightSaved,
+  }, { left: leftOpen, right: rightOpen });
   const workspaceMode = useEditorStore((s) => s.workspaceMode);
   const setWorkspaceMode = useEditorStore((s) => s.setWorkspaceMode);
   const initializeFromStorage = useProjectStore(
@@ -100,7 +120,10 @@ function EditorWorkspace() {
 
       {workspaceMode === "2d" && compact && <MobileEditorPanels panel={mobilePanel} setPanel={setMobilePanel} />}
       <div className={`flex min-h-0 flex-1 overflow-hidden ${workspaceMode === "2d" ? "editor-workspace-frame" : ""}`}>
-        {workspaceMode === "2d" && !compact && <div className="editor-side-panel hidden h-full lg:flex"><LeftToolbar catalog={catalog} onCatalogChange={setCatalog} /></div>}
+        {workspaceMode === "2d" && !compact && <ResizablePanel side="left" open={leftOpen} width={widths.left}
+          min={MIN_PANEL.left} max={limits.left} onPreview={setLeftPreview} onCommit={(leftPanelWidth) => updatePreferences({ leftPanelWidth })}>
+          <LeftToolbar catalog={catalog} onCatalogChange={setCatalog} />
+        </ResizablePanel>}
 
         <main className={`relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F7F5] ${workspaceMode === "2d" ? "editor-canvas-frame" : ""}`}>
           {workspaceMode === "2d" ? (
@@ -158,7 +181,10 @@ function EditorWorkspace() {
           )}
         </main>
 
-        {workspaceMode === "2d" && !compact && <div className="editor-side-panel hidden h-full lg:flex"><RightInspector /></div>}
+        {workspaceMode === "2d" && !compact && <ResizablePanel side="right" open={rightOpen} width={widths.right}
+          min={MIN_PANEL.right} max={limits.right} onPreview={setRightPreview} onCommit={(rightPanelWidth) => updatePreferences({ rightPanelWidth })}>
+          <RightInspector />
+        </ResizablePanel>}
       </div>
 
       {workspaceMode === "2d" && (

@@ -134,6 +134,7 @@ const WallSchema = z.object({
   material: z.enum(["concrete", "brick", "drywall", "wood", "stone", "glass"]),
   wallMaterial: WallMaterialAssignmentSchema.optional(),
   preciseWallEnds: z.boolean().optional(),
+  arcSagittaMm: z.number().finite().optional(),
   color: z.string().optional(),
   startPoint: Point2DSchema.optional(),
   endPoint: Point2DSchema.optional(),
@@ -157,6 +158,10 @@ const RoomSchema = z.object({
   manualFloor: z.boolean().optional(),
   floorRegionParentId: z.string().optional(),
   polygonPoints: z.array(Point2DSchema).min(3).optional(),
+  floorCurve: z.object({
+    vertices: z.array(Point2DSchema).min(3),
+    edgeSagittasMm: z.array(z.number().finite()),
+  }).refine((curve) => curve.vertices.length === curve.edgeSagittasMm.length).optional(),
   floorTextureId: z.string().optional(),
   fillColor: z.string(),
   showArea: z.boolean(),
@@ -352,6 +357,10 @@ const ElectricalSchema = z.object({
   variant: z.enum(ELECTRICAL_VARIANTS),
   circuitLabel: z.string().optional(),
   linkedLightIds: z.array(z.string().min(1)).optional(),
+  boardCircuits: z.array(z.object({
+    name: z.string().trim().min(1).max(60),
+    pointIds: z.array(z.string().min(1)),
+  })).optional(),
   color: z.string(),
 });
 

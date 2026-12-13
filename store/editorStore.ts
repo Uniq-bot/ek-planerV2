@@ -59,6 +59,9 @@ const SWING_CYCLE: DoorSwingDirection[] = [
 interface EditorState {
   workspaceMode: "2d" | "3d";
   setWorkspaceMode: (mode: "2d" | "3d") => void;
+  powerPreviewOpen: boolean;
+  openPowerPreview: () => void;
+  setPowerPreviewOpen: (open: boolean) => void;
   /** Completing an outline on pointer-down must not select the object underneath on the following click. */
   ignoreNextSelectionClick: boolean;
   activeTool: ToolId;
@@ -86,7 +89,6 @@ interface EditorState {
   freePlacement: boolean;
   setFreePlacement: (enabled: boolean) => void;
   isPanning: boolean;
-  isAltZooming: boolean;
   leftSidebarOpen: boolean;
   toolPanel: "build" | "furnish" | "annotate";
   setToolPanel: (panel: "build" | "furnish" | "annotate") => void;
@@ -137,7 +139,6 @@ interface EditorState {
   setShiftPressed: (pressed: boolean) => void;
   setAltPressed: (pressed: boolean) => void;
   setIsPanning: (panning: boolean) => void;
-  setIsAltZooming: (zooming: boolean) => void;
   setLeftSidebarOpen: (open: boolean) => void;
   setRightSidebarOpen: (open: boolean) => void;
   setRightInspectorTab: (tab: InspectorTab) => void;
@@ -166,7 +167,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   selectedFenceStyle: "picket",
   setSelectedFenceStyle: (selectedFenceStyle) => set({ selectedFenceStyle }),
   workspaceMode: "3d",
-  setWorkspaceMode: (workspaceMode) => set({ workspaceMode, electricalLinkSwitchId: null }),
+  setWorkspaceMode: (workspaceMode) => set({ workspaceMode, electricalLinkSwitchId: null, powerPreviewOpen: false }),
+  powerPreviewOpen: false,
+  openPowerPreview: () => set({ workspaceMode: "3d", electricalLinkSwitchId: null, powerPreviewOpen: true }),
+  setPowerPreviewOpen: (powerPreviewOpen) => set({ powerPreviewOpen }),
   ignoreNextSelectionClick: false,
   activeTool: "select",
   selectedFurnitureAssetId: DEFAULT_FURNITURE_ASSET_ID,
@@ -233,7 +237,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isAltPressed: false,
   freePlacement: false,
   isPanning: false,
-  isAltZooming: false,
   leftSidebarOpen: true,
   toolPanel: "build",
   setToolPanel: (toolPanel) => { get().setActiveTool("select"); set({ toolPanel }); },
@@ -467,7 +470,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setFreePlacement: (enabled) => set({ freePlacement: enabled }),
   setAltPressed: (pressed) => set({ isAltPressed: pressed }),
   setIsPanning: (panning) => set({ isPanning: panning }),
-  setIsAltZooming: (zooming) => set({ isAltZooming: zooming }),
   setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
   setRightSidebarOpen: (open) => set({ rightSidebarOpen: open }),
   setRightInspectorTab: (tab) => set({ rightInspectorTab: tab }),

@@ -30,6 +30,8 @@ import { toast } from "sonner";
 import { WALL_TEXTURES } from "@/lib/wallTextures/catalog";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { exportProjectAsJson } from "@/lib/export/exportJson";
+import { CIRCUIT_COURTYARD_HOUSE_NAME, CIRCUIT_HOUSE_WORKSPACE_PATH } from "@/lib/storage/circuitCourtyardHouse";
+import { createCurveCourtyardHouse, CURVE_COURTYARD_HOUSE_NAME } from "@/lib/storage/curveCourtyardHouse";
 import { NAVY_BALCONY_STARTER_NAME } from "@/lib/storage/navyBalconyApartment";
 import { createInitialPlannerProject } from "@/lib/storage/initialProject";
 import { useAccount } from "@/components/auth/AccountProvider";
@@ -134,7 +136,7 @@ export function TopToolbar({
   const [floorSettingsOpen, setFloorSettingsOpen] = useState(false);
   const [deleteFloorId, setDeleteFloorId] = useState<string | null>(null);
   const [houseOpen, setHouseOpen] = useState(false);
-  const [templateOpen, setTemplateOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState<"navy" | "courtyard" | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [referenceWidthDraft, setReferenceWidthDraft] = useState(8);
   const [referenceXDraft, setReferenceXDraft] = useState(0);
@@ -456,15 +458,26 @@ export function TopToolbar({
               <House className="h-3.5 w-3.5" />
               Build a House...
             </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <a href={CIRCUIT_HOUSE_WORKSPACE_PATH} target="_blank" rel="noopener noreferrer">
+                <House className="h-3.5 w-3.5" />
+                Open {CIRCUIT_COURTYARD_HOUSE_NAME}
+                <span className="ml-auto text-xs text-slate-500">New tab</span>
+              </a>
+            </DropdownMenuItem>
             {workspaceMode === "2d" && (
               <>
                 <DropdownMenuItem onClick={handleNewBlank}>
                   <FilePlus2 className="h-3.5 w-3.5" />
                   New Blank Project
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setTemplateOpen(true)}>
+                <DropdownMenuItem onClick={() => setTemplateOpen("navy")}>
                   <House className="h-3.5 w-3.5" />
                   Open {NAVY_BALCONY_STARTER_NAME}…
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setTemplateOpen("courtyard")}>
+                  <House className="h-3.5 w-3.5" />
+                  Open {CURVE_COURTYARD_HOUSE_NAME}…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => chooseImport("image")}>
@@ -1088,21 +1101,21 @@ export function TopToolbar({
 
       <HouseBuilderDialog open={houseOpen} onOpenChange={setHouseOpen} currentProject={project} onLoad={openEditablePlan} />
 
-      <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
+      <Dialog open={Boolean(templateOpen)} onOpenChange={(open) => { if (!open) setTemplateOpen(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Open {NAVY_BALCONY_STARTER_NAME}?</DialogTitle>
+            <DialogTitle>Open {templateOpen === "courtyard" ? CURVE_COURTYARD_HOUSE_NAME : NAVY_BALCONY_STARTER_NAME}?</DialogTitle>
             <DialogDescription>
               Opening this editable starter replaces the current plan saved in this browser.
               {" "}{isArchitect ? "Download a backup first if you want to keep it." : "This cannot be undone."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" onClick={() => setTemplateOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setTemplateOpen(null)}>Cancel</Button>
             {isArchitect && <Button variant="outline" onClick={handleExportJson}>Download current plan</Button>}
             <Button onClick={() => {
-              openEditablePlan(createInitialPlannerProject());
-              setTemplateOpen(false);
+              openEditablePlan(templateOpen === "courtyard" ? createCurveCourtyardHouse() : createInitialPlannerProject());
+              setTemplateOpen(null);
             }}>Replace with starter</Button>
           </div>
         </DialogContent>

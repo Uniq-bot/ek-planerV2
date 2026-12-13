@@ -6,6 +6,7 @@ import type {
   ElectricalObject,
   LandscapeObject,
   MeasurementObject,
+  Point2D,
   RoomObject,
   TextObject,
 } from "@/types/objects";
@@ -15,6 +16,7 @@ import {
   polygonAreaMm2,
   polylineLengthMm,
 } from "@/lib/geometry/math";
+import { formatWallDimension } from "@/lib/measurements/wallDimensions";
 import { formatArea, formatLength } from "@/lib/measurements/units";
 import { getFloorTextureById } from "@/lib/floorTextures/catalog";
 
@@ -22,11 +24,14 @@ export function RoomNode({
   obj,
   scale,
   isSelected,
+  outline,
 }: {
   obj: RoomObject;
   scale: number;
   isSelected: boolean;
+  outline?: Point2D[];
 }) {
+  const points = outline ?? obj.polygonPoints;
   const hw = obj.width / 2;
   const hd = obj.depth / 2;
   const textureAsset = getFloorTextureById(obj.floorTextureId);
@@ -55,9 +60,9 @@ export function RoomNode({
 
   return (
     <Group>
-      {obj.polygonPoints ? (
+      {points ? (
         <Line
-          points={obj.polygonPoints.flatMap((point) => [point.x, point.y])}
+          points={points.flatMap((point) => [point.x, point.y])}
           closed
           fill={patternImage ? undefined : obj.fillColor}
           {...textureFill}
@@ -144,7 +149,7 @@ export function MeasurementNode({
     const mid = { x: (d1.x + d2.x) / 2, y: (d1.y + d2.y) / 2 };
 
     const tickHalf = 6 / scale;
-    const labelText = obj.customLabel || formatLength(distanceBetween(p1, p2), unit);
+    const labelText = obj.customLabel || formatWallDimension(distanceBetween(p1, p2), unit);
 
     return (
       <Group>

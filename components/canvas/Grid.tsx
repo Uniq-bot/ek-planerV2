@@ -28,7 +28,7 @@ export const Grid = memo(function Grid({
     if (!visible || viewportWidth <= 0 || viewportHeight <= 0) return [];
 
     // Adapt minor step when zoomed out so lines remain clean and legible
-    let minorStep = Math.max(10, gridSizeMm);
+    let minorStep = Math.max(1, gridSizeMm);
     while (minorStep * scale < 12) {
       minorStep *= 2;
     }

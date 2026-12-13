@@ -85,7 +85,7 @@ export function LeftToolbar({ inDrawer = false, catalog, onCatalogChange, onPlac
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col bg-white select-none",
-        inDrawer ? "w-full border-r-0" : open ? "w-52 xl:w-64" : "w-12"
+        inDrawer ? "w-full border-r-0" : "w-full"
       )}
     >
       {/* Top quick tools + sidebar collapse */}

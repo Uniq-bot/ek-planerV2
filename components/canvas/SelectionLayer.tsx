@@ -5,12 +5,16 @@ import { mmRound } from "@/lib/geometry/precision";
 import { useEffect, useMemo, useRef } from "react";
 import type Konva from "konva";
 import { Circle, Layer, Rect, Transformer } from "react-konva";
+import { withWallJunctionSplits } from "@/lib/commands/wallJunctionCommand";
 import { toast } from "sonner";
 import {
   isExteriorObject,
+  isOpeningObject,
+  isRoomObject,
   isWallObject,
   type PlanObject,
   type Point2D,
+  type RoomObject,
   type WallObject,
 } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
@@ -21,6 +25,8 @@ import {
   getWallEndpoints,
   wallGeometryFromEndpoints,
 } from "@/lib/geometry/wall";
+import { getWallArcMidpoint, getWallArcSagitta } from "@/lib/geometry/wallArc";
+import { floorEdgeSagitta, getFloorCurve, getFloorEdgeHandles, reshapeFloorEdge } from "@/lib/geometry/floorCurve";
 import { exteriorWorldOutline, exteriorOutlineFrame, roofLocalCutout } from "@/lib/geometry/exterior";
 import { fenceWorldPath, fencePathFrame, validFencePath } from "@/lib/fences/geometry";
 import { isPolygonContained, isSimplePolygon } from "@/lib/geometry/floorOpening";
@@ -51,6 +57,10 @@ interface SelectionLayerProps {
   zoom: number;
   isSelectTool: boolean;
   marquee: MarqueeRect | null;
+  previewCurve: (object: WallObject | RoomObject | null) => void;
+  previewWallCorner: (preview: { wallId: string; patches: Map<string, Partial<PlanObject>> } | null) => void;
+  displayedWall?: WallObject;
+  validateFloorCurve: (before: RoomObject, after: RoomObject) => string | null;
 }
 
 interface ConnectedWallEntry {
@@ -68,8 +78,13 @@ export function SelectionLayer({
   zoom,
   isSelectTool,
   marquee,
+  previewCurve,
+  previewWallCorner,
+  displayedWall,
+  validateFloorCurve,
 }: SelectionLayerProps) {
   const trRef = useRef<Konva.Transformer | null>(null);
+  const curvePointerRef = useRef<Point2D | null>(null);
   const wallDragStartRef = useRef<{
     primaryWallId: string;
     connected: ConnectedWallEntry[];
@@ -98,6 +113,9 @@ export function SelectionLayer({
       ? unlockedSelected[0]
       : null;
 
+  const singleFloor = isSelectTool && unlockedSelected.length === 1 &&
+    isRoomObject(unlockedSelected[0]) && unlockedSelected[0].manualFloor
+    ? unlockedSelected[0] : null;
   const singleExterior = isSelectTool && unlockedSelected.length === 1 && isExteriorObject(unlockedSelected[0]) ? unlockedSelected[0] : null;
   const singleFence = isSelectTool && unlockedSelected.length === 1 && unlockedSelected[0].type === "fence" ? unlockedSelected[0] : null;
   const transformerTargets = useMemo(
@@ -253,9 +271,12 @@ export function SelectionLayer({
       snap.point
     );
 
-    useProjectStore
-      .getState()
-      .patchObjects([...wallPatches, ...openingPatches], false);
+    // The sprite, joins, floor outline and other handles use this one render
+    // snapshot. Do not persist geometry during an in-progress drag.
+    previewWallCorner({
+      wallId: info.primaryWallId,
+      patches: new Map([...wallPatches, ...openingPatches].map(({ id, patch }) => [id, patch])),
+    });
   };
 
   const handleWallEndpointEnd = (
@@ -264,17 +285,12 @@ export function SelectionLayer({
   ) => {
     const info = wallDragStartRef.current;
     wallDragStartRef.current = null;
+    previewWallCorner(null);
     useEditorStore.getState().setSnapVisuals([], null, []);
     if (!info || info.primaryWallId !== wall.id) return;
 
     const movedPt = { x: e.target.x(), y: e.target.y() };
     const { wallPatches } = buildCornerPatches(info.connected, movedPt);
-
-    // Restore original wall poses briefly so executeCommand captures exact before/after
-    useProjectStore.getState().patchObjects(
-      info.connected.map((c) => ({ id: c.wallId, patch: c.before })),
-      false
-    );
 
     const updates: ObjectUpdateEntry[] = info.connected.map((entry) => {
       const target = wallPatches.find((p) => p.id === entry.wallId)!;
@@ -285,14 +301,15 @@ export function SelectionLayer({
       };
     });
 
-    useHistoryStore
-      .getState()
-      .executeCommand(
-        createUpdateObjectsCommand(
-          updates,
-          info.connected.length > 1 ? "Bend wall corner" : `Resize ${wall.name}`
-        )
-      );
+    const cmd = createUpdateObjectsCommand(updates,
+      info.connected.length > 1 ? "Move wall corner" : `Resize ${wall.name}`);
+    useHistoryStore.getState().executeCommand(withWallJunctionSplits(cmd, updates.map(({ id }) => id)));
+    const saved = useProjectStore.getState().project.objects.find((object) => object.id === wall.id);
+    const primary = info.connected.find(({ wallId }) => wallId === wall.id);
+    if (saved && isWallObject(saved) && primary) {
+      e.target.position(getWallEndpoints(saved)[primary.draggedEnd]);
+      e.target.getLayer()?.batchDraw();
+    }
   };
 
   const handleSelectionTransformEnd = () => {
@@ -378,15 +395,137 @@ export function SelectionLayer({
     }
   };
 
-  const wallEndpoints = singleWall ? getWallEndpoints(singleWall) : null;
+  const drawnWall = displayedWall?.id === singleWall?.id ? displayedWall : singleWall;
+  const wallEndpoints = drawnWall ? getWallEndpoints(drawnWall) : null;
   const handleRadius = 5.5 / scale;
-  const diamondSize = 8 / scale;
+  const diamondSize = 9 / scale;
+  const straightenToleranceMm = Math.min(40, 2.5 / scale);
+  const wallCanCurve = !!singleWall && !useProjectStore.getState().project.objects.some(
+    (object) => isOpeningObject(object) && object.hostWallId === singleWall.id
+  );
+
+  const renderCurveHandle = (
+    key: string,
+    point: Point2D,
+    move: ((point: Point2D) => Point2D) | null,
+    commit?: (point: Point2D) => Point2D,
+  ) => <Rect
+    key={key}
+    name="curve-handle"
+    x={point.x}
+    y={point.y}
+    width={diamondSize}
+    height={diamondSize}
+    offsetX={diamondSize / 2}
+    offsetY={diamondSize / 2}
+    rotation={45}
+    fill="#FFFFFF"
+    stroke={move ? "#2563EB" : "#94A3B8"}
+    strokeWidth={1.6 / scale}
+    hitStrokeWidth={7 / scale}
+    draggable={Boolean(move)}
+    listening={Boolean(move)}
+    onMouseDown={(e) => {
+      if (e.evt.button === 0 && !e.evt.altKey && !e.evt.ctrlKey &&
+        !useEditorStore.getState().isSpacePressed) e.cancelBubble = true;
+    }}
+    onDragStart={(e) => {
+      const event = e.evt as MouseEvent | TouchEvent;
+      if ("buttons" in event && (!(event.buttons & 1) || event.altKey || event.ctrlKey ||
+        useEditorStore.getState().isSpacePressed)) e.target.stopDrag();
+      e.cancelBubble = true;
+    }}
+    onMouseEnter={(e) => {
+      const stage = e.target.getStage();
+      if (stage) stage.container().style.cursor = "grab";
+    }}
+    onMouseLeave={(e) => {
+      const stage = e.target.getStage();
+      if (stage) stage.container().style.cursor = "";
+    }}
+    onDragMove={(e) => {
+      if (!move) return;
+      e.cancelBubble = true;
+      curvePointerRef.current = e.target.position();
+      e.target.position(move(curvePointerRef.current));
+    }}
+    onDragEnd={(e) => {
+      e.cancelBubble = true;
+      const stage = e.target.getStage();
+      if (stage) stage.container().style.cursor = "";
+      previewCurve(null);
+      const position = curvePointerRef.current;
+      curvePointerRef.current = null;
+      e.target.position(position && commit ? commit(position) : point);
+      e.target.getLayer()?.batchDraw();
+    }}
+  />;
+
+  const applyWallCurve = (wall: WallObject, point: Point2D, commit = false): Point2D => {
+    const raw = getWallArcSagitta(wall, point);
+    const arcSagittaMm = Math.abs(raw) <= straightenToleranceMm ? 0 : raw;
+    const updated = { ...wall, arcSagittaMm };
+    if (!commit) {
+      previewCurve(updated);
+    } else if (arcSagittaMm !== (wall.arcSagittaMm ?? 0)) {
+      const hosted = useProjectStore.getState().project.objects.some(
+        (object) => isOpeningObject(object) && object.hostWallId === wall.id
+      );
+      if (hosted) return getWallArcMidpoint(wall);
+      const cmd = createUpdateObjectsCommand([{
+        id: wall.id, before: { arcSagittaMm: wall.arcSagittaMm }, after: { arcSagittaMm },
+      }], "Curve wall");
+      // Each completed drag should have its own Undo step.
+      useHistoryStore.getState().executeCommand(withWallJunctionSplits(cmd, [wall.id]));
+      const saved = useProjectStore.getState().project.objects.find((object) => object.id === wall.id);
+      return getWallArcMidpoint(saved && isWallObject(saved) ? saved : wall);
+    }
+    return getWallArcMidpoint(updated);
+  };
+
+  const applyFloorCurve = (room: RoomObject, index: number, point: Point2D, commit = false): Point2D => {
+    const arc = floorEdgeSagitta(room, index, point, straightenToleranceMm);
+    const oldArc = getFloorCurve(room).edgeSagittasMm[index] ?? 0;
+    const originalHandle = getFloorEdgeHandles(room)[index];
+    if (arc === oldArc) {
+      if (!commit) previewCurve(null);
+      return originalHandle;
+    }
+    const after = reshapeFloorEdge(room, index, arc);
+    if (!after) {
+      if (!commit) previewCurve(null);
+      else toast.error("Keep the curved floor edge from crossing its outline.");
+      return originalHandle;
+    }
+    const updated = { ...room, ...after };
+    if (!commit) {
+      previewCurve(updated);
+    } else {
+      const error = validateFloorCurve(room, updated);
+      if (error) {
+        toast.error(error);
+        return originalHandle;
+      }
+      const cmd = createUpdateObjectsCommand([{
+        id: room.id,
+        before: {
+          x: room.x, y: room.y, width: room.width, depth: room.depth,
+          polygonPoints: room.polygonPoints, floorCurve: room.floorCurve,
+        },
+        after,
+      }], "Curve floor edge");
+      useHistoryStore.getState().executeCommand({ ...cmd, coalesceKey: undefined });
+    }
+    return getFloorEdgeHandles(updated)[index];
+  };
 
   return (
     <Layer>
       <Transformer
+        name="planner-selection-transformer"
         ref={trRef}
         rotateEnabled={true}
+        resizeEnabled={!transformerTargets.some((object) => object.type === "room" && object.floorCurve)}
         keepRatio={false}
         anchorSize={7}
         borderStroke="#2563EB"
@@ -443,20 +582,12 @@ export function SelectionLayer({
 
       {singleWall && wallEndpoints && (
         <>
-          {/* Center diamond indicator matching architectural editor */}
-          <Rect
-            x={singleWall.x}
-            y={singleWall.y}
-            width={diamondSize}
-            height={diamondSize}
-            offsetX={diamondSize / 2}
-            offsetY={diamondSize / 2}
-            rotation={45}
-            fill="#FFFFFF"
-            stroke="#2563EB"
-            strokeWidth={1.6 / scale}
-            listening={false}
-          />
+          {renderCurveHandle(
+            `wall-curve:${singleWall.id}`,
+            getWallArcMidpoint(drawnWall ?? singleWall),
+            wallCanCurve ? (point) => applyWallCurve(singleWall, point) : null,
+            (point) => applyWallCurve(singleWall, point, true),
+          )}
           <Circle
             x={wallEndpoints.start.x}
             y={wallEndpoints.start.y}
@@ -465,7 +596,20 @@ export function SelectionLayer({
             stroke="#2563EB"
             strokeWidth={1.75 / scale}
             draggable
-            onDragStart={() => handleWallEndpointStart(singleWall, "start")}
+            onMouseDown={(e) => {
+              if (e.evt.button === 0 && !e.evt.altKey && !e.evt.ctrlKey &&
+                !useEditorStore.getState().isSpacePressed) e.cancelBubble = true;
+            }}
+            onDragStart={(e) => {
+              e.cancelBubble = true;
+              const event = e.evt as MouseEvent | TouchEvent;
+              if ("buttons" in event && (!(event.buttons & 1) || event.altKey || event.ctrlKey ||
+                useEditorStore.getState().isSpacePressed)) {
+                e.target.stopDrag();
+                return;
+              }
+              handleWallEndpointStart(singleWall, "start");
+            }}
             onDragMove={(e) => handleWallEndpointMove(e, singleWall)}
             onDragEnd={(e) => handleWallEndpointEnd(e, singleWall)}
           />
@@ -477,12 +621,36 @@ export function SelectionLayer({
             stroke="#2563EB"
             strokeWidth={1.75 / scale}
             draggable
-            onDragStart={() => handleWallEndpointStart(singleWall, "end")}
+            onMouseDown={(e) => {
+              if (e.evt.button === 0 && !e.evt.altKey && !e.evt.ctrlKey &&
+                !useEditorStore.getState().isSpacePressed) e.cancelBubble = true;
+            }}
+            onDragStart={(e) => {
+              e.cancelBubble = true;
+              const event = e.evt as MouseEvent | TouchEvent;
+              if ("buttons" in event && (!(event.buttons & 1) || event.altKey || event.ctrlKey ||
+                useEditorStore.getState().isSpacePressed)) {
+                e.target.stopDrag();
+                return;
+              }
+              handleWallEndpointStart(singleWall, "end");
+            }}
             onDragMove={(e) => handleWallEndpointMove(e, singleWall)}
             onDragEnd={(e) => handleWallEndpointEnd(e, singleWall)}
           />
         </>
       )}
+
+      {singleFloor && getFloorEdgeHandles(singleFloor).map((point, index) => {
+        const { vertices } = getFloorCurve(singleFloor);
+        const length = distanceBetween(vertices[index], vertices[(index + 1) % vertices.length]);
+        if (length * scale < 18) return null;
+        return renderCurveHandle(
+          `floor-curve:${singleFloor.id}:${index}`, point,
+          (pointer) => applyFloorCurve(singleFloor, index, pointer),
+          (pointer) => applyFloorCurve(singleFloor, index, pointer, true),
+        );
+      })}
 
       {marquee && (
         <Rect

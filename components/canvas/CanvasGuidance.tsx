@@ -4,7 +4,7 @@ import { MousePointer2, Square, PencilRuler } from "lucide-react";
 import { useEditorStore } from "@/store/editorStore";
 import { getToolDefinition } from "@/types/tools";
 
-export function CanvasGuidance({ empty, drawing }: { empty: boolean; drawing: boolean }) {
+export function CanvasGuidance({ empty, drawing, selectionHint }: { empty: boolean; drawing: boolean; selectionHint?: string }) {
   const activeTool = useEditorStore((s) => s.activeTool);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const selectedCount = useEditorStore((s) => s.selectedIds.length);
@@ -27,7 +27,7 @@ export function CanvasGuidance({ empty, drawing }: { empty: boolean; drawing: bo
 
   if (drawing || (idle && !selectedCount)) return null;
   const hint = idle
-    ? `${selectedCount} selected · Drag to move · Shift-click to add to selection`
+    ? selectionHint ?? `${selectedCount} selected · Shift-drag for straight movement · Shift-click to add to selection`
     : tool.interaction === "box" ? "Click the first corner, then the opposite corner"
     : tool.interaction === "two-point" ? "Click a start point, then an end point · Type a length for precision"
     : tool.interaction === "polyline" ? "Click to add corners · Enter to finish"

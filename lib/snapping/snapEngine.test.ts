@@ -1,6 +1,8 @@
 import { DEFAULT_PROJECT_SETTINGS } from "@/types/project";
 import type { WallObject } from "@/types/objects";
 import { computeSnap } from "./snapEngine";
+import { getWallPoseAtOffset } from "@/lib/geometry/wall";
+import { getWallArcLength, wallArcLengthFromOffset } from "@/lib/geometry/wallArc";
 
 const end = { x: 1260.1234, y: 450 };
 const wall: WallObject = {
@@ -29,4 +31,25 @@ test("endpoint capture off keeps the drawing point instead of closing the corner
   const result = computeSnap({ ...options, settings: { ...settings, snapEndpoint: false } });
   expect(result.point).toEqual(options.rawPoint);
   expect(result.endpointHighlight).toBeUndefined();
+});
+
+test("carries the tangent and size-aware chord offset through the opening preview snap", () => {
+  const curved = { ...wall, width: 2400, arcSagittaMm: 700 };
+  const endpoint = getWallPoseAtOffset(curved, curved.width / 2);
+  const width = 1400;
+  const hostOptions = {
+    ...options, rawPoint: endpoint, objects: [curved], settings: { ...settings, snapWall: true },
+    wallEndpointCapture: false, preferWallHosting: true, openingWidthMm: width,
+  };
+  const result = computeSnap(hostOptions);
+  expect(result.hostWall?.wall).toBe(curved);
+  const offset = result.hostWall!.offsetFromWallCenter;
+  const pose = getWallPoseAtOffset(curved, offset);
+  expect(result.point).toEqual({ x: pose.x, y: pose.y });
+  expect(result.hostWall!.rotation).toBe(pose.rotation);
+  expect(result.hostWall!.rotation).not.toBe(curved.rotation);
+  expect(wallArcLengthFromOffset(curved, offset) + width / 2).toBeCloseTo(getWallArcLength(curved) / 2);
+  expect(computeSnap({ ...hostOptions, openingWidthMm: 5000 })).toMatchObject({
+    snapped: false, openingTooWide: true, point: endpoint,
+  });
 });

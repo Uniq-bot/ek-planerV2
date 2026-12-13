@@ -15,7 +15,7 @@ describe("project height persistence", () => {
     values.clear();
     Object.defineProperty(globalThis, "window", {
       configurable: true,
-      value: { localStorage: fakeLocalStorage },
+      value: { localStorage: fakeLocalStorage, location: { search: "" } },
     });
   });
 
@@ -135,6 +135,12 @@ describe("project height persistence", () => {
     };
 
     saveProjectToLocalStorage(project);
+    window.location.search = "?starter=circuit-house";
+    expect(loadProjectFromLocalStorage()).toBeNull();
+    saveProjectToLocalStorage({ ...project, id: "demo", name: "Circuit demo" });
+    expect(loadProjectFromLocalStorage()?.id).toBe("demo");
+    window.location.search = "";
+    expect(loadProjectFromLocalStorage()?.id).toBe(project.id);
     const reloaded = loadProjectFromLocalStorage();
     expect(reloaded?.floors[0].ceilingTextureId).toBe("warm-slats");
     expect(reloaded?.floors[0].autoWallLoopFloors).toBe(false);

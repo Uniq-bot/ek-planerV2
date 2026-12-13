@@ -2,11 +2,18 @@ import type { ProjectData } from "@/types/project";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 
 const STORAGE_KEY = "ek-planner:project:v1";
+const CIRCUIT_DEMO_KEY = "ek-planner:circuit-house:v1";
+
+export function isCircuitDemoWorkspace(): boolean {
+  return typeof window !== "undefined" && new URLSearchParams(window.location?.search).get("starter") === "circuit-house";
+}
+
+const storageKey = () => isCircuitDemoWorkspace() ? CIRCUIT_DEMO_KEY : STORAGE_KEY;
 
 export function loadProjectFromLocalStorage(): ProjectData | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     const result = ProjectDataSchema.safeParse(parsed);
@@ -24,10 +31,10 @@ export function loadProjectFromLocalStorage(): ProjectData | null {
 export function saveProjectToLocalStorage(project: ProjectData): void {
   if (typeof window === "undefined") return;
   const serialized = JSON.stringify(project);
-  window.localStorage.setItem(STORAGE_KEY, serialized);
+  window.localStorage.setItem(storageKey(), serialized);
 }
 
 export function clearLocalProjectStorage(): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(STORAGE_KEY);
+  window.localStorage.removeItem(storageKey());
 }

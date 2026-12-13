@@ -1,7 +1,11 @@
+import {
+  getWallArcClosestOffset, getWallArcLength, getWallArcPoseAtOffset,
+  wallArcLengthFromOffset, wallArcOffsetFromLength,
+} from "./wallArc";
 import { mmRound } from "./precision";
 import type { OpeningObject, PlanObject, Point2D, WallObject } from "@/types/objects";
 import { isOpeningObject, isWallObject } from "@/types/objects";
-import { degToRad, distanceBetween, midpoint, projectPointOntoSegment, radToDeg } from "./math";
+import { degToRad, distanceBetween, midpoint, radToDeg } from "./math";
 
 function roundClean(v: number): number {
   const r = mmRound(v);
@@ -69,6 +73,12 @@ export function syncWallGeometryFields(
   return merged;
 }
 
+/** Position and local tangent heading at a wall's stored signed chord offset. */
+export function getWallPoseAtOffset(wall: WallObject, offsetMm: number): { x: number; y: number; rotation: number } {
+  const pose = getWallArcPoseAtOffset(wall, offsetMm);
+  return { ...pose, x: roundClean(pose.x), y: roundClean(pose.y) };
+}
+
 export function computeOpeningWorldPose(
   wall: WallObject,
   offsetFromWallCenter: number,
@@ -80,48 +90,49 @@ export function computeOpeningWorldPose(
   depth: number;
   clampedOffset: number;
 } {
-  const maxOffset = Math.max(0, wall.width / 2 - openingWidth / 2);
-  const clampedOffset = Math.max(-maxOffset, Math.min(maxOffset, offsetFromWallCenter));
-  const rad = degToRad(wall.rotation);
-  return {
-    x: roundClean(wall.x + Math.cos(rad) * clampedOffset),
-    y: roundClean(wall.y + Math.sin(rad) * clampedOffset),
-    rotation: wall.rotation,
-    depth: wall.depth,
-    clampedOffset,
-  };
+  const maxCenterLength = Math.max(0, (getWallArcLength(wall) - openingWidth) / 2);
+  const centerLength = Math.max(
+    -maxCenterLength,
+    Math.min(maxCenterLength, wallArcLengthFromOffset(wall, offsetFromWallCenter)),
+  );
+  const clampedOffset = wallArcOffsetFromLength(wall, centerLength);
+  return { ...getWallPoseAtOffset(wall, clampedOffset), depth: wall.depth, clampedOffset };
 }
 
 export function findNearestHostWall(
   point: Point2D,
   objects: PlanObject[],
-  maxDistanceMm: number
+  maxDistanceMm: number,
+  allowCurved = true,
+  openingWidthMm?: number,
 ): {
   wall: WallObject;
   projected: Point2D;
   offsetFromWallCenter: number;
+  rotation: number;
   distance: number;
 } | null {
-  let best: {
-    wall: WallObject;
-    projected: Point2D;
-    offsetFromWallCenter: number;
-    distance: number;
-  } | null = null;
+  let best: ReturnType<typeof findNearestHostWall> = null;
 
-  for (const obj of objects) {
-    if (!isWallObject(obj) || !obj.visible) continue;
-    const { start, end } = getWallEndpoints(obj);
-    const proj = projectPointOntoSegment(point, start, end);
-    const effectiveDist = Math.max(0, proj.distance - obj.depth / 2);
-    if (effectiveDist <= maxDistanceMm && (!best || proj.distance < best.distance)) {
-      best = {
-        wall: obj,
-        projected: proj.projected,
-        offsetFromWallCenter: proj.offsetFromCenter,
-        distance: proj.distance,
-      };
-    }
+  for (const wall of objects) {
+    if (!isWallObject(wall) || !wall.visible) continue;
+    if (!allowCurved && wall.arcSagittaMm) continue;
+    if (openingWidthMm !== undefined && getWallArcLength(wall) + 0.0001 < openingWidthMm) continue;
+
+    const offset = getWallArcClosestOffset(wall, point);
+    const centerline = getWallPoseAtOffset(wall, offset);
+    const distance = distanceBetween(point, centerline);
+    const effectiveDist = Math.max(0, distance - wall.depth / 2);
+    if (effectiveDist > maxDistanceMm || (best && distance >= best.distance)) continue;
+
+    const pose = openingWidthMm === undefined ? null : computeOpeningWorldPose(wall, offset, openingWidthMm);
+    best = {
+      wall,
+      projected: pose ? { x: pose.x, y: pose.y } : { x: centerline.x, y: centerline.y },
+      offsetFromWallCenter: pose?.clampedOffset ?? offset,
+      rotation: pose?.rotation ?? centerline.rotation,
+      distance,
+    };
   }
 
   return best;

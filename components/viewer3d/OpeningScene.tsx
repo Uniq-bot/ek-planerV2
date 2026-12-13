@@ -100,7 +100,8 @@ function OpeningFrame({
   const groupRef = useRef<Group>(null);
   const camera = useThree((state) => state.camera);
   const renderWall = wallWithEmbeddedSlabEdges(wall);
-  const width = opening.widthMm / 1000;
+  const modelWidthMm = opening.arc?.frameWidthMm ?? opening.widthMm;
+  const width = modelWidthMm / 1000;
   const height = opening.heightMm / 1000;
   const wallDepth = opening.wallDepthMm / 1000 + 0.025;
   const centerS = opening.offsetFromWallCenterMm / 1000;
@@ -142,9 +143,11 @@ function OpeningFrame({
       scale={[1, wallScale, 1]}
     >
       <group
-        position={[centerS, sillY, 0]}
+        position={[centerS, sillY, (opening.arc?.localZMm ?? 0) / 1000]}
+        rotation={[0, opening.arc?.yawRad ?? 0, 0]}
         userData={{ planObjectId: opening.id, planObjectType: "opening" }}
       >
+      <group position={[0, 0, (opening.arc?.frameInsetMm ?? 0) / 1000]}>
       {((opening.type !== "opening" && (!renderDoorModel || !style?.modelHasFrame)) ||
         (opening.type === "opening" && paneCutShape === "arch")) && (
         <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} color={style?.frameColor}
@@ -156,7 +159,7 @@ function OpeningFrame({
               modelPath={style.modelPath}
               modelUpAxis={style.modelUpAxis}
               modelRotationDeg={style.modelRotationDeg}
-              widthMm={framedAsset ? opening.widthMm : door.leafWidth * 1000}
+              widthMm={framedAsset ? modelWidthMm : door.leafWidth * 1000}
               heightMm={framedAsset ? opening.heightMm : door.leafHeight * 1000}
               depthMm={Math.min(framedAsset ? 220 : doorLeafDepth * 1000, opening.wallDepthMm + 25)}
               liftMm={framedAsset ? 0 : door.bottom * 1000}
@@ -275,6 +278,7 @@ function OpeningFrame({
             ))}
           </>
         )}
+      </group>
       </group>
     </group>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { Circle, Group, Layer, Line, Rect, Text } from "react-konva";
+import { Circle, Group, Layer, Line, Path, Rect, Text, TextPath } from "react-konva";
 import type { Point2D, RoomObject, WallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import { midpoint, radToDeg } from "@/lib/geometry/math";
@@ -11,15 +11,13 @@ import {
   type DetectedWallLoop,
   type WallRenderGeometry,
 } from "@/lib/geometry/wallJoins";
-import { formatArea, formatLength } from "@/lib/measurements/units";
-
-function normalizeUprightAngle(deg: number): number {
-  let a = ((deg % 360) + 360) % 360;
-  if (a > 90 && a <= 270) {
-    a -= 180;
-  }
-  return a;
-}
+import { formatArea } from "@/lib/measurements/units";
+import {
+  buildCurvedWallDimension,
+  formatWallDimension,
+  uprightDimensionAngle,
+  type DimensionMark,
+} from "@/lib/measurements/wallDimensions";
 
 function raySegmentIntersection(
   origin: Point2D,
@@ -81,11 +79,89 @@ export const AutoLoopsFloorLayer = memo(function AutoLoopsFloorLayer({
 
 interface DimSegment {
   key: string;
+  wallId: string;
   p1: Point2D;
   p2: Point2D;
   inwardNormal: Point2D;
   lengthMm: number;
   offsetMm: number;
+}
+
+interface DimensionGuide {
+  key: string;
+  wallId: string;
+  lengthMm: number;
+  labelLengthMm: number;
+  labelCenter: Point2D;
+  labelAngle: number;
+  marks: [DimensionMark, DimensionMark];
+  path?: string;
+  labelPath?: string;
+}
+
+interface LabelBounds {
+  x: number; y: number; halfWidth: number; halfHeight: number;
+}
+
+function offsetPoint(point: Point2D, direction: Point2D, distance: number): Point2D {
+  return { x: point.x + direction.x * distance, y: point.y + direction.y * distance };
+}
+
+function makeStraightGuide(seg: DimSegment, scale: number): DimensionGuide {
+  const tangentAngle = Math.atan2(seg.p2.y - seg.p1.y, seg.p2.x - seg.p1.x);
+  const tangent = { x: Math.cos(tangentAngle), y: Math.sin(tangentAngle) };
+  const mark = (p: Point2D): DimensionMark => ({
+    face: p,
+    guide: offsetPoint(p, seg.inwardNormal, seg.offsetMm),
+    outward: seg.inwardNormal,
+    tangent,
+  });
+  return {
+    key: seg.key, wallId: seg.wallId,
+    lengthMm: seg.lengthMm, labelLengthMm: seg.lengthMm,
+    labelCenter: offsetPoint(midpoint(seg.p1, seg.p2), seg.inwardNormal, seg.offsetMm - 6 / scale),
+    labelAngle: uprightDimensionAngle(radToDeg(tangentAngle)),
+    marks: [mark(seg.p1), mark(seg.p2)],
+  };
+}
+
+function placeGuideLabels(guides: DimensionGuide[], selected: Set<string>, unit: ProjectSettings["unit"], scale: number) {
+  const occupied: LabelBounds[] = [];
+  return guides
+    .sort((a, b) => Number(selected.has(b.wallId)) - Number(selected.has(a.wallId)) || b.labelLengthMm - a.labelLengthMm)
+    .flatMap((guide) => {
+      const text = formatWallDimension(guide.lengthMm, unit);
+      const textWidthPx = text.length * 6.5 + 5;
+      const widthMm = textWidthPx / scale;
+      const fitsPath = guide.labelLengthMm * scale >= textWidthPx + 12;
+      const isSelected = selected.has(guide.wallId);
+      if (!fitsPath && !isSelected) return [];
+      const radians = guide.labelAngle * Math.PI / 180;
+      const halfWidth = (Math.abs(Math.cos(radians)) * widthMm + Math.abs(Math.sin(radians)) * 13 / scale) / 2;
+      const halfHeight = (Math.abs(Math.sin(radians)) * widthMm + Math.abs(Math.cos(radians)) * 13 / scale) / 2;
+      const bounds = { ...guide.labelCenter, halfWidth, halfHeight };
+      const gap = 3 / scale;
+      if (!isSelected && occupied.some((other) =>
+        Math.abs(bounds.x - other.x) < bounds.halfWidth + other.halfWidth + gap &&
+        Math.abs(bounds.y - other.y) < bounds.halfHeight + other.halfHeight + gap
+      )) return [];
+      occupied.push(bounds);
+      return [{ guide, text, widthMm, followsPath: Boolean(guide.labelPath && fitsPath) }];
+    });
+}
+
+function DimensionEnds({ marks, scale }: { marks: DimensionGuide["marks"]; scale: number }) {
+  return <>{marks.map(({ face, guide, outward, tangent }, i) => {
+    const start = offsetPoint(face, outward, 2 / scale);
+    const end = offsetPoint(guide, outward, 3 / scale);
+    const slash = { x: tangent.x + outward.x, y: tangent.y + outward.y };
+    const tickA = offsetPoint(guide, slash, -2.7 / scale);
+    const tickB = offsetPoint(guide, slash, 2.7 / scale);
+    return <Group key={i}>
+      <Line points={[start.x, start.y, end.x, end.y]} stroke="#475569" strokeWidth={0.75 / scale} />
+      <Line points={[tickA.x, tickA.y, tickB.x, tickB.y]} stroke="#334155" strokeWidth={1 / scale} />
+    </Group>;
+  })}</>;
 }
 
 export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
@@ -109,13 +185,11 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
   roomsLayerVisible: boolean;
   dimensionsLayerVisible: boolean;
 }) {
-  // Keep annotation text at a stable screen size. A large world-space minimum
-  // made labels several times larger than intended at the sample plan's zoom.
-  const fontSize = 11 / Math.max(scale, 0.01);
+  const fontSize = 10.5 / scale;
   const labelFontSize = 12 / Math.max(scale, 0.01);
   const areaFontSize = 11 / Math.max(scale, 0.01);
-  const strokeW = 1 / scale;
-  const tickLen = 5.5 / scale;
+  const strokeW = 0.85 / scale;
+  const showWallGuides = settings.showWallDimensions && dimensionsLayerVisible;
 
   const unmatchedLoops = roomsLayerVisible
     ? loops.filter(
@@ -126,21 +200,18 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
       )
     : [];
 
+  const curvedWalls = walls.filter((wall) => wall.arcSagittaMm);
+  const curvedWallIds = new Set(curvedWalls.map(({ id }) => id));
   const dimSegments: DimSegment[] = [];
   const annotatedSubKeys = new Set<string>();
-  const annotatedParentWalls = new Set<string>();
 
-  if (settings.showWallDimensions && dimensionsLayerVisible) {
+  if (showWallGuides) {
     for (const loop of loops) {
-      // Adaptive offset so tiny pockets (e.g. 76cm x 39cm) stay readable inside the cavity
-      const loopOffsetMm = Math.min(
-        Math.max(185, 16 / scale),
-        Math.max(70, loop.minSpanMm * 0.24)
-      );
+      // Keep a compact screen-space gap without forcing guides across a narrow room.
+      const loopOffsetMm = Math.max(8 / scale, Math.min(16 / scale, loop.minSpanMm * 0.24));
 
       for (const edge of loop.wallInteriorSides) {
-        // Short junction fragments cannot carry a readable dimension label.
-        if (edge.lengthMm < 550) continue;
+        if (edge.lengthMm < 20 || curvedWallIds.has(edge.wallId)) continue;
         const subKey = `${edge.subId}:${edge.side}`;
         if (annotatedSubKeys.has(subKey)) continue;
 
@@ -159,6 +230,7 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
         }
         dimSegments.push({
           key: `loop-${loop.id}-${subKey}`,
+          wallId: edge.wallId,
           p1: edge.p1,
           p2: edge.p2,
           inwardNormal: { x: nx, y: ny },
@@ -166,19 +238,19 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
           offsetMm: loopOffsetMm,
         });
         annotatedSubKeys.add(subKey);
-        annotatedParentWalls.add(edge.wallId);
       }
     }
 
     // Sub-segments or standalone walls not enclosed by any loop
     for (const wall of walls) {
+      if (curvedWallIds.has(wall.id)) continue;
       const renderGeom = wallRenderMap.get(wall.id);
       if (renderGeom && renderGeom.subSegments.length > 0) {
         for (const seg of renderGeom.subSegments) {
           const leftAnnotated = annotatedSubKeys.has(`${seg.subId}:left`);
           const rightAnnotated = annotatedSubKeys.has(`${seg.subId}:right`);
           if (leftAnnotated || rightAnnotated) continue;
-          if (seg.leftLengthMm < 550) continue;
+          if (seg.leftLengthMm < 20) continue;
 
           const p1 = seg.polyPoints[0];
           const p2 = seg.polyPoints[1];
@@ -190,14 +262,15 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
 
           dimSegments.push({
             key: `seg-${seg.subId}`,
+            wallId: wall.id,
             p1,
             p2,
             inwardNormal: { x: nx, y: ny },
             lengthMm: seg.leftLengthMm,
-            offsetMm: Math.max(165, 16 / scale),
+            offsetMm: 16 / scale,
           });
         }
-      } else if (!annotatedParentWalls.has(wall.id) && wall.width >= 550) {
+      } else if (wall.width >= 20) {
         const { start, end } = getWallEndpoints(wall);
         const dx = end.x - start.x;
         const dy = end.y - start.y;
@@ -206,11 +279,12 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
         const ny = -dx / len;
         dimSegments.push({
           key: `wall-${wall.id}`,
+          wallId: wall.id,
           p1: start,
           p2: end,
           inwardNormal: { x: nx, y: ny },
           lengthMm: wall.width,
-          offsetMm: wall.depth / 2 + Math.max(175, 16 / scale),
+          offsetMm: wall.depth / 2 + 16 / scale,
         });
       }
     }
@@ -223,7 +297,7 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
     distanceMm: number;
   } | null = null;
 
-  if (selectedIds.length === 1) {
+  if (showWallGuides && selectedIds.length === 1 && !curvedWallIds.has(selectedIds[0])) {
     const selId = selectedIds[0];
     for (const loop of loops) {
       const side = loop.wallInteriorSides.find((s) => s.wallId === selId);
@@ -266,93 +340,45 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
     }
   }
 
+  const guides = showWallGuides ? placeGuideLabels([
+    ...dimSegments.map((seg) => makeStraightGuide(seg, scale)),
+    ...curvedWalls.flatMap((wall) => {
+      const arc = buildCurvedWallDimension(wall, scale);
+      return arc ? [{ key: `arc-${wall.id}`, wallId: wall.id, ...arc }] : [];
+    }),
+  ], new Set(selectedIds), settings.unit, scale) : [];
+
+  const labelStyle = {
+    fontSize,
+    fontFamily: "monospace",
+    fontStyle: "600",
+    fill: "#1E293B",
+    stroke: settings.canvasBackground,
+    strokeWidth: 2 / scale,
+    fillAfterStrokeEnabled: true,
+  };
+
   return (
     <Layer listening={false}>
-      {/* Wall Architectural Dimension Lines */}
-      {dimSegments.map((seg) => {
-        const d1 = {
-          x: seg.p1.x + seg.inwardNormal.x * seg.offsetMm,
-          y: seg.p1.y + seg.inwardNormal.y * seg.offsetMm,
-        };
-        const d2 = {
-          x: seg.p2.x + seg.inwardNormal.x * seg.offsetMm,
-          y: seg.p2.y + seg.inwardNormal.y * seg.offsetMm,
-        };
-        const extExtra = 36;
-        const e1Start = {
-          x: seg.p1.x + seg.inwardNormal.x * 12,
-          y: seg.p1.y + seg.inwardNormal.y * 12,
-        };
-        const e1End = {
-          x: d1.x + seg.inwardNormal.x * extExtra,
-          y: d1.y + seg.inwardNormal.y * extExtra,
-        };
-        const e2Start = {
-          x: seg.p2.x + seg.inwardNormal.x * 12,
-          y: seg.p2.y + seg.inwardNormal.y * 12,
-        };
-        const e2End = {
-          x: d2.x + seg.inwardNormal.x * extExtra,
-          y: d2.y + seg.inwardNormal.y * extExtra,
-        };
-
-        const mid = midpoint(d1, d2);
-        const angleDeg = normalizeUprightAngle(
-          radToDeg(Math.atan2(d2.y - d1.y, d2.x - d1.x))
-        );
-        const label = formatLength(seg.lengthMm, settings.unit);
-        const textWidth = Math.max(label.length * fontSize * 0.72, fontSize * 3.5);
-
-        // Keep the dimension readable at overview zoom instead of piling labels
-        // onto short spans. Geometry and exact values remain in the inspector.
-        if (seg.lengthMm < textWidth + 16 / scale) return null;
-
-        return (
-          <Group key={seg.key}>
-            <Line
-              points={[e1Start.x, e1Start.y, e1End.x, e1End.y]}
-              stroke="#64748B"
-              strokeWidth={0.85 / scale}
-              opacity={0.75}
-            />
-            <Line
-              points={[e2Start.x, e2Start.y, e2End.x, e2End.y]}
-              stroke="#64748B"
-              strokeWidth={0.85 / scale}
-              opacity={0.75}
-            />
-            <Line
-              points={[d1.x, d1.y, d2.x, d2.y]}
-              stroke="#334155"
-              strokeWidth={strokeW}
-            />
-            <Line
-              points={[d1.x - tickLen, d1.y + tickLen, d1.x + tickLen, d1.y - tickLen]}
-              stroke="#1E293B"
-              strokeWidth={1.3 / scale}
-            />
-            <Line
-              points={[d2.x - tickLen, d2.y + tickLen, d2.x + tickLen, d2.y - tickLen]}
-              stroke="#1E293B"
-              strokeWidth={1.3 / scale}
-            />
-            <Group x={mid.x} y={mid.y} rotation={angleDeg}>
-              <Text
-                x={-textWidth / 2}
-                y={-fontSize * 0.55}
-                width={textWidth}
-                align="center"
-                text={label}
-                fontSize={fontSize}
-                fontStyle="600"
-                fill="#1E293B"
-                stroke={settings.canvasBackground}
-                strokeWidth={3.2 / scale}
-                fillAfterStrokeEnabled={true}
-              />
+      {guides.map(({ guide, text, widthMm, followsPath }) => {
+        const [first, last] = guide.marks;
+        return <Group key={guide.key}>
+          {guide.path ? (
+            <Path data={guide.path} stroke="#334155" strokeWidth={strokeW} />
+          ) : (
+            <Line points={[first.guide.x, first.guide.y, last.guide.x, last.guide.y]}
+              stroke="#334155" strokeWidth={strokeW} />
+          )}
+          <DimensionEnds marks={guide.marks} scale={scale} />
+          {followsPath ? (
+            <TextPath data={guide.labelPath} text={text} align="center" textBaseline="middle" {...labelStyle} />
+          ) : (
+            <Group x={guide.labelCenter.x} y={guide.labelCenter.y} rotation={guide.labelAngle}>
+              <Text x={-widthMm / 2} y={-fontSize / 2} width={widthMm} align="center"
+                wrap="none" text={text} {...labelStyle} />
             </Group>
-          </Group>
-        );
+          )}
+        </Group>;
       })}
 
       {/* Cross-room dashed perpendicular distance guide for selected loop wall */}
@@ -366,24 +392,24 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
               crossGuide.end.y,
             ]}
             stroke="#0F766E"
-            strokeWidth={1.3 / scale}
-            dash={[6 / scale, 5 / scale]}
+            strokeWidth={0.85 / scale}
+            dash={[4 / scale, 4 / scale]}
           />
           <Circle
             x={crossGuide.start.x}
             y={crossGuide.start.y}
-            radius={3.5 / scale}
+            radius={2.2 / scale}
             fill="#0F766E"
           />
           <Circle
             x={crossGuide.end.x}
             y={crossGuide.end.y}
-            radius={3.5 / scale}
+            radius={2.2 / scale}
             fill="#0F766E"
           />
           {(() => {
             const cMid = midpoint(crossGuide.start, crossGuide.end);
-            const cText = formatLength(crossGuide.distanceMm, settings.unit);
+            const cText = formatWallDimension(crossGuide.distanceMm, settings.unit);
             const pillW = Math.max(cText.length * fontSize * 0.65 + 16 / scale, fontSize * 3.4);
             const pillH = fontSize * 1.45;
             return (

@@ -90,8 +90,8 @@ function fallbackSegment(wall: SceneWall): SceneWallSegment {
 function openingInterval(opening: SceneWall["openings"][number], wall: SceneWall) {
   const halfWidth = wall.widthMm / 2;
   return {
-    start: Math.max(-halfWidth, opening.offsetFromWallCenterMm - opening.widthMm / 2),
-    end: Math.min(halfWidth, opening.offsetFromWallCenterMm + opening.widthMm / 2),
+    start: Math.max(-halfWidth, opening.arc?.startMm ?? opening.offsetFromWallCenterMm - opening.widthMm / 2),
+    end: Math.min(halfWidth, opening.arc?.endMm ?? opening.offsetFromWallCenterMm + opening.widthMm / 2),
     bottom: Math.max(0, opening.sillFromWallBaseMm),
     top: Math.min(wall.heightMm, opening.sillFromWallBaseMm + opening.heightMm),
     cutShape: getOpeningStyleById(opening.styleId)?.cutShape ?? "rectangular" as OpeningCutShape,
@@ -139,7 +139,7 @@ export function createWallGeometry(wall: SceneWall, { capConnectedEnds = false }
     y > opening.bottom && y < openingUpperEdge(opening, sourceS)
   );
 
-  for (const segment of segments) {
+  for (const [segmentIndex, segment] of segments.entries()) {
     const sourceStart = Math.max(-wall.widthMm / 2, Math.min(segment.sourceStartMm, segment.sourceEndMm));
     const sourceEnd = Math.min(wall.widthMm / 2, Math.max(segment.sourceStartMm, segment.sourceEndMm));
     if (!Number.isFinite(sourceStart) || !Number.isFinite(sourceEnd) || sourceEnd - sourceStart < 0.01) continue;
@@ -150,6 +150,12 @@ export function createWallGeometry(wall: SceneWall, { capConnectedEnds = false }
     const endRight = local[2];
     const startRight = local[3];
     const span = sourceEnd - sourceStart;
+    const prev = segments[segmentIndex - 1];
+    const next = segments[segmentIndex + 1];
+    // Adjacent facets of this curve are not independent walls. Their shared
+    // edge only needs a face if the neighbouring facet falls inside a cutout.
+    const joinsPrev = wall.curved === true && prev !== undefined && Math.abs(prev.sourceEndMm - sourceStart) < 0.02;
+    const joinsNext = wall.curved === true && next !== undefined && Math.abs(next.sourceStartMm - sourceEnd) < 0.02;
     const sampleSide = (sourceS: number, side: "left" | "right"): LocalPoint => {
       const t = Math.max(0, Math.min(1, (sourceS - sourceStart) / span));
       const from = side === "left" ? startLeft : startRight;
@@ -233,8 +239,13 @@ export function createWallGeometry(wall: SceneWall, { capConnectedEnds = false }
           );
         }
 
-        const capStart = col === 0 && (!segment.startConnected || capConnectedEnds);
-        const capEnd = col === solid.length - 1 && (!segment.endConnected || capConnectedEnds);
+        const yMid = (yValues[row] + yValues[row + 1]) / 2;
+        const capStart = col === 0 && (joinsPrev
+          ? isOpeningAt(sourceStart - 0.001, yMid)
+          : !segment.startConnected || capConnectedEnds);
+        const capEnd = col === solid.length - 1 && (joinsNext
+          ? isOpeningAt(sourceEnd + 0.001, yMid)
+          : !segment.endConnected || capConnectedEnds);
         if ((!beforeSolid && col > 0) || capStart) {
           addQuad(
             positions,

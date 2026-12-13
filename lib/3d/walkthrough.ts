@@ -41,20 +41,39 @@ export function walkWallBarriers(walls: SceneWall[], floorMm: number): WalkBarri
         sill + opening.heightMm < floorMm + WALK_BODY_HEIGHT_MM) return [];
       const edge = 35;
       return [{
-        left: Math.max(-half, opening.offsetFromWallCenterMm - opening.widthMm / 2 + edge),
-        right: Math.min(half, opening.offsetFromWallCenterMm + opening.widthMm / 2 - edge),
+        left: Math.max(-half, opening.arc?.walkStartMm ?? opening.offsetFromWallCenterMm - opening.widthMm / 2 + edge),
+        right: Math.min(half, opening.arc?.walkEndMm ?? opening.offsetFromWallCenterMm + opening.widthMm / 2 - edge),
       }];
     }).filter((gap) => gap.left < gap.right).sort((a, b) => a.left - b.left);
+
+    const solidSpans = (left: number, right: number) => {
+      const solids: Array<{ left: number; right: number }> = [];
+      let cursor = left;
+      for (const gap of gaps) {
+        if (gap.left >= right) break;
+        if (gap.right <= cursor) continue;
+        if (gap.left > cursor) solids.push({ left: cursor, right: gap.left });
+        cursor = Math.max(cursor, gap.right);
+      }
+      if (cursor < right) solids.push({ left: cursor, right });
+      return solids;
+    };
+    if (wall.curved) return wall.renderSegments.flatMap(({ startCenter, endCenter, sourceStartMm, sourceEndMm }) => {
+      const dx = endCenter.x - startCenter.x, dy = endCenter.y - startCenter.y;
+      const span = Math.hypot(dx, dy);
+      const sourceSpan = sourceEndMm - sourceStartMm;
+      if (span <= 0 || sourceSpan <= 0) return [];
+      const ratio = span / sourceSpan;
+      return solidSpans(sourceStartMm, sourceEndMm).map(({ left, right }) => ({
+        x: startCenter.x, y: startCenter.y, cos: dx / span, sin: dy / span,
+        left: (left - sourceStartMm) * ratio,
+        right: (right - sourceStartMm) * ratio,
+        halfDepth: wall.depthMm / 2,
+      }));
+    });
     const base = { x: wall.xMm, y: wall.yMm, cos: Math.cos(wall.rotationRad),
       sin: Math.sin(wall.rotationRad), halfDepth: wall.depthMm / 2 };
-    const segments: WalkBarrier[] = [];
-    let start = -half;
-    for (const gap of gaps) {
-      if (gap.left > start) segments.push({ ...base, left: start, right: gap.left });
-      start = Math.max(start, gap.right);
-    }
-    if (start < half) segments.push({ ...base, left: start, right: half });
-    return segments;
+    return solidSpans(-half, half).map((span) => ({ ...base, ...span }));
   });
 }
 

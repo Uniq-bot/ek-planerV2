@@ -27,7 +27,10 @@ import {
   type WallObject,
 } from "@/types/objects";
 import type { Layer, ProjectFloor } from "@/types/project";
+import { assignWallLoopFootprints, followCurvedFloorEdges, recoverCurvedRoomPerimeter } from "@/lib/geometry/roomWallLoops";
 import { computeWallTopology } from "@/lib/geometry/wallJoins";
+import { getWallPoseAtOffset } from "@/lib/geometry/wall";
+import { getWallArcLength, wallArcLengthFromOffset, wallArcOffsetFromLength } from "@/lib/geometry/wallArc";
 import { degToRad } from "@/lib/geometry/math";
 import {
   floorOpeningPolygon,
@@ -58,6 +61,21 @@ export interface SceneOpening {
   doorSwing: OpeningObject["doorSwing"];
   styleId?: string;
   wallDepthMm: number;
+  /** The cut's chord-space interval and the rigid frame's pose on an arc. */
+  arc?: {
+    startMm: number;
+    endMm: number;
+    /** Clear path around trim for the walking collision solver. */
+    walkStartMm: number;
+    walkEndMm: number;
+    /** Angle, relative to the parent wall chord, at the opening center. */
+    yawRad: number;
+    /** Reflected wall-local Z of the curve at the opening center. */
+    localZMm: number;
+    /** The frame spans the two jambs; a straight panel lies inside the arc. */
+    frameInsetMm: number;
+    frameWidthMm: number;
+  };
 }
 
 export interface SceneWall {
@@ -82,6 +100,7 @@ export interface SceneWall {
   startConnected: boolean;
   endConnected: boolean;
   renderSegments: SceneWallSegment[];
+  curved?: boolean;
   openings: SceneOpening[];
 }
 
@@ -343,18 +362,49 @@ function objectLayerIsVisible(obj: PlanObject, layerById: Map<string, Layer>): b
   return layerById.get(obj.layerId)?.visible ?? true;
 }
 
+function openingRange(opening: OpeningObject, wall: WallObject) {
+  const length = getWallArcLength(wall);
+  const curved = length > wall.width + 1e-6;
+  const center = curved ? wallArcLengthFromOffset(wall, opening.offsetFromWallCenter) : opening.offsetFromWallCenter;
+  return { half: length / 2, center, curved };
+}
+
 function openingForWall(opening: OpeningObject, wall: WallObject): SceneOpening | null {
   if (
     ![opening.width, opening.height, opening.offsetFromWallCenter, opening.sillHeight].every(Number.isFinite) ||
     opening.width <= 0 || opening.height <= 0
   ) return null;
-  const left = Math.max(-wall.width / 2, opening.offsetFromWallCenter - opening.width / 2);
-  const right = Math.min(wall.width / 2, opening.offsetFromWallCenter + opening.width / 2);
+  const { half, center, curved } = openingRange(opening, wall);
+  const left = Math.max(-half, center - opening.width / 2);
+  const right = Math.min(half, center + opening.width / 2);
   const sillFromFloorMm = Math.max(0, opening.sillHeight);
   const sillFromWallBaseMm = Math.max(0, sillFromFloorMm - wall.elevationMm);
   const availableHeight = Math.max(0, wall.height - sillFromWallBaseMm);
   const heightMm = Math.min(opening.height, availableHeight);
   if (right <= left || heightMm <= 0) return null;
+  const midpoint = (left + right) / 2;
+  const offsetFromWallCenterMm = curved ? wallArcOffsetFromLength(wall, midpoint) : midpoint;
+  let arc: SceneOpening["arc"];
+  if (curved) {
+    const startMm = wallArcOffsetFromLength(wall, left);
+    const endMm = wallArcOffsetFromLength(wall, right);
+    const a = getWallPoseAtOffset(wall, startMm);
+    const b = getWallPoseAtOffset(wall, endMm);
+    const c = getWallPoseAtOffset(wall, offsetFromWallCenterMm);
+    const tangent = degToRad(c.rotation);
+    const direction = degToRad(wall.rotation);
+    arc = {
+      startMm,
+      endMm,
+      walkStartMm: wallArcOffsetFromLength(wall, left + 35),
+      walkEndMm: wallArcOffsetFromLength(wall, right - 35),
+      yawRad: tangent - direction,
+      localZMm: (c.x - wall.x) * Math.sin(direction) - (c.y - wall.y) * Math.cos(direction),
+      frameInsetMm: ((a.x + b.x) / 2 - c.x) * Math.sin(tangent) -
+        ((a.y + b.y) / 2 - c.y) * Math.cos(tangent),
+      frameWidthMm: Math.hypot(b.x - a.x, b.y - a.y),
+    };
+  }
 
   return {
     id: opening.id,
@@ -364,7 +414,8 @@ function openingForWall(opening: OpeningObject, wall: WallObject): SceneOpening 
     heightMm,
     sillFromFloorMm,
     sillFromWallBaseMm,
-    offsetFromWallCenterMm: (left + right) / 2,
+    offsetFromWallCenterMm,
+    ...(arc ? { arc } : {}),
     doorSwing: opening.doorSwing,
     styleId: opening.styleId,
     wallDepthMm: wall.depth,
@@ -404,56 +455,6 @@ function pointInsideRoom(point: Point2D, room: RoomObject): boolean {
 
 function roomCorners(room: RoomObject): Point2D[] {
   return roomFootprint(room);
-}
-
-function roomLoopMatchScore(room: RoomObject, loopPoints: Point2D[]): number | null {
-  const roomPolygon = roomCorners(room);
-  const roomArea = Math.abs(signedPolygonArea(roomPolygon));
-  const loopArea = Math.abs(signedPolygonArea(loopPoints));
-  if (roomArea <= 0 || loopArea <= 0 || loopPoints.length < 3) return null;
-
-  const loopToRoomAreaRatio = loopArea / roomArea;
-  const loopInsideRoom = isPolygonContained(loopPoints, roomPolygon);
-  const roomInsideLoop = isPolygonContained(roomPolygon, loopPoints);
-  const centerDistance = Math.hypot(room.x - loopPoints.reduce((sum, point) => sum + point.x, 0) / loopPoints.length,
-    room.y - loopPoints.reduce((sum, point) => sum + point.y, 0) / loopPoints.length);
-  const centerTolerance = Math.max(room.width, room.depth) * 0.2;
-  const similarArea = loopToRoomAreaRatio >= 0.7 && loopToRoomAreaRatio <= 1.3;
-  const nearSameFootprint = similarArea && centerDistance <= centerTolerance;
-
-  // Prefer a wall-face loop contained by the room's 2D rectangle. If the room
-  // rectangle sits inside a much larger perimeter, it is likely an individual
-  // room in a larger plan and must retain its own rectangle instead.
-  const wallRoomPerimeter = loopInsideRoom && loopToRoomAreaRatio >= 0.2;
-  if (!wallRoomPerimeter && !(roomInsideLoop && loopToRoomAreaRatio <= 1.5) && !nearSameFootprint) {
-    return null;
-  }
-
-  return Math.abs(Math.log(loopToRoomAreaRatio)) + centerDistance / Math.max(room.width, room.depth, 1) * 0.5;
-}
-
-function assignWallLoopFootprints(
-  rooms: RoomObject[],
-  loops: Point2D[][]
-): Map<string, { loopIndex: number; points: Point2D[] }> {
-  const candidates = rooms.filter((room) => !room.manualFloor).flatMap((room) => loops.flatMap((points, loopIndex) => {
-    const score = roomLoopMatchScore(room, points);
-    return score === null ? [] : [{ roomId: room.id, loopIndex, score }];
-  })).sort((a, b) => a.score - b.score);
-  const roomIds = new Set<string>();
-  const loopIndexes = new Set<number>();
-  const assigned = new Map<string, { loopIndex: number; points: Point2D[] }>();
-
-  for (const candidate of candidates) {
-    if (roomIds.has(candidate.roomId) || loopIndexes.has(candidate.loopIndex)) continue;
-    roomIds.add(candidate.roomId);
-    loopIndexes.add(candidate.loopIndex);
-    assigned.set(candidate.roomId, {
-      loopIndex: candidate.loopIndex,
-      points: loops[candidate.loopIndex].map((point) => ({ ...point })),
-    });
-  }
-  return assigned;
 }
 
 function sameRoomFootprint(a: RoomObject, b: RoomObject): boolean {
@@ -676,7 +677,7 @@ export function deriveSceneModel({
     if (floor?.autoWallLoopFloors === false) return false;
     const walls = floorObjects.filter(isWallObject).filter(isValidWall);
     const topology = computeWallTopology(walls);
-    const assignments = assignWallLoopFootprints(roomsOnFloor, topology.loops.map((loop) => loop.innerPolygon));
+    const assignments = assignWallLoopFootprints(roomsOnFloor, topology.loops);
     const matchedLoopIndexes = new Set([...assignments.values()].map((assignment) => assignment.loopIndex));
     return topology.loops.some((loop, loopIndex) =>
       !matchedLoopIndexes.has(loopIndex) && !roomsOnFloor.some((room) =>
@@ -803,11 +804,13 @@ export function deriveSceneModel({
         });
         continue;
       }
-      const openingStart = opening.offsetFromWallCenter - opening.width / 2;
-      const openingEnd = opening.offsetFromWallCenter + opening.width / 2;
+      const { half, center } = openingRange(opening, host);
+      const openingStart = center - opening.width / 2;
+      const openingEnd = center + opening.width / 2;
       if (
         ![opening.width, opening.height, opening.offsetFromWallCenter, opening.sillHeight].every(Number.isFinite) ||
-        openingStart < -host.width / 2 || openingEnd > host.width / 2 ||
+        Math.abs(opening.offsetFromWallCenter) > host.width / 2 + 0.001 ||
+        openingStart < -half - 0.001 || openingEnd > half + 0.001 ||
         opening.sillHeight + opening.height > host.elevationMm + host.height
       ) {
         diagnostics.push({
@@ -830,15 +833,23 @@ export function deriveSceneModel({
 
     const wallTopology = computeWallTopology(walls);
     const automaticFloorLoops = floor.autoWallLoopFloors === false ? [] : wallTopology.loops;
+    const curveAssignments = assignWallLoopFootprints(
+      rooms, wallTopology.loops.filter((loop) => loop.chordPolygon),
+    );
+    const curvedFootprints = new Map((walls.some((wall) => wall.arcSagittaMm) ? rooms : []).flatMap((room) => {
+      const points = curveAssignments.get(room.id)?.points ?? recoverCurvedRoomPerimeter(room, walls) ?? followCurvedFloorEdges(room, walls);
+      return points ? [[room.id, points] as const] : [];
+    }));
+    const footprintFor = (room: RoomObject) => curvedFootprints.get(room.id) ?? roomCorners(room);
     for (let index = rooms.length - 1; index >= 0; index -= 1) {
       const room = rooms[index];
       if (!room.manualFloor || !room.floorSurfaceEnabled) continue;
-      const roomFootprint = roomCorners(room);
+      const roomFootprint = footprintFor(room);
       const partiallyOverlapsRoomSurface = rooms.some((candidate) =>
         candidate.id !== room.id && candidate.floorSurfaceEnabled === true &&
-        polygonsOverlap(roomFootprint, roomCorners(candidate)) &&
-        !isPolygonContained(roomFootprint, roomCorners(candidate)) &&
-        !isPolygonContained(roomCorners(candidate), roomFootprint)
+        polygonsOverlap(roomFootprint, footprintFor(candidate)) &&
+        !isPolygonContained(roomFootprint, footprintFor(candidate)) &&
+        !isPolygonContained(footprintFor(candidate), roomFootprint)
       );
       const partiallyOverlapsLoop = automaticFloorLoops.some((loop) =>
         polygonsOverlap(roomFootprint, loop.innerPolygon) &&
@@ -856,13 +867,13 @@ export function deriveSceneModel({
     const floorRegionParentByRoomId = new Map<string, string>();
     const floorSurfaceRooms = rooms.filter((room) => room.floorSurfaceEnabled === true);
     for (const region of floorSurfaceRooms) {
-      const regionFootprint = roomCorners(region);
+      const regionFootprint = footprintFor(region);
       const regionArea = Math.abs(signedPolygonArea(regionFootprint));
       const roomParents = floorSurfaceRooms
         .filter((candidate) => candidate.id !== region.id &&
           Math.abs(candidate.elevationMm - region.elevationMm) <= 1 &&
-          Math.abs(signedPolygonArea(roomCorners(candidate))) > regionArea &&
-          isPolygonContained(regionFootprint, roomCorners(candidate)))
+          Math.abs(signedPolygonArea(footprintFor(candidate))) > regionArea &&
+          isPolygonContained(regionFootprint, footprintFor(candidate)))
         .sort((a, b) => Math.abs(signedPolygonArea(roomCorners(a))) - Math.abs(signedPolygonArea(roomCorners(b))));
       const explicitRoomParent = roomParents.find((candidate) => candidate.id === region.floorRegionParentId);
       const roomParent = explicitRoomParent ?? roomParents[0];
@@ -883,7 +894,7 @@ export function deriveSceneModel({
     }
     const roomLoopAssignments = assignWallLoopFootprints(
       rooms,
-      automaticFloorLoops.map((loop) => loop.innerPolygon)
+      automaticFloorLoops
     );
     const matchedWallLoopIndexes = new Set(
       [...roomLoopAssignments.values()].map((assignment) => assignment.loopIndex)
@@ -925,15 +936,22 @@ export function deriveSceneModel({
     };
     sceneWalls.push(...walls.map((wall) => {
       const topologySegments = wallTopology.renderByWallId.get(wall.id)?.subSegments ?? [];
-      const segmentsAreValid = topologySegments.every((segment) => {
+      const curved = getWallArcLength(wall) > wall.width + 1e-6;
+      const minEdgeMm = curved ? 0.01 : 8;
+      const segmentIsValid = (segment: typeof topologySegments[number]) => {
         const points = segment.polyPoints;
         const coordinatesValid = points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
         const startThickness = Math.hypot(points[0].x - points[3].x, points[0].y - points[3].y);
         const endThickness = Math.hypot(points[1].x - points[2].x, points[1].y - points[2].y);
-        return coordinatesValid && segment.leftLengthMm >= 8 && segment.rightLengthMm >= 8 &&
+        return coordinatesValid && segment.leftLengthMm >= minEdgeMm && segment.rightLengthMm >= minEdgeMm &&
           startThickness >= 1 && endThickness >= 1;
-      });
-      const connectedSegments = segmentsAreValid ? topologySegments : [];
+      };
+      const segmentsAreValid = topologySegments.every(segmentIsValid);
+      // A tiny bevel at a junction must not replace an entire curved wall
+      // with a straight panel while its openings remain attached to the arc.
+      const connectedSegments = segmentsAreValid ? topologySegments : curved
+        ? (computeWallTopology([wall]).renderByWallId.get(wall.id)?.subSegments ?? []).filter(segmentIsValid)
+        : [];
       const firstSegment = connectedSegments[0];
       const lastSegment = connectedSegments[connectedSegments.length - 1];
       if (connectedSegments.length === 0) {
@@ -983,6 +1001,7 @@ export function deriveSceneModel({
         endConnected: lastSegment
           ? endpointIsFullyJoined(wall, lastSegment.subId, lastSegment.end, lastSegment.endConnected)
           : false,
+        curved: curved && connectedSegments.length > 1,
         renderSegments: connectedSegments.map((segment) => ({
           sourceStartMm:
             (segment.start.x - wall.x) * Math.cos(direction) +
@@ -1014,9 +1033,8 @@ export function deriveSceneModel({
       widthMm: room.width,
       depthMm: room.depth,
       rotationRad: degToRad(room.rotation),
-      footprint: room.polygonPoints
-        ? roomCorners(room)
-        : roomLoopAssignments.get(room.id)?.points,
+      footprint: curvedFootprints.get(room.id) ??
+        (room.polygonPoints ? roomCorners(room) : roomLoopAssignments.get(room.id)?.points),
       floorMaterial: room.floorMaterial,
       floorTextureId: room.floorTextureId,
       floorSurfaceEnabled: room.floorSurfaceEnabled === true,
@@ -1361,7 +1379,15 @@ export function deriveSceneModel({
     addPointBounds(bounds, object, floorElevationMm + object.elevationMm);
   }
   for (const wall of visibleWalls) {
-    addRotatedRectBounds(bounds, wall.xMm, wall.yMm, wall.floorElevationMm + wall.elevationMm, 0, wall.widthMm, wall.depthMm, wall.heightMm, wall.rotationRad);
+    const base = wall.floorElevationMm + wall.elevationMm;
+    if (wall.curved) {
+      for (const segment of wall.renderSegments) for (const point of segment.points) {
+        addPointBounds(bounds, point, base);
+        addPointBounds(bounds, point, base + wall.heightMm);
+      }
+    } else {
+      addRotatedRectBounds(bounds, wall.xMm, wall.yMm, base, 0, wall.widthMm, wall.depthMm, wall.heightMm, wall.rotationRad);
+    }
   }
   for (const room of namedRooms) {
     if (room.footprint?.length) {

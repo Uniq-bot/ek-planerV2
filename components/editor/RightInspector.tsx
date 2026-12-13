@@ -34,7 +34,7 @@ export function RightInspector({ inDrawer = false }: { inDrawer?: boolean }) {
 
   if (!open) {
     return (
-      <aside className="flex h-full w-10 shrink-0 flex-col items-center border-l border-slate-200 bg-white py-2 gap-2 select-none">
+      <aside className="flex h-full w-full shrink-0 flex-col items-center border-l border-slate-200 bg-white py-2 gap-2 select-none">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -53,7 +53,7 @@ export function RightInspector({ inDrawer = false }: { inDrawer?: boolean }) {
   }
 
   return (
-    <aside className={`flex h-full min-h-0 shrink-0 flex-col bg-white select-none ${inDrawer ? "w-full" : "w-[17rem] xl:w-72"}`}>
+    <aside className="flex h-full w-full min-h-0 shrink-0 flex-col bg-white select-none">
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as "layers" | "properties" | "areas")}

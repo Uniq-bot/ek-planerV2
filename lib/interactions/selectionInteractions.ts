@@ -1,3 +1,4 @@
+import { isDistributionBoard } from "@/lib/electrical/boardCircuits";
 import { mmRound } from "@/lib/geometry/precision";
 import { nanoid } from "nanoid";
 import { isOpeningObject, type PlanObject } from "@/types/objects";
@@ -181,6 +182,9 @@ export function cloneObjectsWithOffset(
       ...o,
       id: ids.get(o.id)!,
       ...(o.type === "switch" ? { linkedLightIds: o.linkedLightIds?.flatMap((id) => ids.has(id) ? [ids.get(id)!] : []) } : {}),
+      ...(isDistributionBoard(o) ? { boardCircuits: o.boardCircuits?.map((circuit) => ({
+        ...circuit, pointIds: circuit.pointIds.flatMap((id) => ids.has(id) ? [ids.get(id)!] : []),
+      })) } : {}),
       name: suffix ? `${o.name}${suffix}` : o.name,
       x: mmRound(o.x + offsetX),
       y: mmRound(o.y + offsetY),

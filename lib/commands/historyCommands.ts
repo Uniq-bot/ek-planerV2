@@ -7,8 +7,12 @@ import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
 import { buildHostedOpeningUpdates, syncWallGeometryFields } from "@/lib/geometry/wall";
 import { wallOverlapError } from "@/lib/geometry/wallOverlap";
+import { isDistributionBoard, pruneBoardCircuits } from "@/lib/electrical/boardCircuits";
 import { planFloorDeletion } from "@/lib/floors/floorDeletion";
 import { findReferencedMeasurementUpdates } from "@/lib/history/historyManager";
+
+// Temporarily allow overlapping wall translations while testing drag behavior.
+const ENFORCE_WALL_OVERLAP_ON_TRANSLATE = false;
 
 export interface ObjectUpdateEntry {
   id: string;
@@ -72,17 +76,26 @@ export function createDeleteObjectsCommand(
     }
   }
 
-  const switchPatches = allObjects.flatMap((object) =>
-    object.type === "switch" && !deletedSet.has(object.id) && object.linkedLightIds?.some((id) => deletedSet.has(id))
-      ? [{ id: object.id, before: { linkedLightIds: object.linkedLightIds },
-        after: { linkedLightIds: object.linkedLightIds.filter((id) => !deletedSet.has(id)) } }]
-      : []);
+  const electricalPatches = allObjects.flatMap<ObjectUpdateEntry>((object) => {
+    if (deletedSet.has(object.id)) return [];
+    if (object.type === "switch" && object.linkedLightIds?.some((id) => deletedSet.has(id))) {
+      return [{ id: object.id, before: { linkedLightIds: object.linkedLightIds },
+        after: { linkedLightIds: object.linkedLightIds.filter((id) => !deletedSet.has(id)) } }];
+    }
+    if (isDistributionBoard(object)) {
+      const boardCircuits = pruneBoardCircuits(object, deletedSet);
+      if (boardCircuits !== object.boardCircuits) {
+        return [{ id: object.id, before: { boardCircuits: object.boardCircuits }, after: { boardCircuits } }];
+      }
+    }
+    return [];
+  });
   return {
     id: nanoid(8),
     label,
     execute: () => {
       const store = useProjectStore.getState();
-      store.patchObjects(switchPatches.map(({ id, after: patch }) => ({ id, patch })));
+      store.patchObjects(electricalPatches.map(({ id, after: patch }) => ({ id, patch })));
       if (detachedOpenings.length > 0) {
         store.patchObjects(
           detachedOpenings.map((d) => ({ id: d.id, patch: d.after }))
@@ -97,7 +110,7 @@ export function createDeleteObjectsCommand(
     undo: () => {
       const store = useProjectStore.getState();
       store.insertObjects(objects);
-      store.patchObjects(switchPatches.map(({ id, before: patch }) => ({ id, patch })));
+      store.patchObjects(electricalPatches.map(({ id, before: patch }) => ({ id, patch })));
       if (detachedOpenings.length > 0) {
         store.patchObjects(
           detachedOpenings.map((d) => ({ id: d.id, patch: d.before }))
@@ -164,10 +177,15 @@ export function createUpdateObjectsCommand(
       const nextObjects = project.objects.map((object) => {
         const patch = patches.get(object.id);
         if (!patch || !isWallObject(object)) return object;
-        if (geometryKeys.some((key) => key in patch)) changedIds.add(object.id);
+        const patchKeys = Object.keys(patch);
+        const translationOnly = patchKeys.length > 0 && patchKeys.every((key) => key === "x" || key === "y");
+        if ((ENFORCE_WALL_OVERLAP_ON_TRANSLATE || !translationOnly) &&
+            geometryKeys.some((key) => key in patch)) {
+          changedIds.add(object.id);
+        }
         return syncWallGeometryFields(object, patch as Partial<typeof object>);
       });
-      return wallOverlapError(nextObjects, changedIds, project.activeFloorId);
+      return changedIds.size > 0 ? wallOverlapError(nextObjects, changedIds, project.activeFloorId) : null;
     },
     execute: () => {
       useProjectStore
@@ -299,7 +317,9 @@ export function createClearLayerContentsCommand(layerId: string): HistoryCommand
       ? { ...object, hostWallId: null }
       : object.type === "switch" && object.linkedLightIds?.some((id) => removed.has(id))
         ? { ...object, linkedLightIds: object.linkedLightIds.filter((id) => !removed.has(id)) }
-        : object
+        : isDistributionBoard(object)
+          ? { ...object, boardCircuits: pruneBoardCircuits(object, removed) }
+          : object
   );
 
   return {

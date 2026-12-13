@@ -48,18 +48,22 @@ export function buildNudgeObjectUpdates(params: {
     ) {
       const hostWall = objects.find((o) => o.id === obj.hostWallId);
       if (hostWall && isWallObject(hostWall)) {
-        const match = findNearestHostWall(nextPt, [hostWall], 120);
+        const match = findNearestHostWall(nextPt, [hostWall], 120, true, obj.width);
         if (match) {
           return {
             id: obj.id,
             before: {
               x: obj.x,
               y: obj.y,
+              rotation: obj.rotation,
+              depth: obj.depth,
               offsetFromWallCenter: obj.offsetFromWallCenter,
             },
             after: {
               x: match.projected.x,
               y: match.projected.y,
+              rotation: match.rotation,
+              depth: match.wall.depth,
               offsetFromWallCenter: match.offsetFromWallCenter,
             },
           };

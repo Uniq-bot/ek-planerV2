@@ -292,6 +292,20 @@ export function createStructureBox(
   };
 }
 
+const OPENING_STAMP_DEFAULTS: Record<OpeningObject["type"], { name: string; width: number; height: number; sill: number }> = {
+  door: { name: "Door", width: 900, height: 2100, sill: 0 },
+  window: { name: "Window", width: 1200, height: 1200, sill: 900 },
+  "sliding-door": { name: "Sliding Door", width: 1800, height: 2100, sill: 0 },
+  opening: { name: "Pass-through Opening", width: 1000, height: 2100, sill: 0 },
+};
+
+export function getOpeningStampWidth(tool: ToolId, style?: OpeningStyleDefinition): number | undefined {
+  if (tool === "door" || tool === "window" || tool === "sliding-door" || tool === "opening") {
+    return style?.widthMm ?? OPENING_STAMP_DEFAULTS[tool].width;
+  }
+  return undefined;
+}
+
 export function createStampObject(
   tool: ToolId,
   point: Point2D,
@@ -327,15 +341,6 @@ export function createStampObject(
     case "window":
     case "sliding-door":
     case "opening": {
-      const defaults: Record<
-        OpeningObject["type"],
-        { name: string; width: number; height: number; sill: number }
-      > = {
-        door: { name: "Door", width: 900, height: 2100, sill: 0 },
-        window: { name: "Window", width: 1200, height: 1200, sill: 900 },
-        "sliding-door": { name: "Sliding Door", width: 1800, height: 2100, sill: 0 },
-        opening: { name: "Pass-through Opening", width: 1000, height: 2100, sill: 0 },
-      };
       const cfg = openingStyle
         ? {
             name: openingStyle.name,
@@ -343,7 +348,7 @@ export function createStampObject(
             height: openingStyle.heightMm,
             sill: openingStyle.sillMm,
           }
-        : defaults[tool];
+        : OPENING_STAMP_DEFAULTS[tool];
       const obj: OpeningObject = {
         id: nanoid(10),
         type: openingStyle?.objectType ?? tool,

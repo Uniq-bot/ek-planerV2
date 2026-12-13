@@ -129,6 +129,9 @@ function getGeometrySignature(wall: SceneWall): string {
       opening.heightMm,
       opening.sillFromWallBaseMm,
       opening.offsetFromWallCenterMm,
+      opening.styleId ?? "",
+      opening.arc?.startMm,
+      opening.arc?.endMm,
     ]),
   ].join(":");
 }

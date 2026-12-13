@@ -94,7 +94,7 @@ export function formatRulerLabel(mm: number, unit: MeasurementUnit): string {
   const rounded = Math.round(val * 1000) / 1000;
   if (rounded === 0) return "0";
   if (unit === "m") {
-    return `${Number(rounded.toFixed(2))}m`;
+    return `${Number(rounded.toFixed(3))}m`;
   }
   if (unit === "cm") {
     return `${Number(rounded.toFixed(1))}cm`;

@@ -210,6 +210,8 @@ export interface WallObject extends BasePlanObject {
   color?: string;
   /** Preserve intentionally offset ends instead of virtually joining nearby walls. */
   preciseWallEnds?: boolean;
+  /** Midpoint offset perpendicular to the wall chord (positive local Y). */
+  arcSagittaMm?: number;
   /** Start endpoint in mm, kept in sync with x, y, width, and rotation */
   startPoint?: Point2D;
   /** End endpoint in mm, kept in sync with x, y, width, and rotation */
@@ -228,6 +230,8 @@ export interface RoomObject extends BasePlanObject {
   floorRegionParentId?: string;
   /** Polygon vertices relative to the room center, in millimetres. */
   polygonPoints?: Point2D[];
+  /** Editable floor corners and arc offsets; polygonPoints stores the sampled surface. */
+  floorCurve?: { vertices: Point2D[]; edgeSagittasMm: number[] };
   /** Selected texture from the floor texture catalog. */
   floorTextureId?: string;
   fillColor: string;
@@ -419,12 +423,19 @@ export interface LandscapeObject extends BasePlanObject {
   color: string;
 }
 
+export interface BoardCircuit {
+  name: string;
+  pointIds: string[];
+}
+
 export interface ElectricalObject extends BasePlanObject {
   type: "light" | "switch" | "outlet" | "electrical-symbol";
   variant: ElectricalVariant;
   circuitLabel?: string;
   /** Same-floor fixture IDs controlled by a switch (not wire routes). */
   linkedLightIds?: string[];
+  /** Logical circuit groups for distribution boards, not physical wiring. */
+  boardCircuits?: BoardCircuit[];
   color: string;
 }
 

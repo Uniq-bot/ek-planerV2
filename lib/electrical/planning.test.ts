@@ -8,11 +8,15 @@ import { PLAN_MESH_SCALE, planToModelPosition } from "@/lib/3d/planOrientation";
 import { deriveSceneModel } from "@/lib/3d/sceneModel";
 import { createStampObject, createWallFromEndpoints } from "@/lib/geometry/objectFactory";
 import { cloneObjectsWithOffset } from "@/lib/interactions/selectionInteractions";
+import { createCircuitCourtyardHouse } from "@/lib/storage/circuitCourtyardHouse";
+import { getPlanPowerPreview, getPowerTopology, MAIN_SUPPLY_KEY, boardPowerKey, circuitPowerKey } from "./powerPreview";
 import { createBlankProject } from "@/lib/storage/sampleProject";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { useHistoryStore } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
 import type { ElectricalObject, FurnitureObject, PlanObject } from "@/types/objects";
+import { addBoardCircuit, assignBoardPoint, removeBoardCircuit } from "./boardActions";
+import { getBoardFixtureResults, isDistributionBoard, resolveBoardCircuits } from "./boardCircuits";
 import { toggleLightLink } from "./actions";
 import { electricalLinks, getElectricalPreview, isSwitchableLight, snapElectricalPoint } from "./planning";
 
@@ -127,4 +131,98 @@ test("stores a catalog variant without altering the basic electrical shortcuts",
   expect(useEditorStore.getState()).toMatchObject({ activeTool: "electrical-symbol", selectedElectricalVariant: "split-ac" });
   editor.setActiveTool("outlet");
   expect(useEditorStore.getState()).toMatchObject({ activeTool: "outlet", selectedElectricalVariant: null });
+});
+
+const board = makePoint("electrical-symbol", "board", { variant: "distribution-panel" });
+const outlet = makePoint("outlet", "outlet");
+
+test("named circuits survive serialization and are independent of switch links", () => {
+  setup([board, outlet, light, control]);
+  expect(addBoardCircuit(board.id, " Hall lighting ")).toBe(true);
+  expect(addBoardCircuit(board.id, "hall lighting")).toBe(false);
+  expect(addBoardCircuit(board.id, "Outlets")).toBe(true);
+  assignBoardPoint(board.id, light.id, "Hall lighting");
+  assignBoardPoint(board.id, outlet.id, "Outlets");
+  assignBoardPoint(board.id, control.id, "Hall lighting");
+  toggleLightLink(control.id, light.id);
+  const saved = ProjectDataSchema.parse(JSON.parse(JSON.stringify(plan()))).objects;
+  const links = resolveBoardCircuits(saved, floorId);
+  expect([...links].map(([id, link]) => [id, link.circuit])).toEqual([[light.id, "Hall lighting"], [outlet.id, "Outlets"]]);
+  expect(electricalLinks(saved, floorId).controllerByLight.get(light.id)).toBe(control.id);
+  assignBoardPoint(board.id, light.id, "Outlets");
+  expect(resolveBoardCircuits(plan().objects, floorId).get(light.id)?.circuit).toBe("Outlets");
+  useHistoryStore.getState().undo();
+  expect(resolveBoardCircuits(plan().objects, floorId).get(light.id)?.circuit).toBe("Hall lighting");
+  removeBoardCircuit(board.id, "Hall lighting");
+  expect(resolveBoardCircuits(plan().objects, floorId).has(light.id)).toBe(false);
+  expect(electricalLinks(plan().objects, floorId).controllerByLight.get(light.id)).toBe(control.id);
+  useHistoryStore.getState().undo();
+  expect(resolveBoardCircuits(plan().objects, floorId).has(light.id)).toBe(true);
+});
+
+test("loads cannot be assigned across storeys or to a second or locked board", () => {
+  const circuit = { name: "Power", pointIds: [] };
+  const upper = makePoint("outlet", "upper-outlet", { floorId: upstairs.id });
+  setup([{ ...board, boardCircuits: [circuit] },
+    { ...board, id: "another", boardCircuits: [circuit] },
+    { ...board, id: "locked", locked: true, boardCircuits: [circuit] }, outlet, upper, light]);
+  assignBoardPoint(board.id, outlet.id, circuit.name);
+  assignBoardPoint("another", outlet.id, circuit.name);
+  assignBoardPoint("locked", light.id, circuit.name);
+  assignBoardPoint(board.id, upper.id, circuit.name);
+  expect([...resolveBoardCircuits(plan().objects, floorId).keys()]).toEqual([outlet.id]);
+  expect(plan().objects[1]).toHaveProperty("boardCircuits", [circuit]);
+  expect(plan().objects[2]).toHaveProperty("boardCircuits", [circuit]);
+});
+
+test("deleting points prunes board links and undo restores them; board-only copies are unlinked", () => {
+  setup([{ ...board, boardCircuits: [{ name: "Lights", pointIds: [light.id] }] }, light]);
+  const original = plan().objects[0];
+  expect(isDistributionBoard(original)).toBe(true);
+  expect(cloneObjectsWithOffset([original])[0]).toHaveProperty("boardCircuits", [{ name: "Lights", pointIds: [] }]);
+  useHistoryStore.getState().executeCommand(createDeleteObjectsCommand([light]));
+  expect(plan().objects[0]).toHaveProperty("boardCircuits", [{ name: "Lights", pointIds: [] }]);
+  useHistoryStore.getState().undo();
+  expect(resolveBoardCircuits(plan().objects, floorId).get(light.id)?.board.id).toBe(board.id);
+});
+
+test("fixture search matches renamed lights and catalog types without including off-floor points", () => {
+  const named = { ...light, name: "Hall fixture", variant: "pendant-light" as const };
+  const tube = { ...catalogLight, name: "Kitchen worktop" };
+  const upper = { ...named, id: "upper", floorId: upstairs.id };
+  const points = [outlet, named, tube, upper, control];
+  expect(getBoardFixtureResults(points, floorId, "PENDANT hall", true).map(({ point, number }) => [point.id, number]))
+    .toEqual([[named.id, 2]]);
+  expect(getBoardFixtureResults(points, floorId, "tube worktop", true).map(({ point }) => point.id)).toEqual([tube.id]);
+  expect(getBoardFixtureResults(points, floorId, "outlet", true)).toHaveLength(0);
+  expect(getBoardFixtureResults(points, floorId, "outlet").map(({ point }) => point.id)).toEqual([outlet.id]);
+});
+
+test("circuit demo provides two boards, four circuits, and wall controls for all lights", () => {
+  const demo = ProjectDataSchema.parse(createCircuitCourtyardHouse());
+  const power = getPowerTopology(demo.objects, demo.activeFloorId);
+  expect(power.boards.map((entry) => entry.circuits.length)).toEqual([2, 2]);
+  expect(power.supplies).toHaveLength(9);
+  expect(power.links).toHaveLength(9);
+  expect(new Set(power.supplies.map((entry) => entry.pointId)))
+    .toEqual(new Set(power.links.map(({ light }) => light.id)));
+  const mainOff = getPlanPowerPreview(power, new Set(), new Set([MAIN_SUPPLY_KEY]));
+  expect(mainOff.switchedLights.size).toBe(9);
+  expect([...mainOff.switches.values()].every(Boolean)).toBe(true);
+});
+
+test("switch, circuit, board and main preview states combine without overwriting each other", () => {
+  const demo = createCircuitCourtyardHouse();
+  const unassigned = { ...light, floorId: demo.activeFloorId };
+  const power = getPowerTopology([...demo.objects, unassigned], demo.activeFloorId);
+  const switchOff = new Set(["circuit-primary-switch"]);
+  const circuitOff = circuitPowerKey("entry-db", "Hall lights");
+  const branchOff = getPlanPowerPreview(power, switchOff, new Set([circuitOff]));
+  expect([...branchOff.switchedLights].sort()).toEqual(["hall-light-east", "hall-light-west", "primary-ceiling-light"]);
+  const boardOff = getPlanPowerPreview(power, switchOff, new Set([boardPowerKey("living-db")]));
+  expect([...boardOff.switchedLights].sort()).toEqual([
+    "dining-pendant", "kitchen-task-light", "living-pendant", "living-window-light", "primary-ceiling-light",
+  ]);
+  expect(getPlanPowerPreview(power, switchOff, new Set([MAIN_SUPPLY_KEY])).switchedLights.has(unassigned.id)).toBe(false);
+  expect([...getPlanPowerPreview(power, switchOff, new Set()).switchedLights]).toEqual(["primary-ceiling-light"]);
 });

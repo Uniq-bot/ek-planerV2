@@ -773,3 +773,75 @@ describe("deriveSceneModel vertical dimensions", () => {
     expect(Math.max(...vValues)).toBeCloseTo(2.7);
   });
 });
+
+test("an existing room finish and walkthrough wall follow a new curved exterior", () => {
+  const walls = rectangleWalls();
+  const curved = walls.map((object) => object.id === "bottom" ? { ...object, arcSagittaMm: 1300 } : object);
+  const finishedRoom = room("finished", {
+    width: 3000,
+    depth: 2000,
+    polygonPoints: [{ x: -1500, y: -1000 }, { x: 1500, y: -1000 }, { x: 1500, y: 1000 }, { x: -1500, y: 1000 }],
+    floorTextureId: "oak",
+  });
+  const derive = (objects: Array<WallObject | RoomObject>) =>
+    deriveSceneModel({ objects, layers, floors, activeFloorId: "ground" });
+  const scene = derive([...curved, finishedRoom]);
+  expect(scene.diagnostics).toEqual([]);
+  expect(scene.rooms[0]).toMatchObject({ floorTextureId: "oak" });
+  expect(scene.rooms[0].footprint?.some((point) => point.y > 2150)).toBe(true);
+  const wallModel = scene.walls.find(({ id }) => id === "bottom")!;
+  expect(wallModel.curved).toBe(true);
+  expect(wallModel.renderSegments.some(({ endCenter }) => endCenter.y === 2300)).toBe(true);
+  const geometry = createWallGeometry(wallModel);
+  expect(geometry.attributes.position.array.some((value, i) => i % 3 === 2 && Math.abs(value) > 1.3)).toBe(true);
+  const before = derive(walls).loopFloors[0];
+  const after = derive(curved).loopFloors[0];
+  expect(after.id).toBe(before.id);
+  expect(after.points.some((point) => point.y > 2150)).toBe(true);
+});
+
+test("a separately drawn floor retains a custom curved texture boundary", () => {
+  const points = [
+    { x: -1500, y: -1000 }, { x: 1500, y: -1000 }, { x: 1450, y: 500 },
+    { x: 800, y: 1000 }, { x: 0, y: 1200 }, { x: -800, y: 1000 }, { x: -1450, y: 500 },
+  ];
+  const scene = deriveSceneModel({
+    objects: [room("custom-floor", { manualFloor: true, polygonPoints: points, floorTextureId: "tile" })],
+    layers, floors, activeFloorId: "ground",
+  });
+  expect(scene.rooms[0]).toMatchObject({ footprint: points, floorTextureId: "tile" });
+});
+
+test("a flush manual floor bends with walls even when automatic floor creation is off", () => {
+  const walls = rectangleWalls().map((object) => object.id === "bottom" ? { ...object, arcSagittaMm: 1000 } : object);
+  const floor = room("hand-drawn", { width: 3000, depth: 2000, manualFloor: true, floorTextureId: "tile" });
+  const derive = (objects: Array<WallObject | RoomObject>, autoWallLoopFloors: boolean) =>
+    deriveSceneModel({ objects, layers, floors: [{ ...floors[0], autoWallLoopFloors }], activeFloorId: "ground" });
+  for (const auto of [true, false]) {
+    const scene = derive([...walls, floor], auto);
+    expect(scene.diagnostics).toEqual([]);
+    expect(scene.loopFloors).toHaveLength(0);
+    expect(scene.rooms[0].floorTextureId).toBe("tile");
+    expect(scene.rooms[0].footprint?.some((point) => point.y > 1850)).toBe(true);
+  }
+  const open = derive([walls[1], floor], false);
+  expect(open.rooms[0].footprint?.some((point) => point.y >= 2000)).toBe(true);
+  const inset = derive([walls[1], { ...floor, width: 1000, depth: 1000 }], false);
+  expect(inset.rooms[0].footprint).toBeUndefined();
+});
+
+test("a rectangular finish is clipped to its bowed perimeter even where another wall crosses it", () => {
+  const walls = rectangleWalls().map((object) => object.id === "right"
+    ? { ...object, arcSagittaMm: -1000 } : object);
+  const finish = room("floor-after-curving", {
+    x: 500, width: 4000, depth: 2000, manualFloor: true, floorTextureId: "tile",
+  });
+  const crossing = { ...wall(2700), id: "neighbor-curve", x: 100, y: -1600, arcSagittaMm: 1000 };
+  const scene = deriveSceneModel({
+    objects: [...walls, crossing, finish], layers,
+    floors: [{ ...floors[0], autoWallLoopFloors: false }], activeFloorId: "ground",
+  });
+  const points = scene.rooms[0].footprint!;
+  expect(points.some((point) => point.x > 2300)).toBe(true);
+  expect(points.every((point) => point.x < 1800 || Math.abs(point.y) < 900)).toBe(true);
+});

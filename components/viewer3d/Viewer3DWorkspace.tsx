@@ -10,7 +10,7 @@ import type { ComponentRef, RefObject } from "react";
 import { Camera as CameraIcon, Check, ChevronDown, DoorOpen, Layers, Lightbulb, MoreHorizontal, PanelsTopLeft, Settings2, Moon, Save, Sofa, Sparkles, Sun, Sunrise, Tags, Trash2 } from "lucide-react";
 import { PerspectiveCamera, Vector2, Vector3 } from "three";
 import { toast } from "sonner";
-import { electricalLinks, getElectricalPreview } from "@/lib/electrical/planning";
+import { getPlanPowerPreview, getPowerTopology, MAIN_SUPPLY_KEY } from "@/lib/electrical/powerPreview";
 import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
 import { FenceProperties } from "@/components/panels/FenceProperties";
@@ -40,7 +40,8 @@ import { isPolygonContained, polygonsOverlap, rectanglePolygon } from "@/lib/geo
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
 import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
 import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
-import { syncWallGeometryFields } from "@/lib/geometry/wall";
+import { computeOpeningWorldPose, syncWallGeometryFields } from "@/lib/geometry/wall";
+import { getWallArcLength, wallArcLengthFromOffset } from "@/lib/geometry/wallArc";
 import {
   deriveSceneModel,
   type SceneBounds,
@@ -266,18 +267,22 @@ function transformIsPlaceable(
     const offset = transform.x * 1000;
     const sillHeight = transform.y * 1000 + host.elevationMm - (renderedHost?.floorSlabEmbedMm ?? 0);
     const sillFromWallBase = Math.max(0, sillHeight - host.elevationMm);
+    const wallLength = getWallArcLength(host);
+    const curved = wallLength > host.width + 1e-6;
+    const along = curved ? wallArcLengthFromOffset(host, offset) : offset;
     if (
-      width <= 0 || height <= 0 ||
-      offset - width / 2 < -host.width / 2 || offset + width / 2 > host.width / 2 ||
+      width <= 0 || height <= 0 || Math.abs(offset) > host.width / 2 + 0.001 ||
+      along - width / 2 < -wallLength / 2 - 0.001 || along + width / 2 > wallLength / 2 + 0.001 ||
       sillFromWallBase + height > host.height
     ) return false;
 
-    const nextStart = offset - width / 2;
-    const nextEnd = offset + width / 2;
+    const nextStart = along - width / 2;
+    const nextEnd = along + width / 2;
     return !objects.some((candidate) => {
       if (!isOpeningObject(candidate) || candidate.id === object.id || candidate.hostWallId !== object.hostWallId) return false;
-      const overlapsWidth = nextStart < candidate.offsetFromWallCenter + candidate.width / 2 &&
-        nextEnd > candidate.offsetFromWallCenter - candidate.width / 2;
+      const otherAlong = curved ? wallArcLengthFromOffset(host, candidate.offsetFromWallCenter) : candidate.offsetFromWallCenter;
+      const overlapsWidth = nextStart < otherAlong + candidate.width / 2 &&
+        nextEnd > otherAlong - candidate.width / 2;
       const candidateBottom = Math.max(0, candidate.sillHeight - host.elevationMm);
       const overlapsHeight = sillFromWallBase < candidateBottom + candidate.height &&
         sillFromWallBase + height > candidateBottom;
@@ -811,6 +816,8 @@ const WALL_MODE_BUTTONS: Array<{ mode: WallViewMode; label: string }> = [
   { mode: "low", label: "Low" },
 ];
 
+const EMPTY_POWER_SET: ReadonlySet<string> = new Set();
+
 export function Viewer3DWorkspace() {
   const { account, checkFileAccess } = useAccount();
   const isArchitect = account?.role === "ARCHITECT";
@@ -849,10 +856,23 @@ export function Viewer3DWorkspace() {
   const [walkInput] = useState(createWalkInput);
   const walking = walkStart !== null;
   const [powerPreview, setPowerPreview] = useState<{ projectId: string; off: ReadonlySet<string> }>();
-  const { links } = useMemo(() => electricalLinks(objects, activeFloorId), [objects, activeFloorId]);
+  const powerPreviewOpen = useEditorStore((state) => state.powerPreviewOpen);
+  const setPowerPreviewOpen = useEditorStore((state) => state.setPowerPreviewOpen);
+  const [breakerPreview, setBreakerPreview] = useState<{ projectId: string; off: ReadonlySet<string> }>();
+  const topology = useMemo(() => getPowerTopology(objects, activeFloorId), [objects, activeFloorId]);
+  const { links } = topology;
+  const breakersOff = breakerPreview?.projectId === projectId ? breakerPreview.off : EMPTY_POWER_SET;
   const { switches: electricalSwitches, switchedLights } = useMemo(() =>
-    getElectricalPreview(links, powerPreview?.projectId === projectId ? powerPreview.off : undefined),
-  [links, powerPreview, projectId]);
+    getPlanPowerPreview(topology, powerPreview?.projectId === projectId ? powerPreview.off : EMPTY_POWER_SET, breakersOff),
+  [topology, powerPreview, projectId, breakersOff]);
+  const flipBreaker = (key: string) => {
+    setBreakerPreview((previous) => {
+      const off = new Set(previous?.projectId === projectId ? previous.off : []);
+      if (off.has(key)) off.delete(key);
+      else off.add(key);
+      return { projectId, off };
+    });
+  };
   const flipSwitch = (id: string) => {
     if (!electricalSwitches.has(id)) return;
     setPowerPreview((previous) => {
@@ -1106,6 +1126,16 @@ export function Viewer3DWorkspace() {
       toast.error("Keep fence height between 0.3 and 4 m, with segments between 0.1 and 200 m.");
       setTransformRevision((revision) => revision + 1);
       return false;
+    }
+    if (isOpeningObject(object) && (patch.offsetFromWallCenter !== undefined || patch.width !== undefined)) {
+      const host = useProjectStore.getState().project.objects.find(
+        (candidate) => isWallObject(candidate) && candidate.id === object.hostWallId
+      );
+      if (host && isWallObject(host)) {
+        const pose = computeOpeningWorldPose(host, patch.offsetFromWallCenter ?? object.offsetFromWallCenter, patch.width ?? object.width);
+        patch = { ...patch, x: pose.x, y: pose.y, rotation: pose.rotation, depth: pose.depth,
+          offsetFromWallCenter: pose.clampedOffset };
+      }
     }
     const objectRecord = object as unknown as Record<string, unknown>;
     const patchRecord = patch as Record<string, unknown>;
@@ -1540,13 +1570,48 @@ export function Viewer3DWorkspace() {
             <Sun className="h-3.5 w-3.5" />Sun Study
           </button>
 
-          <DropdownMenu>
+          <DropdownMenu open={viewerReady && powerPreviewOpen} onOpenChange={setPowerPreviewOpen}>
             <DropdownMenuTrigger asChild>
               <button type="button" className="flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" /> Light switches
+                <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" /> Lights &amp; power
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" className="max-h-64 w-64 overflow-y-auto">
+            <DropdownMenuContent side="top" align="start" className="max-h-[min(60vh,26rem)] w-[min(19rem,calc(100vw-2rem))] overflow-y-auto">
+              {!studyOpen && topology.boards.length > 0 && <>
+                <div className="px-2 py-1.5 text-xs font-semibold text-slate-700">Power preview</div>
+                <DropdownMenuCheckboxItem checked={!breakersOff.has(MAIN_SUPPLY_KEY)}
+                  onCheckedChange={() => flipBreaker(MAIN_SUPPLY_KEY)} onSelect={(event) => event.preventDefault()}
+                  className="font-semibold">
+                  Main supply <span className="ml-auto text-xs font-normal text-slate-500">
+                    {topology.boards.length} {topology.boards.length === 1 ? "board" : "boards"}
+                  </span>
+                </DropdownMenuCheckboxItem>
+                <p className="px-2 py-1 text-xs text-slate-600">Turn this off to cut power to lights on every board. Turn off a board or circuit to test just that group.</p>
+                {topology.boards.map((board) => {
+                  const noSupply = breakersOff.has(MAIN_SUPPLY_KEY) || breakersOff.has(board.powerKey);
+                  return <div key={board.id}>
+                    <DropdownMenuCheckboxItem checked={!breakersOff.has(board.powerKey)}
+                      onCheckedChange={() => flipBreaker(board.powerKey)} onSelect={(event) => event.preventDefault()}
+                      className="font-medium">
+                      <span className="min-w-0 break-words">{board.name}</span>
+                      <span className="ml-auto shrink-0 text-xs font-normal text-slate-500">{noSupply ? "No power" : "Powered"}</span>
+                    </DropdownMenuCheckboxItem>
+                    {board.circuits.map((circuit) => (
+                      <DropdownMenuCheckboxItem key={circuit.powerKey} checked={!breakersOff.has(circuit.powerKey)}
+                        onCheckedChange={() => flipBreaker(circuit.powerKey)} onSelect={(event) => event.preventDefault()}
+                        aria-label={`${board.name}: ${circuit.name}`}
+                        className="ml-3">
+                        <span className="min-w-0 break-words">{circuit.name}</span>
+                        <span className="ml-auto shrink-0 text-xs text-slate-500">
+                          {circuit.lightCount} {circuit.lightCount === 1 ? "light" : "lights"}
+                        </span>
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </div>;
+                })}
+                <DropdownMenuSeparator />
+              </>}
+              {!studyOpen && <div className="px-2 py-1.5 text-xs font-semibold text-slate-700">Wall switches</div>}
               {studyOpen ? (
                 <p className="p-2 text-xs text-slate-600">Exit Sun Study to preview artificial lights.</p>
               ) : visibleSwitches.length === 0 ? (

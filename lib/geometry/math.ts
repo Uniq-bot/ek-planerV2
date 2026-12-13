@@ -1,3 +1,4 @@
+import { getWallArcPoints } from "./wallArc";
 // lib/geometry/math.ts
 import { GEOM_EPS } from "./precision";
 import type { Point2D, PlanObject } from "@/types/objects";
@@ -75,6 +76,18 @@ export function polygonCentroid(pts: Point2D[]): Point2D {
 }
 export interface BoundingBox { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number; centerX: number; centerY: number; }
 export function getObjectCorners(obj: PlanObject): Point2D[] {
+  if (obj.type === "wall" && obj.arcSagittaMm) {
+    const path = getWallArcPoints(obj);
+    return path.flatMap((point, index) => {
+      const a = path[Math.max(0, index - 1)], b = path[Math.min(path.length - 1, index + 1)];
+      const span = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+      const dx = (a.y - b.y) / span * obj.depth / 2, dy = (b.x - a.x) / span * obj.depth / 2;
+      return [{ x: point.x + dx, y: point.y + dy }, { x: point.x - dx, y: point.y - dy }];
+    });
+  }
+  if (obj.type === "room" && obj.polygonPoints?.length) {
+    return obj.polygonPoints.map((pt) => rotatePoint({ x: obj.x + pt.x, y: obj.y + pt.y }, obj.rotation, obj));
+  }
   if (obj.type === "fence") {
     return obj.path.map(pt => rotatePoint({ x: obj.x + pt.x * obj.width * (obj.flippedX ? -1 : 1), y: obj.y + pt.y * obj.depth * (obj.flippedY ? -1 : 1) }, obj.rotation, obj));
   }

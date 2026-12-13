@@ -7,16 +7,16 @@ export const isWallElectricalTool = (tool: string) =>
   tool === "switch" || tool === "outlet" || tool === "electrical-symbol";
 
 export function snapElectricalPoint(point: Point2D, objects: PlanObject[], scale: number) {
-  const host = findNearestHostWall(point, objects, Math.min(400, 16 / scale));
+  const host = findNearestHostWall(point, objects, Math.min(400, 16 / scale), true);
   if (!host) return null;
-  const yaw = host.wall.rotation * Math.PI / 180;
+  const yaw = host.rotation * Math.PI / 180;
   const normal = { x: -Math.sin(yaw), y: Math.cos(yaw) };
   const side = (point.x - host.projected.x) * normal.x + (point.y - host.projected.y) * normal.y < 0 ? -1 : 1;
   const offset = side * (host.wall.depth / 2 + 14);
   return {
     x: mmRound(host.projected.x + normal.x * offset),
     y: mmRound(host.projected.y + normal.y * offset),
-    rotation: (host.wall.rotation + (side === 1 ? 0 : 180)) % 360,
+    rotation: (host.rotation + (side === 1 ? 0 : 180)) % 360,
   };
 }
 

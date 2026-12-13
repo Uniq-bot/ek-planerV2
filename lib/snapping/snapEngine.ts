@@ -23,6 +23,7 @@ export interface SnapResult {
   kinds: SnapKind[];
   guides: SnapGuide[];
   endpointHighlight?: Point2D;
+  openingTooWide?: boolean;
   hostWall?: {
     wall: WallObject;
     offsetFromWallCenter: number;
@@ -39,6 +40,7 @@ export interface SnapOptions {
   gridSizeMm?: number;
   excludeIds?: Set<string>;
   preferWallHosting?: boolean;
+  openingWidthMm?: number;
   extraPoints?: Point2D[];
   /** Target real wall corners with a screen-sized hit area while drawing walls. */
   wallEndpointCapture?: boolean;
@@ -53,6 +55,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
     gridSizeMm = settings.gridSizeMm,
     excludeIds,
     preferWallHosting = false,
+    openingWidthMm,
     extraPoints = [],
     wallEndpointCapture = false,
   } = options;
@@ -70,11 +73,8 @@ export function computeSnap(options: SnapOptions): SnapResult {
 
   // 1. Wall hosting snap (for doors, windows, openings)
   if (preferWallHosting && settings.snapWall) {
-    const hostMatch = findNearestHostWall(
-      rawPoint,
-      activeObjects,
-      Math.max(toleranceMm * 2.2, 260)
-    );
+    const captureMm = Math.max(toleranceMm * 2.2, 260);
+    const hostMatch = findNearestHostWall(rawPoint, activeObjects, captureMm, true, openingWidthMm);
     if (hostMatch) {
       return {
         point: hostMatch.projected,
@@ -84,10 +84,13 @@ export function computeSnap(options: SnapOptions): SnapResult {
         hostWall: {
           wall: hostMatch.wall,
           offsetFromWallCenter: hostMatch.offsetFromWallCenter,
-          rotation: hostMatch.wall.rotation,
+          rotation: hostMatch.rotation,
           depth: hostMatch.wall.depth,
         },
       };
+    }
+    if (openingWidthMm !== undefined && findNearestHostWall(rawPoint, activeObjects, captureMm)) {
+      return { point: rawPoint, snapped: false, kinds: [], guides: [], openingTooWide: true };
     }
   }
 
@@ -137,7 +140,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
 
   // 3. Wall centerline snapping (when drawing walls/lines/dimensions near existing wall)
   if (settings.snapWall && !preferWallHosting) {
-    const wallMatch = findNearestHostWall(rawPoint, activeObjects, toleranceMm * 0.75);
+    const wallMatch = findNearestHostWall(rawPoint, activeObjects, toleranceMm * 0.75, true);
     if (wallMatch && wallMatch.distance <= toleranceMm) {
       return {
         point: wallMatch.projected,

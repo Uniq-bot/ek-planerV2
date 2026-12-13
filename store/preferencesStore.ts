@@ -5,6 +5,8 @@ export type WheelBehavior = "zoom" | "pan";
 
 export interface InteractionPreferences {
   wheelBehavior: WheelBehavior;
+  leftPanelWidth: number | null;
+  rightPanelWidth: number | null;
   zoomSensitivity: number;
   snapTolerancePx: number;
   defaultUnit: MeasurementUnit;
@@ -25,6 +27,8 @@ const PREFS_STORAGE_KEY = "ek-planner:preferences:v1";
 
 export const DEFAULT_INTERACTION_PREFERENCES: InteractionPreferences = {
   wheelBehavior: "zoom",
+  leftPanelWidth: null,
+  rightPanelWidth: null,
   zoomSensitivity: 1,
   snapTolerancePx: 4,
   defaultUnit: "m",

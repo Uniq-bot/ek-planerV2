@@ -1,7 +1,7 @@
 "use client";
 
 import { Circle, Group, Layer, Line, Rect, Text } from "react-konva";
-import type { FurnitureObject, Point2D } from "@/types/objects";
+import type { FurnitureObject, Point2D, WallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import type { ToolId } from "@/types/tools";
 import type { StairPlacementPreview } from "@/lib/floors/stairPlacement";
@@ -11,6 +11,8 @@ import {
   polygonAreaMm2,
   polylineLengthMm,
 } from "@/lib/geometry/math";
+import { getWallEndpoints } from "@/lib/geometry/wall";
+import { getOpeningStampWidth } from "@/lib/geometry/objectFactory";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
 import { formatArea, formatLength } from "@/lib/measurements/units";
@@ -20,6 +22,7 @@ export interface DrawingDraftState {
   tool: ToolId;
   points: Point2D[];
   currentPoint: Point2D | null;
+  openingWidthMm?: number;
   hostPreview?: {
     x: number;
     y: number;
@@ -31,6 +34,7 @@ export interface DrawingDraftState {
 
 interface DrawingPreviewLayerProps {
   draft: DrawingDraftState | null;
+  wallDraftFragments?: WallObject[];
   zoom: number;
   settings: ProjectSettings;
   furniturePreview: FurnitureObject | null;
@@ -39,6 +43,7 @@ interface DrawingPreviewLayerProps {
 
 export function DrawingPreviewLayer({
   draft,
+  wallDraftFragments,
   zoom,
   settings,
   furniturePreview,
@@ -95,14 +100,8 @@ export function DrawingPreviewLayer({
       );
     }
 
-    const isOpening =
-      draft.tool === "door" ||
-      draft.tool === "window" ||
-      draft.tool === "sliding-door" ||
-      draft.tool === "opening";
-
-    if (isOpening) {
-      const w = draft.tool === "sliding-door" ? 1800 : draft.tool === "window" ? 1200 : 900;
+    const w = draft.openingWidthMm ?? getOpeningStampWidth(draft.tool);
+    if (w !== undefined) {
       const d = draft.hostPreview?.depth ?? settings.defaultWallThicknessMm;
       const rot = draft.hostPreview?.rotation ?? 0;
       const pos = draft.hostPreview ?? cur;
@@ -193,26 +192,33 @@ export function DrawingPreviewLayer({
     const baseLabel = draft.typedDimension
       ? `${draft.typedDimension} ${settings.unit} (Enter)`
       : formatLength(len, settings.unit);
-    const label = isClosingLoop ? `Close loop · ${baseLabel}` : baseLabel;
+    const lenAdded = wallDraftFragments?.reduce((sum, wall) => sum + wall.width, 0);
+    const label = lenAdded === 0 ? "Already covered"
+      : isClosingLoop ? `Close loop · ${baseLabel}`
+      : lenAdded !== undefined && lenAdded < len - 1 ? `Add ${formatLength(lenAdded, settings.unit)}`
+      : baseLabel;
+    const draftSegments = wallDraftFragments?.map((wall) => getWallEndpoints(wall)) ?? [{ start, end }];
     const badgeW = Math.max(fontSize * 6.5, label.length * fontSize * 0.62);
 
     return (
       <Layer listening={false}>
+        {draftSegments.map(({ start: a, end: b }, index) => <Group key={index}>
         <Line
-          points={[start.x, start.y, end.x, end.y]}
+          points={[a.x, a.y, b.x, b.y]}
           stroke={isClosingLoop ? "#059669" : "#2563EB"}
           strokeWidth={
             draft.tool === "wall" ? settings.defaultWallThicknessMm : sw * 1.4
           }
           opacity={draft.tool === "wall" ? 0.38 : 0.9}
-          lineCap="square"
+          lineCap={draft.tool === "wall" ? "butt" : "square"}
         />
         <Line
-          points={[start.x, start.y, end.x, end.y]}
+          points={[a.x, a.y, b.x, b.y]}
           stroke={isClosingLoop ? "#047857" : "#1D4ED8"}
           strokeWidth={sw}
           dash={[5 / scale, 4 / scale]}
         />
+        </Group>)}
         {draft.tool === "wall" && draft.points.length >= 2 && (
           <Circle
             x={loopOrigin.x}

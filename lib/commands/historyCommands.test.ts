@@ -85,22 +85,33 @@ describe("height history commands", () => {
     expect(useHistoryStore.getState().past).toHaveLength(0);
   });
 
-  test("wall moves are validated, while crossings and undo/redo remain available", () => {
+  test("ordinary wall moves can temporarily overlap and still undo/redo", () => {
     const second = { ...testWall, id: "second", y: 1000 };
     useHistoryStore.getState().executeCommand(createAddObjectsCommand([second]));
     useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([
       { id: second.id, before: { y: 1000 }, after: { y: 0 } },
     ]));
-    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.y).toBe(1000);
-    expect(useHistoryStore.getState().past).toHaveLength(1);
-    useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([
-      { id: second.id, before: { y: 1000, rotation: 0 }, after: { y: 0, rotation: 90 } },
-    ]));
-    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.rotation).toBe(90);
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.y).toBe(0);
+    expect(useHistoryStore.getState().past).toHaveLength(2);
     useHistoryStore.getState().undo();
     expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.y).toBe(1000);
     useHistoryStore.getState().redo();
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.y).toBe(0);
+  });
+
+  test("wall shape edits still reject overlaps and allow crossings", () => {
+    const second = { ...testWall, id: "second", x: 2000, y: 0, width: 1000 };
+    useHistoryStore.getState().executeCommand(createAddObjectsCommand([second]));
+    useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([
+      { id: second.id, before: { width: 1000 }, after: { width: 2400 } },
+    ]));
+    expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.width).toBe(1000);
+    expect(useHistoryStore.getState().past).toHaveLength(1);
+    useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([
+      { id: second.id, before: { x: 2000, rotation: 0 }, after: { x: 0, rotation: 90 } },
+    ]));
     expect(useProjectStore.getState().project.objects.find((object) => object.id === second.id)?.rotation).toBe(90);
+    expect(useHistoryStore.getState().past).toHaveLength(2);
   });
 
   test("explicit 3D deletion removes only its target, supports undo/redo and skips locked objects", () => {

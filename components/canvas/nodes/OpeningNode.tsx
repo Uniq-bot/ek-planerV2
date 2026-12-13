@@ -1,11 +1,13 @@
 "use client";
 
 import { Arc, Circle, Group, Line, Rect } from "react-konva";
-import type { OpeningObject } from "@/types/objects";
+import { openingArcPlan } from "@/lib/geometry/openingArcPlan";
+import type { OpeningObject, WallObject, Point2D } from "@/types/objects";
 import { getOpeningStyleById } from "@/lib/openings/styles";
 
 interface OpeningNodeProps {
   obj: OpeningObject;
+  hostWall?: WallObject;
   scale: number;
   canvasBackground: string;
   isSelected: boolean;
@@ -13,6 +15,7 @@ interface OpeningNodeProps {
 
 export function OpeningNode({
   obj,
+  hostWall,
   scale,
   canvasBackground,
   isSelected,
@@ -24,29 +27,33 @@ export function OpeningNode({
   const thinW = 1 / scale;
   const style = getOpeningStyleById(obj.styleId);
 
-  // Mask cut into host wall
-  const maskFill = canvasBackground;
+  const curved = hostWall?.arcSagittaMm ? hostWall : undefined;
+  const maskArc = curved && openingArcPlan(obj, curved, 4 / scale);
+  const frameArc = curved && openingArcPlan(obj, curved);
+  const flatten = (points: Point2D[]) => points.flatMap((point) => [point.x, point.y]);
+  const band = (cut: { left: Point2D[]; right: Point2D[] }) => flatten([...cut.left, ...cut.right.toReversed()]);
+  const cutMask = maskArc
+    ? <Line points={band(maskArc)} closed fill={canvasBackground} />
+    : <Rect x={-halfW} y={-halfD - 4 / scale} width={obj.width} height={obj.depth + 8 / scale} fill={canvasBackground} />;
+  const jambStart = frameArc ? flatten([frameArc.left[0], frameArc.right[0]]) : [-halfW, -halfD, -halfW, halfD];
+  const jambEnd = frameArc ? flatten([frameArc.left.at(-1)!, frameArc.right.at(-1)!]) : [halfW, -halfD, halfW, halfD];
 
   if (obj.type === "window") {
     return (
       <Group>
-        <Rect
-          x={-halfW}
-          y={-halfD - 4 / scale}
-          width={obj.width}
-          height={obj.depth + 8 / scale}
-          fill={maskFill}
-        />
-        {style?.visual === "round" ? (
+        {cutMask}
+        {frameArc ? (
+          <Line points={band(frameArc)} closed fill="#E0F2FE" stroke={strokeMain} strokeWidth={strokeW} />
+        ) : style?.visual === "round" ? (
           <Circle x={0} y={0} radius={Math.min(obj.width, obj.depth) * 0.48} fill="#E0F2FE" stroke={strokeMain} strokeWidth={strokeW} />
         ) : (
           <Rect x={-halfW} y={-halfD} width={obj.width} height={obj.depth} fill="#E0F2FE" stroke={strokeMain} strokeWidth={strokeW} />
         )}
-        {Array.from({ length: Math.max(0, (style?.gridColumns ?? 2) - 1) }, (_, index) => {
+        {!frameArc && Array.from({ length: Math.max(0, (style?.gridColumns ?? 2) - 1) }, (_, index) => {
           const x = -halfW + obj.width * ((index + 1) / (style?.gridColumns ?? 2));
           return <Line key={`v-${index}`} points={[x, -halfD, x, halfD]} stroke={isSelected ? "#2563EB" : "#0284C7"} strokeWidth={thinW} />;
         })}
-        {Array.from({ length: Math.max(0, (style?.gridRows ?? 2) - 1) }, (_, index) => {
+        {!frameArc && Array.from({ length: Math.max(0, (style?.gridRows ?? 2) - 1) }, (_, index) => {
           const y = -halfD + obj.depth * ((index + 1) / (style?.gridRows ?? 2));
           return <Line key={`h-${index}`} points={[-halfW, y, halfW, y]} stroke={isSelected ? "#2563EB" : "#0284C7"} strokeWidth={thinW} />;
         })}
@@ -58,16 +65,10 @@ export function OpeningNode({
     const panelW = obj.width * 0.54;
     return (
       <Group>
-        <Rect
-          x={-halfW}
-          y={-halfD - 4 / scale}
-          width={obj.width}
-          height={obj.depth + 8 / scale}
-          fill={maskFill}
-        />
+        {cutMask}
         {/* Jamb end caps */}
-        <Line points={[-halfW, -halfD, -halfW, halfD]} stroke={strokeMain} strokeWidth={strokeW} />
-        <Line points={[halfW, -halfD, halfW, halfD]} stroke={strokeMain} strokeWidth={strokeW} />
+        <Line points={jambStart} stroke={strokeMain} strokeWidth={strokeW} />
+        <Line points={jambEnd} stroke={strokeMain} strokeWidth={strokeW} />
         {/* Overlapping sliding leaves */}
         <Rect
           x={-halfW}
@@ -94,27 +95,21 @@ export function OpeningNode({
   if (obj.type === "opening") {
     return (
       <Group>
-        <Rect
-          x={-halfW}
-          y={-halfD - 4 / scale}
-          width={obj.width}
-          height={obj.depth + 8 / scale}
-          fill={maskFill}
-        />
+        {cutMask}
         <Line
-          points={[-halfW, -halfD, halfW, -halfD]}
+          points={frameArc ? flatten(frameArc.left) : [-halfW, -halfD, halfW, -halfD]}
           stroke={strokeMain}
           strokeWidth={thinW}
           dash={[4 / scale, 4 / scale]}
         />
         <Line
-          points={[-halfW, halfD, halfW, halfD]}
+          points={frameArc ? flatten(frameArc.right) : [-halfW, halfD, halfW, halfD]}
           stroke={strokeMain}
           strokeWidth={thinW}
           dash={[4 / scale, 4 / scale]}
         />
-        <Line points={[-halfW, -halfD, -halfW, halfD]} stroke={strokeMain} strokeWidth={strokeW} />
-        <Line points={[halfW, -halfD, halfW, halfD]} stroke={strokeMain} strokeWidth={strokeW} />
+        <Line points={jambStart} stroke={strokeMain} strokeWidth={strokeW} />
+        <Line points={jambEnd} stroke={strokeMain} strokeWidth={strokeW} />
       </Group>
     );
   }
@@ -124,8 +119,10 @@ export function OpeningNode({
   const isRightHinge = swing === "right-in" || swing === "right-out";
   const isOutward = swing === "left-out" || swing === "right-out";
 
-  const hingeX = isRightHinge ? halfW : -halfW;
-  const hingeY = isOutward ? -halfD : halfD;
+  const hingeSide = frameArc && (isOutward ? frameArc.left : frameArc.right);
+  const arcHinge = hingeSide && (isRightHinge ? hingeSide.at(-1) : hingeSide[0]);
+  const hingeX = arcHinge ? arcHinge.x : isRightHinge ? halfW : -halfW;
+  const hingeY = arcHinge ? arcHinge.y : isOutward ? -halfD : halfD;
   const leafTipY = isOutward ? hingeY - obj.width : hingeY + obj.width;
 
   // Compute Konva Arc rotation + angle so arc sweeps cleanly between closed wall edge and open leaf
@@ -147,13 +144,7 @@ export function OpeningNode({
   return (
     <Group>
       {/* Wall cut mask */}
-      <Rect
-        x={-halfW}
-        y={-halfD - 4 / scale}
-        width={obj.width}
-        height={obj.depth + 8 / scale}
-        fill={maskFill}
-      />
+      {cutMask}
       {/* Invisible hit region spanning swing zone */}
       <Rect
         x={-halfW}
@@ -163,8 +154,8 @@ export function OpeningNode({
         fill="transparent"
       />
       {/* Jambs */}
-      <Line points={[-halfW, -halfD, -halfW, halfD]} stroke={strokeMain} strokeWidth={strokeW} />
-      <Line points={[halfW, -halfD, halfW, halfD]} stroke={strokeMain} strokeWidth={strokeW} />
+      <Line points={jambStart} stroke={strokeMain} strokeWidth={strokeW} />
+      <Line points={jambEnd} stroke={strokeMain} strokeWidth={strokeW} />
       {style?.visual.startsWith("panels-") && Array.from({ length: Number(style.visual.slice(-1)) / 2 }, (_, index) => {
         const count = Number(style.visual.slice(-1)) / 2;
         const panelHeight = obj.depth * 0.65 / count;

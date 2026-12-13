@@ -8,6 +8,7 @@ import type {
   WallRenderGeometry,
   WallSubSegmentGeometry,
 } from "@/lib/geometry/wallJoins";
+import { getWallArcLength } from "@/lib/geometry/wallArc";
 import { formatLength } from "@/lib/measurements/units";
 
 const MATERIAL_STYLES: Record<
@@ -110,8 +111,17 @@ export function WallNode({
         );
       })}
 
-      {/* 2. Render crisp outer/inner borders (never across connected T/X internal seams unless selected) */}
+      {/* 2. Render crisp outer/inner borders (never across the end of a connected wall) */}
       {segments.map((seg) => {
+        if (seg.outlineEdges) {
+          return <Group key={`edge-${seg.subId}`} listening={false}>
+            {seg.outlineEdges.map(([a, b], index) => {
+              const start = worldToLocalWall(a, obj), end = worldToLocalWall(b, obj);
+              return <Line key={index} points={[start.x, start.y, end.x, end.y]}
+                stroke={strokeColor} strokeWidth={strokeW} lineCap="round" />;
+            })}
+          </Group>;
+        }
         const localCorners = isLocalFallback
           ? seg.polyPoints
           : seg.polyPoints.map((pt) => worldToLocalWall(pt, obj));
@@ -131,7 +141,7 @@ export function WallNode({
               strokeWidth={strokeW}
               lineCap="round"
             />
-            {(!seg.startConnected || isSelected) && (
+            {(!seg.startConnected) && (
               <Line
                 points={[sR.x, sR.y, sL.x, sL.y]}
                 stroke={strokeColor}
@@ -139,7 +149,7 @@ export function WallNode({
                 lineCap="round"
               />
             )}
-            {(!seg.endConnected || isSelected) && (
+            {(!seg.endConnected) && (
               <Line
                 points={[eL.x, eL.y, eR.x, eR.y]}
                 stroke={strokeColor}
@@ -157,7 +167,7 @@ export function WallNode({
             x={-halfW}
             width={obj.width}
             align="center"
-            text={formatLength(obj.width, unit)}
+            text={formatLength(getWallArcLength(obj), unit)}
             fontSize={fontSize}
             fontStyle="600"
             fill="#1D4ED8"

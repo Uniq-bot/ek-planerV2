@@ -25,6 +25,7 @@ import {
 } from "@/types/objects";
 import type { MeasurementUnit } from "@/types/project";
 import { mmToUnit, unitToMm } from "@/lib/measurements/units";
+import { getWallArcLength } from "@/lib/geometry/wallArc";
 import { computeOpeningWorldPose } from "@/lib/geometry/wall";
 import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
 import { doorStyles, getOpeningStyleById, windowStyles } from "@/lib/openings/styles";
@@ -38,11 +39,14 @@ import {
   createUpdateFloorCommand,
   createUpdateObjectsCommand,
 } from "@/lib/commands/historyCommands";
+import { splitExistingWallAtJunctions } from "@/lib/commands/wallJunctionCommand";
 import { Button } from "@/components/ui/button";
 import { BulkWallProperties } from "@/components/panels/BulkWallProperties";
 import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
 import { ExteriorProperties } from "./ExteriorProperties";
 import { SwitchLinks } from "./SwitchLinks";
+import { BoardCircuits } from "./BoardCircuits";
+import { isDistributionBoard } from "@/lib/electrical/boardCircuits";
 import { FenceProperties } from "./FenceProperties";
 import { FloorTexturePicker } from "@/components/panels/FloorTexturePicker";
 import { StairDesignerDialog } from "@/components/tools/StairDesignerDialog";
@@ -390,7 +394,8 @@ function CanvasSettingsPanel() {
           label="Grid Spacing"
           valueMm={settings.gridSizeMm}
           unit={settings.unit}
-          minMm={50}
+          minMm={1}
+          stepInput={mmToUnit(1, settings.unit)}
           onCommitMm={(mm) => updateSettings({ gridSizeMm: mm })}
         />
 
@@ -786,14 +791,29 @@ export function PropertiesPanel() {
       {isWallObject(obj) && (
         <div className="space-y-3 border-t border-slate-100 pt-4">
           <AutoWallLoopFloors floorId={obj.floorId ?? project.activeFloorId} />
+          <Button type="button" variant="outline" size="sm" className="w-full"
+            disabled={obj.locked || project.layers.some((layer) => layer.id === obj.layerId && layer.locked)}
+            onClick={() => {
+              const command = splitExistingWallAtJunctions(obj.id);
+              if (command) useHistoryStore.getState().executeCommand(command);
+              else toast.info("No editable intersections to split here. Locked walls and openings are protected.");
+            }}>
+            Split at intersections
+          </Button>
           <div className="flex min-h-7 items-center justify-between gap-2">
             <Label htmlFor="preserve-wall-ends">Keep exact endpoints</Label>
             <Switch id="preserve-wall-ends" disabled={obj.locked} checked={obj.preciseWallEnds === true}
               onCheckedChange={(preciseWallEnds) => commitPatch({ preciseWallEnds })} />
           </div>
+          {obj.arcSagittaMm ? (
+            <p className="flex items-center justify-between rounded bg-slate-50 px-2 py-1 text-xs text-slate-700">
+              <span>Length along curve</span>
+              <span className="font-mono">{Number(mmToUnit(Math.round(getWallArcLength(obj)), unit).toFixed(3))} {unit}</span>
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
-              label="Length"
+              label={obj.arcSagittaMm ? "Chord length" : "Length"}
               valueMm={obj.width}
               unit={unit}
               minMm={50}
@@ -1212,6 +1232,7 @@ export function PropertiesPanel() {
               if (!obj.locked && !project.layers.find((layer) => layer.id === obj.layerId)?.locked) commitPatch({ elevationMm });
             }} />
           {obj.type === "switch" && <SwitchLinks control={obj} project={project} />}
+          {isDistributionBoard(obj) && <BoardCircuits key={obj.id} board={obj} project={project} />}
         </div>
       )}
       {/* Generic fallback dimensions for Structure, Measurement, Landscape, Electrical, Text */}

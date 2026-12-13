@@ -9,6 +9,7 @@ import {
   isElectricalObject,
   isFurnitureObject,
   isLandscapeObject,
+  isOpeningObject,
   isWallObject,
   type FurnitureObject,
   type PlanObject,
@@ -39,13 +40,18 @@ import {
   createFloorSurface,
   createRoomWithWalls,
   createStampObject,
+  getOpeningStampWidth,
   createStructureBox,
   createStructureTwoPoint,
   createWallFromEndpoints,
 } from "@/lib/geometry/objectFactory";
+import { getWallEndpoints } from "@/lib/geometry/wall";
+import { trimDrawnWallOverlaps } from "@/lib/geometry/wallOverlap";
 import { unitToMm } from "@/lib/measurements/units";
 import { isPolygonContained, isSimplePolygon, pointInPolygon, polygonsOverlap, roomFootprint } from "@/lib/geometry/floorOpening";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
+import { validateFloorCurveLayout, worldPointToRoom } from "@/lib/geometry/floorCurve";
+import { assignWallLoopFootprints, followCurvedFloorEdges, recoverCurvedRoomPerimeter } from "@/lib/geometry/roomWallLoops";
 import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
 import { getOpeningStyleById } from "@/lib/openings/styles";
 import { computeSnap } from "@/lib/snapping/snapEngine";
@@ -59,7 +65,9 @@ import { deriveSceneModel } from "@/lib/3d/sceneModel";
 import { applyElectricalCatalogItem, getElectricalCatalogItem } from "@/lib/electrical/catalog";
 import { electricalLinks, isWallElectricalTool, isSwitchableLight, snapElectricalPoint } from "@/lib/electrical/planning";
 import { toggleLightLink } from "@/lib/electrical/actions";
+import { resolveBoardCircuits } from "@/lib/electrical/boardCircuits";
 import { createAddObjectsCommand } from "@/lib/commands/historyCommands";
+import { withWallJunctionSplits } from "@/lib/commands/wallJunctionCommand";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
@@ -71,6 +79,7 @@ import { getStairOpeningsForPlan } from "@/lib/floors/stairOpenings";
 import { StairOpeningsLayer } from "./StairOpeningsLayer";
 import { PlanObjectNode } from "./nodes/PlanObjectNode";
 import { RoomLabel } from "./nodes/AnnotationAndEnvNode";
+import { CanvasScaleBar } from "./CanvasScaleBar";
 import { CanvasGuidance } from "./CanvasGuidance";
 import { StairPlacementNotice } from "./StairPlacementNotice";
 import { SelectionLayer, type MarqueeRect } from "./SelectionLayer";
@@ -187,17 +196,15 @@ export function DrawingCanvas() {
     startScreen: Point2D;
     startPan: Point2D;
   } | null>(null);
-  const altZoomDragRef = useRef<{
-    anchorScreen: Point2D;
-    startScreenY: number;
-    startZoom: number;
-    startPan: Point2D;
-  } | null>(null);
   const marqueeStartRef = useRef<Point2D | null>(null);
   const initialFitDoneRef = useRef(false);
 
+  const [objectDragPreview, setObjectDragPreview] = useState<{ id: string; patches: Map<string, Partial<PlanObject>> } | null>(null);
+  const [wallMergePreview, setWallMergePreview] = useState<WallObject | null>(null);
   const [draft, setDraft] = useState<DrawingDraftState | null>(null);
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const [curvePreview, setCurvePreview] = useState<RoomObject | WallObject | null>(null);
+  const [cornerPreview, setCornerPreview] = useState<{ wallId: string; patches: Map<string, Partial<PlanObject>> } | null>(null);
   const [stairPreview, setStairPreview] = useState<StairPlacementPreview | null>(null);
 
   const project = useProjectStore((s) => s.project);
@@ -214,7 +221,6 @@ export function DrawingCanvas() {
   const freePlacement = useEditorStore((s) => s.freePlacement);
   const isAltPressed = useEditorStore((s) => s.isAltPressed);
   const isPanning = useEditorStore((s) => s.isPanning);
-  const isAltZooming = useEditorStore((s) => s.isAltZooming);
   const selectedFurnitureAssetId = useEditorStore((s) => s.selectedFurnitureAssetId);
   const stairPlacementConfig = useEditorStore((s) => s.stairPlacementConfig);
 
@@ -274,6 +280,22 @@ export function DrawingCanvas() {
   }, [hydrated, viewportSize.width, viewportSize.height]);
 
   const activeDraft = draft?.tool === activeTool ? draft : null;
+  const commitDrawnSegment = useCallback((object: PlanObject, action: "Draw" | "Add") => {
+    const current = useProjectStore.getState().project;
+    const objects = isWallObject(object)
+      ? trimDrawnWallOverlaps(object, current.objects, current.activeFloorId)
+      : [object];
+    if (!objects.length) {
+      toast.info("That span is already covered by a wall.");
+      return true;
+    }
+    const command = createAddObjectsCommand(objects, `${action} ${object.name}`);
+    useHistoryStore.getState().executeCommand(isWallObject(object)
+      ? withWallJunctionSplits(command, objects.map(({ id }) => id))
+      : command);
+    return useProjectStore.getState().project.objects.some((candidate) => candidate.id === objects[0].id);
+  }, []);
+
   const autoWallLoopFloors = project.floors.find((floor) => floor.id === project.activeFloorId)?.autoWallLoopFloors !== false;
   const preciseWallEnds = !project.settings.snapEnabled || !project.settings.snapEndpoint;
   const activeMarquee = activeTool === "select" ? marquee : null;
@@ -427,11 +449,7 @@ export function DrawingCanvas() {
             }
 
             if (created) {
-              useHistoryStore
-                .getState()
-                .executeCommand(
-                  createAddObjectsCommand([created], `Draw ${created.name}`)
-                );
+              if (!commitDrawnSegment(created, "Draw")) return;
               if (activeDraft.tool === "wall") {
                 const isClosing =
                   activeDraft.points.length >= 3 &&
@@ -488,6 +506,7 @@ export function DrawingCanvas() {
     activeDraft,
     activeTool,
     autoWallLoopFloors,
+    commitDrawnSegment,
     finishPolylineDraft,
     preciseWallEnds,
     project.settings,
@@ -536,6 +555,8 @@ export function DrawingCanvas() {
       !object.locked && !layerMap.get(object.layerId)?.locked);
   const { links, controllerByLight } = useMemo(() => electricalLinks(project.objects, project.activeFloorId),
     [project.objects, project.activeFloorId]);
+  const boardLinks = useMemo(() => [...resolveBoardCircuits(project.objects, project.activeFloorId).values()],
+    [project.objects, project.activeFloorId]);
   const visibleIds = useMemo(() => new Set(visibleObjects.map(({ id }) => id)), [visibleObjects]);
   const linkCandidates = linking ? visibleObjects.filter((object) =>
     isSwitchableLight(object) && (!controllerByLight.has(object.id) || controllerByLight.get(object.id) === linkSwitchId)
@@ -574,20 +595,70 @@ export function DrawingCanvas() {
     return visibleObjects.filter((o) => sel.has(o.id));
   }, [visibleObjects, selectedIds]);
 
-  const visibleWalls = useMemo(
-    () => visibleObjects.filter(isWallObject),
-    [visibleObjects]
+  const visibleWalls = useMemo(() => visibleObjects.filter(isWallObject), [visibleObjects]);
+  const visibleRooms = useMemo(() => visibleObjects.filter(isRoomObject), [visibleObjects]);
+  const activeCurvePreview = activeTool === "select" && curvePreview &&
+    selectedObjects.length === 1 && selectedObjects[0].id === curvePreview.id
+    ? curvePreview : null;
+  const activeCornerPatches = activeTool === "select" && selectedObjects.length === 1 &&
+    selectedObjects[0].id === cornerPreview?.wallId ? cornerPreview?.patches : undefined;
+  const movePreviewPatches = activeTool === "select" && objectDragPreview &&
+    selectedObjects.some(({ id }) => id === objectDragPreview.id) ? objectDragPreview.patches : undefined;
+  const drawnObjectsById = useMemo(() => {
+    const map = new Map<string, PlanObject>();
+    if (activeCornerPatches || movePreviewPatches) {
+      for (const obj of visibleObjects) {
+        const patch = activeCornerPatches?.get(obj.id) ?? movePreviewPatches?.get(obj.id);
+        if (patch) map.set(obj.id, { ...obj, ...patch } as PlanObject);
+      }
+    }
+    if (activeCurvePreview) map.set(activeCurvePreview.id, activeCurvePreview);
+    return map;
+  }, [activeCornerPatches, movePreviewPatches, activeCurvePreview, visibleObjects]);
+  const drawnWalls = useMemo(
+    () => visibleWalls.map((wall) => (drawnObjectsById.get(wall.id) ?? wall) as WallObject),
+    [visibleWalls, drawnObjectsById],
   );
+  const drawnRooms = useMemo(() =>
+    visibleRooms.map((room) => (drawnObjectsById.get(room.id) ?? room) as RoomObject),
+    [visibleRooms, drawnObjectsById]);
 
-  const visibleRooms = useMemo(
-    () => visibleObjects.filter(isRoomObject),
-    [visibleObjects]
-  );
+  const drawnWallsById = useMemo(() => new Map(drawnWalls.map((wall) => [wall.id, wall])), [drawnWalls]);
+  const wallTopology = useMemo(() => computeWallTopology(drawnWalls), [drawnWalls]);
+  const curvedRoomOutlines = useMemo(() => {
+    const outlines = new Map<string, Point2D[]>();
+    if (!drawnWalls.some((wall) => wall.arcSagittaMm)) return outlines;
+    const assignments = assignWallLoopFootprints(drawnRooms, wallTopology.loops.filter((loop) => loop.chordPolygon));
+    for (const room of drawnRooms) {
+      const footprint = assignments.get(room.id)?.points ?? recoverCurvedRoomPerimeter(room, drawnWalls) ?? followCurvedFloorEdges(room, drawnWalls);
+      if (footprint) outlines.set(room.id, footprint.map((point) => worldPointToRoom(room, point)));
+    }
+    return outlines;
+  }, [drawnRooms, drawnWalls, wallTopology.loops]);
 
-  const wallTopology = useMemo(
-    () => computeWallTopology(visibleWalls),
-    [visibleWalls]
-  );
+  const validateFloorCurve = (before: RoomObject, after: RoomObject): string | null => {
+    const floorId = before.floorId ?? project.activeFloorId;
+    const surfaces = project.objects.filter((object): object is RoomObject =>
+      isRoomObject(object) && object.floorSurfaceEnabled === true &&
+      (object.floorId ?? project.activeFloorId) === floorId &&
+      Math.abs(object.elevationMm - before.elevationMm) <= 1
+    );
+    return validateFloorCurveLayout(before, after, surfaces, [
+      ...getFloorLoopFootprints(project.objects, floorId, project.layers, project.floors),
+      ...getInheritedSlabFootprints(floorId, project.floors, stairSlabFootprints),
+    ]);
+  };
+
+  const singleSelection = selectedObjects.length === 1 ? selectedObjects[0] : null;
+  const curveHint = singleSelection && !singleSelection.locked && !layerMap.get(singleSelection.layerId)?.locked
+    ? singleSelection.type === "wall"
+      ? project.objects.some((object) => isOpeningObject(object) && object.hostWallId === singleSelection.id)
+        ? "Walls with doors or windows can’t be curved yet"
+        : "Drag the center diamond to curve the wall"
+      : singleSelection.type === "room" && singleSelection.manualFloor
+        ? "Drag an edge diamond to curve the floor finish"
+        : undefined
+    : undefined;
 
   const resolveStairPreview = useCallback((point: Point2D, config: typeof stairPlacementConfig) =>
     resolveStairPlacement(
@@ -617,11 +688,12 @@ export function DrawingCanvas() {
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
     const stage = stageRef.current;
-    if (!stage) return;
+    if (!stage || objectDragPreview) return;
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
-    const step = e.evt.altKey ? 1.16 : 1.12;
+    if (e.evt.altKey) return;
+    const step = 1.12;
     const factor = e.evt.deltaY < 0 ? step : 1 / step;
     const next = zoomAroundScreenPoint(pan, zoom, zoom * factor, pointer);
     useEditorStore.getState().setZoomAndPan(next.zoom, next.pan);
@@ -630,20 +702,6 @@ export function DrawingCanvas() {
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     const coords = getPointerScreenAndWorld();
     if (!coords) return;
-
-    // Alt hold + drag: interactive zoom in/out around initial pointer
-    const altHeld = isAltPressed || (e.evt.altKey && !e.evt.shiftKey && !e.evt.ctrlKey);
-    if (altHeld && e.evt.button === 0) {
-      e.evt.preventDefault();
-      altZoomDragRef.current = {
-        anchorScreen: coords.screen,
-        startScreenY: coords.screen.y,
-        startZoom: zoom,
-        startPan: { ...pan },
-      };
-      useEditorStore.getState().setIsAltZooming(true);
-      return;
-    }
 
     // Middle mouse, Ctrl hold, Space hold, or Pan tool initiates canvas panning
     const isMiddleClick = e.evt.button === 1;
@@ -702,12 +760,11 @@ export function DrawingCanvas() {
       return;
     }
 
-    // Snap pointer for drawing tools
-    const isOpeningTool =
-      activeTool === "door" ||
-      activeTool === "window" ||
-      activeTool === "sliding-door" ||
-      activeTool === "opening";
+    // Preview and stamping use the same selected style and true width.
+    const { selectedDoorStyleId, selectedWindowStyleId } = useEditorStore.getState();
+    const openingStyle = getOpeningStyleById(activeTool === "door" ? selectedDoorStyleId
+      : activeTool === "window" ? selectedWindowStyleId : undefined);
+    const openingWidthMm = getOpeningStampWidth(activeTool, openingStyle);
 
     const snap = activeTool === "furniture-asset" || (freePlacement && activeTool === "stairs")
       ? null
@@ -716,7 +773,8 @@ export function DrawingCanvas() {
           objects: visibleObjects,
           settings: project.settings,
           effectiveScale,
-          preferWallHosting: isOpeningTool,
+          preferWallHosting: openingWidthMm !== undefined,
+          openingWidthMm,
           wallEndpointCapture: activeTool === "wall",
           extraPoints: activeDraft?.points ?? [],
         });
@@ -748,11 +806,10 @@ export function DrawingCanvas() {
         }
         newObj = createFurnitureFromLibrary(selectedAsset, targetPt.x, targetPt.y);
       } else {
-        const selectedStyleId = activeTool === "door"
-          ? useEditorStore.getState().selectedDoorStyleId
-          : activeTool === "window"
-            ? useEditorStore.getState().selectedWindowStyleId
-            : undefined;
+        if (snap?.openingTooWide) {
+          toast.error("This opening is wider than the wall. Choose a smaller style or a longer wall.");
+          return;
+        }
         newObj = createStampObject(
           activeTool,
           targetPt,
@@ -765,7 +822,7 @@ export function DrawingCanvas() {
                 depth: snap.hostWall.depth,
               }
             : undefined,
-          getOpeningStyleById(selectedStyleId)
+          openingStyle
         );
       }
       if (newObj) {
@@ -835,11 +892,7 @@ export function DrawingCanvas() {
         }
 
         if (created) {
-          useHistoryStore
-            .getState()
-            .executeCommand(
-              createAddObjectsCommand([created], `Add ${created.name}`)
-            );
+          if (!commitDrawnSegment(created, "Add")) return;
           if (activeTool === "wall") {
             const isClosingChain =
               activeDraft.points.length >= 3 &&
@@ -974,7 +1027,8 @@ export function DrawingCanvas() {
           useHistoryStore
             .getState()
             .executeCommand(
-              createAddObjectsCommand(created, `Create Room ${roomCount}`)
+              withWallJunctionSplits(createAddObjectsCommand(created, `Create Room ${roomCount}`),
+                created.filter(isWallObject).map(({ id }) => id))
             );
           useEditorStore.getState().setSelectedIds([created[0].id]);
         } else if (activeTool === "rectangle" || activeTool === "stairs") {
@@ -1082,20 +1136,6 @@ export function DrawingCanvas() {
 
     useEditorStore.getState().setCursorWorldMm(coords.rawWorld);
 
-    // Handle Alt + drag zoom
-    if (altZoomDragRef.current) {
-      const dy = altZoomDragRef.current.startScreenY - coords.screen.y;
-      const factor = Math.exp(dy * 0.008);
-      const next = zoomAroundScreenPoint(
-        altZoomDragRef.current.startPan,
-        altZoomDragRef.current.startZoom,
-        altZoomDragRef.current.startZoom * factor,
-        altZoomDragRef.current.anchorScreen
-      );
-      useEditorStore.getState().setZoomAndPan(next.zoom, next.pan);
-      return;
-    }
-
     // Handle active panning
     if (panDragRef.current) {
       const dx = coords.screen.x - panDragRef.current.startScreen.x;
@@ -1122,11 +1162,10 @@ export function DrawingCanvas() {
 
     // Update drawing tool hover/preview
     if (activeTool !== "select" && activeTool !== "pan") {
-      const isOpeningTool =
-        activeTool === "door" ||
-        activeTool === "window" ||
-        activeTool === "sliding-door" ||
-        activeTool === "opening";
+      const { selectedDoorStyleId, selectedWindowStyleId } = useEditorStore.getState();
+      const openingStyle = getOpeningStyleById(activeTool === "door" ? selectedDoorStyleId
+        : activeTool === "window" ? selectedWindowStyleId : undefined);
+      const openingWidthMm = getOpeningStampWidth(activeTool, openingStyle);
 
       const snap = activeTool === "furniture-asset" || (freePlacement && activeTool === "stairs")
         ? null
@@ -1135,7 +1174,8 @@ export function DrawingCanvas() {
             objects: visibleObjects,
             settings: project.settings,
             effectiveScale,
-            preferWallHosting: isOpeningTool,
+            preferWallHosting: openingWidthMm !== undefined,
+            openingWidthMm,
             wallEndpointCapture: activeTool === "wall",
             extraPoints: activeDraft?.points ?? [],
           });
@@ -1192,6 +1232,7 @@ export function DrawingCanvas() {
         tool: activeTool,
         points: prev?.tool === activeTool ? prev.points : [],
         currentPoint: targetPt,
+        openingWidthMm,
         hostPreview: snap?.hostWall
           ? {
               x: snap.point.x,
@@ -1206,11 +1247,6 @@ export function DrawingCanvas() {
   };
 
   const handleMouseUp = () => {
-    if (altZoomDragRef.current) {
-      altZoomDragRef.current = null;
-      useEditorStore.getState().setIsAltZooming(false);
-    }
-
     if (panDragRef.current) {
       panDragRef.current = null;
       useEditorStore.getState().setIsPanning(false);
@@ -1259,13 +1295,18 @@ export function DrawingCanvas() {
   };
 
   const tempPanActive = isSpacePressed || isCtrlPressed;
-  const tempZoomActive = isAltPressed;
 
-  const cursorClass = isAltZooming
-    ? "cursor-ns-resize"
-    : tempZoomActive
-    ? "cursor-zoom-in"
-    : isPanning
+  const mergePreviewEnds = isAltPressed && wallMergePreview ? getWallEndpoints(wallMergePreview) : null;
+  const drawStart = activeDraft?.points.at(-1);
+  const drawEnd = activeDraft?.currentPoint;
+  const wallDraftFragments = activeDraft?.tool === "wall" && !activeDraft.typedDimension &&
+    drawStart && drawEnd && distanceBetween(drawStart, drawEnd) >= 15
+    ? trimDrawnWallOverlaps(
+        { ...createWallFromEndpoints(drawStart, drawEnd, project.settings), preciseWallEnds },
+        project.objects, project.activeFloorId,
+      )
+    : undefined;
+  const cursorClass = isPanning
     ? "cursor-grabbing"
     : tempPanActive || activeTool === "pan"
     ? "cursor-grab"
@@ -1341,6 +1382,14 @@ export function DrawingCanvas() {
         )}
 
         <Layer listening={false}>
+          {boardLinks.filter(({ board, point }) => selectedSet.has(board.id) &&
+            visibleIds.has(board.id) && visibleIds.has(point.id)).map(({ board, point }) => {
+            const start = drawnObjectsById.get(board.id) ?? board;
+            const end = drawnObjectsById.get(point.id) ?? point;
+            return <Line key={`circuit-${point.id}`} points={[start.x, start.y, end.x, end.y]}
+              stroke="#7c3aed" lineCap="round" strokeWidth={2 / effectiveScale}
+              dash={[1 / effectiveScale, 5 / effectiveScale]} />;
+          })}
           {links.filter(({ control, light }) => visibleIds.has(control.id) && visibleIds.has(light.id)).map(({ control, light }) => (
             <Line key={light.id} points={[control.x, control.y, light.x, light.y]}
               stroke={selectedSet.has(control.id) ? "#2563eb" : "#6366a8"}
@@ -1350,16 +1399,21 @@ export function DrawingCanvas() {
         </Layer>
 
         <Layer ref={objectsLayerRef}>
-          {orderedObjects.map((obj) => (
-            <PlanObjectNode
+          {orderedObjects.map((obj) => {
+            const drawn = drawnObjectsById.get(obj.id) ?? obj;
+            return <PlanObjectNode
               key={obj.id}
-              obj={obj}
+              obj={drawn}
+              openingHostWall={isOpeningObject(drawn) && drawn.hostWallId ? drawnWallsById.get(drawn.hostWallId) : undefined}
+              roomOutline={curvedRoomOutlines.get(obj.id)}
+              onObjectDragPreview={setObjectDragPreview}
+              onWallMergePreview={setWallMergePreview}
               scale={effectiveScale}
               settings={project.settings}
               isSelected={selectedSet.has(obj.id)}
               isLayerLocked={Boolean(layerMap.get(obj.layerId)?.locked)}
               canSelectAndDrag={
-                activeTool === "select" && !linking && !tempPanActive && !tempZoomActive
+                activeTool === "select" && !linking && !tempPanActive
               }
               wallRenderGeometry={
                 isWallObject(obj)
@@ -1367,7 +1421,7 @@ export function DrawingCanvas() {
                   : undefined
               }
             />
-          ))}
+          })}
         </Layer>
 
         {linking && <Layer listening={false}>
@@ -1376,8 +1430,8 @@ export function DrawingCanvas() {
         </Layer>}
 
         <WallLoopsAndDimsLayer
-          walls={visibleWalls}
-          rooms={visibleRooms}
+          walls={drawnWalls}
+          rooms={drawnRooms}
           wallRenderMap={wallTopology.renderByWallId}
           loops={autoWallLoopFloors ? wallTopology.loops : []}
           selectedIds={selectedIds}
@@ -1389,8 +1443,8 @@ export function DrawingCanvas() {
 
         {(project.settings.showRoomNames || project.settings.showRoomAreas) && (
           <Layer listening={false}>
-            {visibleRooms.map((room) => (
-              <RoomLabel key={room.id} obj={room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
+            {drawnRooms.map((room) => (
+              <RoomLabel key={room.id} obj={curvedRoomOutlines.has(room.id) ? { ...room, polygonPoints: curvedRoomOutlines.get(room.id) } : room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
                 showName={project.settings.showRoomNames === true} showAreaLabel={project.settings.showRoomAreas === true} />
             ))}
           </Layer>
@@ -1400,7 +1454,16 @@ export function DrawingCanvas() {
 
         <SnapGuides />
 
+        {mergePreviewEnds && wallMergePreview && (
+          <Layer listening={false}>
+            <Line points={[mergePreviewEnds.start.x, mergePreviewEnds.start.y, mergePreviewEnds.end.x, mergePreviewEnds.end.y]}
+              stroke="#10B981" opacity={0.55} strokeWidth={wallMergePreview.depth} />
+            <Line points={[mergePreviewEnds.start.x, mergePreviewEnds.start.y, mergePreviewEnds.end.x, mergePreviewEnds.end.y]}
+              stroke="#047857" strokeWidth={2 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} />
+          </Layer>
+        )}
         <DrawingPreviewLayer
+          wallDraftFragments={wallDraftFragments}
           draft={activeDraft}
           zoom={zoom}
           settings={project.settings}
@@ -1415,9 +1478,13 @@ export function DrawingCanvas() {
           settings={project.settings}
           zoom={zoom}
           isSelectTool={
-            activeTool === "select" && !tempPanActive && !tempZoomActive
+            activeTool === "select" && !tempPanActive && !movePreviewPatches
           }
           marquee={activeMarquee}
+          previewCurve={setCurvePreview}
+          previewWallCorner={setCornerPreview}
+          displayedWall={drawnWalls.find((wall) => wall.id === singleSelection?.id)}
+          validateFloorCurve={validateFloorCurve}
         />
       </Stage>
 
@@ -1425,18 +1492,19 @@ export function DrawingCanvas() {
         <span>Click a highlighted light to link or unlink it.</span>
         <button type="button" className="font-semibold underline" onClick={() => useEditorStore.setState({ electricalLinkSwitchId: null })}>Done</button>
       </div>}
-      <CanvasGuidance empty={visibleObjects.length === 0} drawing={Boolean(activeDraft)} />
+      {project.settings.showRulers && !activeDraft && <CanvasScaleBar zoom={zoom} unit={project.settings.unit} />}
+      <CanvasGuidance empty={visibleObjects.length === 0} drawing={Boolean(activeDraft)} selectionHint={curveHint} />
 
-      {activeDraft?.tool === "stairs" && stairPreview && !tempPanActive && !tempZoomActive && (
+      {activeDraft?.tool === "stairs" && stairPreview && !tempPanActive && (
         <StairPlacementNotice preview={stairPreview} />
       )}
 
       <CompassOverlay className="absolute right-3 top-3 z-20" />
 
-      {(isAltPressed || isCtrlPressed) && (
+      {((isAltPressed && activeTool === "select") || isCtrlPressed) && (
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-blue-200 bg-blue-50/95 px-3 py-1 text-[11px] font-medium text-blue-700 shadow-xs">
           {isAltPressed
-            ? "Zoom Mode · Scroll, drag up/down, or press ↑/↓"
+            ? wallMergePreview ? "Release to merge walls" : "Alt · Drag a wall to merge"
             : "Quick Hand Pan · Drag canvas to pan"}
         </div>
       )}
