@@ -1,6 +1,6 @@
 "use client";
 
-import { Circle, Group, Layer, Line, Rect, Text } from "react-konva";
+import { Arrow, Circle, Group, Layer, Line, Rect, Text } from "react-konva";
 import type { FurnitureObject, Point2D, WallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import type { ToolId } from "@/types/tools";
@@ -14,7 +14,9 @@ import {
 import { getWallEndpoints } from "@/lib/geometry/wall";
 import { getOpeningStampWidth } from "@/lib/geometry/objectFactory";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
-import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
+import { fitFloorToWalls, floorBoxPoints } from "@/lib/geometry/floorFit";
+import { closesLoop } from "@/lib/snapping/outlineSnap";
+import type { DetectedWallLoop } from "@/lib/geometry/wallJoins";
 import { formatArea, formatLength } from "@/lib/measurements/units";
 import { FurnitureNode } from "./nodes/FurnitureNode";
 
@@ -34,6 +36,7 @@ export interface DrawingDraftState {
 
 interface DrawingPreviewLayerProps {
   draft: DrawingDraftState | null;
+  floorBoundaries: DetectedWallLoop[];
   wallDraftFragments?: WallObject[];
   zoom: number;
   settings: ProjectSettings;
@@ -43,6 +46,7 @@ interface DrawingPreviewLayerProps {
 
 export function DrawingPreviewLayer({
   draft,
+  floorBoundaries,
   wallDraftFragments,
   zoom,
   settings,
@@ -78,6 +82,12 @@ export function DrawingPreviewLayer({
           opacity={0.42}
           stroke={stairPreview.valid ? "#2563EB" : "#DC2626"}
           strokeWidth={1.8 / scale}
+        />
+        <Arrow
+          x={stairPreview.x} y={stairPreview.y} rotation={stairPreview.rotation}
+          points={[-stairPreview.width * 0.3, 0, stairPreview.width * 0.3, 0]}
+          stroke="#1D4ED8" fill="#1D4ED8" strokeWidth={2 / scale}
+          pointerLength={8 / scale} pointerWidth={8 / scale}
         />
       </Layer>
     );
@@ -182,10 +192,7 @@ export function DrawingPreviewLayer({
           ? { x: cur.x, y: start.y }
           : { x: start.x, y: cur.y };
     }
-    const isClosingLoop =
-      draft.tool === "wall" &&
-      draft.points.length >= 3 &&
-      distanceBetween(end, loopOrigin) <= ENDPOINT_MERGE_TOLERANCE_MM;
+    const isClosingLoop = draft.tool === "wall" && closesLoop(draft.points, end);
 
     const len = distanceBetween(start, end);
     const mid = midpoint(start, end);
@@ -267,12 +274,11 @@ export function DrawingPreviewLayer({
     );
   }
 
-  // Box preview (room, floor, rectangle, stairs)
+  // Box preview (room, rectangle, stairs)
   if (
     draft.tool === "room" ||
     draft.tool === "terrace-box" ||
     draft.tool === "roof-box" ||
-    draft.tool === "floor-box" ||
     draft.tool === "rectangle" ||
     draft.tool === "stairs"
   ) {
@@ -293,9 +299,9 @@ export function DrawingPreviewLayer({
           y={minY}
           width={w}
           height={d}
-          fill={draft.tool === "floor-box" ? "#D6D3D1" : "#DBEAFE"}
-          opacity={draft.tool === "floor-box" ? 0.42 : 0.35}
-          stroke={draft.tool === "floor-box" ? "#78716C" : "#2563EB"}
+          fill="#DBEAFE"
+          opacity={0.35}
+          stroke="#2563EB"
           strokeWidth={sw}
           dash={[6 / scale, 4 / scale]}
         />
@@ -307,51 +313,59 @@ export function DrawingPreviewLayer({
           text={label}
           fontSize={fontSize}
           fontStyle="600"
-          fill={draft.tool === "floor-box" ? "#57534E" : "#1D4ED8"}
+          fill="#1D4ED8"
         />
       </Layer>
     );
   }
 
-  // Polyline preview (area, perimeter, path, custom floor)
-  const pts = [...draft.points, cur];
-  const isArea = draft.tool === "area-measurement";
-  const isFloor = draft.tool === "floor-pen" || draft.tool === "terrace-pen" || draft.tool === "roof-pen";
-  const isFilled = isArea || isFloor;
-  const label = isArea || isFloor
-    ? formatArea(polygonAreaMm2(pts))
-    : formatLength(polylineLengthMm(pts, false), settings.unit);
+  const box = draft.tool === "floor-box";
+  const floor = box || draft.tool === "floor-pen";
+  const start = draft.points[0];
+  const closing = !box && closesLoop(draft.points, cur);
+  const filled = floor || draft.tool === "roof-pen" || draft.tool === "terrace-pen" || draft.tool === "area-measurement";
+  const repeated = distanceBetween(draft.points[draft.points.length - 1], cur) < 0.01;
+  const outline = box ? floorBoxPoints(start, cur)
+    : repeated || (closing && filled) ? draft.points : [...draft.points, cur];
+  const fitted = floor && outline.length >= 3 ? fitFloorToWalls(outline, floorBoundaries) : outline;
+  const points = fitted ?? outline;
+  const clipped = fitted !== null && fitted !== outline;
+  const green = closing || clipped;
+  const stroke = green ? "#059669" : floor ? "#78716C" : "#0284C7";
+  const measure = box && !clipped
+    ? `${formatLength(Math.abs(cur.x - start.x), settings.unit)} × ${formatLength(Math.abs(cur.y - start.y), settings.unit)}`
+    : filled && points.length >= 3
+      ? formatArea(polygonAreaMm2(points))
+      : formatLength(polylineLengthMm(points, false), settings.unit);
+  const label = [closing && "Close loop", measure, clipped && "Fitted to walls"].filter(Boolean).join(" · ");
+  const badgeWidth = (label.length * 0.62 + 1.4) * fontSize;
 
   return (
     <Layer listening={false}>
       <Line
-        points={pts.flatMap((p) => [p.x, p.y])}
-        closed={isFilled && pts.length >= 3}
-        fill={isFilled ? (isFloor ? "#E7E5E4" : "#BAE6FD") : undefined}
-        opacity={isFilled ? (isFloor ? 0.38 : 0.3) : 1}
-        stroke={isFloor ? "#78716C" : "#0284C7"}
+        points={points.flatMap(p => [p.x, p.y])}
+        closed={filled && points.length >= 3}
+        fill={filled && fitted ? (green ? "#CCFBF1" : floor ? "#E7E5E4" : "#BAE6FD") : undefined}
+        opacity={filled ? 0.58 : 1}
+        stroke={stroke}
         strokeWidth={sw}
         dash={[5 / scale, 4 / scale]}
       />
-      {pts.map((pt, i) => (
-        <Circle
-          key={i}
-          x={pt.x}
-          y={pt.y}
-          radius={4 / scale}
-          fill={i === 0 ? (isFloor ? "#57534E" : "#0284C7") : "#FFFFFF"}
-          stroke={isFloor ? "#78716C" : "#0284C7"}
-          strokeWidth={sw}
-        />
+      {!box && draft.points.slice(1).map((pt, i) => (
+        <Circle key={i} x={pt.x} y={pt.y} radius={4 / scale} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
       ))}
-      <Text
-        x={cur.x + 12 / scale}
-        y={cur.y - fontSize * 1.2}
-        text={`${label} (${isFloor ? "close shape / dbl-click / Enter" : "dbl-click / Enter"})`}
-        fontSize={fontSize}
-        fontStyle="600"
-        fill={isFloor ? "#57534E" : "#0369A1"}
-      />
+      {!box && (
+        <Circle
+          x={start.x} y={start.y}
+          radius={(closing ? 9 : 6) / scale}
+          fill={closing ? "#D1FAE5" : "#FFFFFF"}
+          stroke="#059669" strokeWidth={sw}
+        />
+      )}
+      <Group x={cur.x + 12 / scale} y={cur.y - fontSize * 2}>
+        <Rect width={badgeWidth} height={fontSize * 1.7} fill={green ? "#065F46" : "#1E293B"} cornerRadius={4 / scale} />
+        <Text text={label} y={fontSize * 0.35} width={badgeWidth} align="center" fontSize={fontSize} fontStyle="600" fill="#FFFFFF" />
+      </Group>
     </Layer>
   );
 }

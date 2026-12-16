@@ -355,6 +355,9 @@ export interface OpeningObject extends BasePlanObject {
   sillHeight: number;
   doorSwing: DoorSwingDirection;
   styleId?: string;
+  frameColor?: string;
+  /** Baked reflection on the local +Z side of rectangular glazing. */
+  reflectionDataUrl?: string;
 }
 
 export type FloorOpeningType =

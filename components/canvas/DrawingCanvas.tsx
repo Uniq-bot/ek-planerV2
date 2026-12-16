@@ -24,10 +24,7 @@ import {
   polygonAreaMm2,
   snapAngle45,
 } from "@/lib/geometry/math";
-import {
-  computeWallTopology,
-  EXACT_WALL_ENDPOINT_TOLERANCE_MM,
-} from "@/lib/geometry/wallJoins";
+import { computeWallTopology } from "@/lib/geometry/wallJoins";
 import {
   getEffectiveScale,
   screenToWorld,
@@ -48,15 +45,16 @@ import {
 import { getWallEndpoints } from "@/lib/geometry/wall";
 import { trimDrawnWallOverlaps } from "@/lib/geometry/wallOverlap";
 import { unitToMm } from "@/lib/measurements/units";
-import { isPolygonContained, isSimplePolygon, pointInPolygon, polygonsOverlap, roomFootprint } from "@/lib/geometry/floorOpening";
+import { fitFloorToWalls, floorBoxPoints, resolveFloorRegionParent } from "@/lib/geometry/floorFit";
+import { isSimplePolygon, pointInPolygon } from "@/lib/geometry/floorOpening";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
 import { validateFloorCurveLayout, worldPointToRoom } from "@/lib/geometry/floorCurve";
 import { assignWallLoopFootprints, followCurvedFloorEdges, recoverCurvedRoomPerimeter } from "@/lib/geometry/roomWallLoops";
 import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
 import { getOpeningStyleById } from "@/lib/openings/styles";
-import { computeSnap } from "@/lib/snapping/snapEngine";
-import { getFloorSlabFootprints, resolveStairPlacement, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
-import type { Layer as ProjectLayer, ProjectFloor } from "@/types/project";
+import { closedOutlinePoints, closesLoop, snapDrawingPoint } from "@/lib/snapping/outlineSnap";
+import { getFloorSlabFootprints, resolveStairPlacement, stairDragPose, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
+import { usesAutomaticFloors, type ProjectFloor } from "@/types/project";
 import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
 import { createFence } from "@/lib/fences/factory";
 import { isGateStyle } from "@/lib/fences/catalog";
@@ -113,78 +111,6 @@ function getInheritedSlabFootprints(
         : slab.points,
     };
   });
-}
-
-function getFloorLoopFootprints(objects: PlanObject[], floorId: string, layers: ProjectLayer[], floors: ProjectFloor[]): FloorLoopFootprint[] {
-  if (floors.find((floor) => floor.id === floorId)?.autoWallLoopFloors === false) return [];
-  const layerVisibility = new Map(layers.map((layer) => [layer.id, layer.visible]));
-  const walls = objects.filter((object): object is WallObject =>
-    isWallObject(object) &&
-    (object.floorId ?? floorId) === floorId &&
-    object.visible &&
-    layerVisibility.get(object.layerId) !== false
-  );
-  return computeWallTopology(walls).loops.map((loop) => ({
-    id: `${floorId}:${loop.id}`,
-    points: loop.innerPolygon,
-  }));
-}
-
-function resolveFloorRegionParent(
-  points: Point2D[],
-  floorId: string,
-  objects: PlanObject[],
-  loops: FloorLoopFootprint[],
-  inheritedSlabs: FloorLoopFootprint[] = []
-): { parentId?: string; parentRoom?: RoomObject; overlapsExistingSurface: boolean } {
-  const surfaces = objects.filter((object): object is RoomObject =>
-    isRoomObject(object) && object.floorSurfaceEnabled === true && (object.floorId ?? floorId) === floorId
-  );
-  const roomParents = surfaces
-    .filter((room) => isPolygonContained(points, roomFootprint(room)))
-    .sort((a, b) => polygonAreaMm2(roomFootprint(a)) - polygonAreaMm2(roomFootprint(b)));
-  const parentRoom = roomParents[0];
-  const loopParents = loops
-    .filter((loop) => isPolygonContained(points, loop.points))
-    .sort((a, b) => polygonAreaMm2(a.points) - polygonAreaMm2(b.points));
-  const parentLoop = loopParents[0];
-
-  const allowedRoomIds = new Set<string>();
-  const allowedLoopIds = new Set<string>();
-  let currentParent = parentRoom;
-  while (currentParent && !allowedRoomIds.has(currentParent.id)) {
-    allowedRoomIds.add(currentParent.id);
-    if (!currentParent.floorRegionParentId) break;
-    const ancestor = surfaces.find((room) => room.id === currentParent?.floorRegionParentId);
-    if (ancestor) currentParent = ancestor;
-    else {
-      allowedLoopIds.add(currentParent.floorRegionParentId);
-      break;
-    }
-  }
-  if (parentLoop) allowedLoopIds.add(parentLoop.id);
-
-  const overlapsRoom = surfaces.some((room) =>
-    !allowedRoomIds.has(room.id) && polygonsOverlap(points, roomFootprint(room))
-  );
-  const overlapsLoop = loops.some((loop) => {
-    if (allowedLoopIds.has(loop.id) || !polygonsOverlap(points, loop.points)) return false;
-    // A manual slab may cover the whole automatic wall-loop slab. The 3D
-    // scene suppresses that loop surface when another surface covers it, so
-    // only a partial crossing would leave ambiguous overlapping geometry.
-    return !isPolygonContained(points, loop.points) && !isPolygonContained(loop.points, points);
-  });
-  const overlapsInheritedSlab = inheritedSlabs.some((slab) =>
-    polygonsOverlap(points, slab.points) &&
-    !isPolygonContained(points, slab.points) &&
-    !isPolygonContained(slab.points, points)
-  );
-
-  return {
-    parentId: parentRoom?.id ?? parentLoop?.id,
-    parentRoom,
-    overlapsExistingSurface: overlapsRoom || overlapsLoop || overlapsInheritedSlab,
-  };
 }
 
 export function DrawingCanvas() {
@@ -296,13 +222,90 @@ export function DrawingCanvas() {
     return useProjectStore.getState().project.objects.some((candidate) => candidate.id === objects[0].id);
   }, []);
 
-  const autoWallLoopFloors = project.floors.find((floor) => floor.id === project.activeFloorId)?.autoWallLoopFloors !== false;
+  const autoWallLoopFloors = usesAutomaticFloors(project.floors.find((floor) => floor.id === project.activeFloorId));
   const preciseWallEnds = !project.settings.snapEnabled || !project.settings.snapEndpoint;
   const activeMarquee = activeTool === "select" ? marquee : null;
 
+  const layerMap = useMemo(
+    () => new Map(project.layers.map((l) => [l.id, l])),
+    [project.layers]
+  );
+
+  // Order objects cleanly by layer order, with rooms at bottom and selected items on top within a layer
+  const visibleObjects = useMemo(() => {
+    return [...project.objects]
+      .filter((obj) => {
+        if ((obj.floorId ?? project.activeFloorId) !== project.activeFloorId) return false;
+        if (!obj.visible) return false;
+        const layer = layerMap.get(obj.layerId);
+        return layer ? layer.visible : true;
+      })
+      .sort((a, b) => {
+        const orderA = layerMap.get(a.layerId)?.order ?? 0;
+        const orderB = layerMap.get(b.layerId)?.order ?? 0;
+        if (a.type === "room" && b.type !== "room") return -1;
+        if (b.type === "room" && a.type !== "room") return 1;
+        if (orderA !== orderB) return orderA - orderB;
+        return 0;
+      });
+  }, [project.objects, project.activeFloorId, layerMap]);
+
+  const selectedObjects = useMemo(() => {
+    const sel = new Set(selectedIds);
+    return visibleObjects.filter((o) => sel.has(o.id));
+  }, [visibleObjects, selectedIds]);
+
+  const visibleWalls = useMemo(() => visibleObjects.filter(isWallObject), [visibleObjects]);
+  const visibleRooms = useMemo(() => visibleObjects.filter(isRoomObject), [visibleObjects]);
+  const activeCurvePreview = activeTool === "select" && curvePreview &&
+    selectedObjects.length === 1 && selectedObjects[0].id === curvePreview.id
+    ? curvePreview : null;
+  const activeCornerPatches = activeTool === "select" && selectedObjects.length === 1 &&
+    selectedObjects[0].id === cornerPreview?.wallId ? cornerPreview?.patches : undefined;
+  const movePreviewPatches = activeTool === "select" && objectDragPreview &&
+    selectedObjects.some(({ id }) => id === objectDragPreview.id) ? objectDragPreview.patches : undefined;
+  const drawnObjectsById = useMemo(() => {
+    const map = new Map<string, PlanObject>();
+    if (activeCornerPatches || movePreviewPatches) {
+      for (const obj of visibleObjects) {
+        const patch = activeCornerPatches?.get(obj.id) ?? movePreviewPatches?.get(obj.id);
+        if (patch) map.set(obj.id, { ...obj, ...patch } as PlanObject);
+      }
+    }
+    if (activeCurvePreview) map.set(activeCurvePreview.id, activeCurvePreview);
+    return map;
+  }, [activeCornerPatches, movePreviewPatches, activeCurvePreview, visibleObjects]);
+  const drawnWalls = useMemo(
+    () => visibleWalls.map((wall) => (drawnObjectsById.get(wall.id) ?? wall) as WallObject),
+    [visibleWalls, drawnObjectsById],
+  );
+  const drawnRooms = useMemo(() =>
+    visibleRooms.map((room) => (drawnObjectsById.get(room.id) ?? room) as RoomObject),
+    [visibleRooms, drawnObjectsById]);
+
+  const drawnWallsById = useMemo(() => new Map(drawnWalls.map((wall) => [wall.id, wall])), [drawnWalls]);
+  const wallTopology = useMemo(() => computeWallTopology(drawnWalls), [drawnWalls]);
+
+  const roomOutlines = useMemo(() => {
+    const outlines = new Map<string, Point2D[]>();
+    const assignments = assignWallLoopFootprints(drawnRooms, wallTopology.loops);
+    const hasArcs = drawnWalls.some((wall) => wall.arcSagittaMm);
+    for (const room of drawnRooms) {
+      const footprint = assignments.get(room.id)?.points ?? (hasArcs ? recoverCurvedRoomPerimeter(room, drawnWalls) ?? followCurvedFloorEdges(room, drawnWalls) : undefined);
+      if (footprint) outlines.set(room.id, footprint.map((point) => worldPointToRoom(room, point)));
+    }
+    return outlines;
+  }, [drawnRooms, drawnWalls, wallTopology.loops]);
+
+  const floorLoops = useMemo(() => wallTopology.loops.map(loop => ({
+    id: `${project.activeFloorId}:${loop.id}`,
+    points: loop.innerPolygon,
+  })), [project.activeFloorId, wallTopology.loops]);
+
   const finishPolylineDraft = useCallback(
     (points: Point2D[], tool: DrawingDraftState["tool"], closedFence = false) => {
-      const isOutline = tool === "floor-pen" || isExteriorTool(tool);
+      const isFloor = tool === "floor-pen" || tool === "floor-box";
+      const isOutline = isFloor || isExteriorTool(tool);
       if (isOutline && points.length < 3) {
         toast.error("An outline needs at least three points.");
         setDraft(null);
@@ -339,18 +342,27 @@ export function DrawingCanvas() {
         }
       } else if (isExteriorTool(tool) && points.length >= 3) {
         newObj = createExteriorObject(tool.startsWith("roof") ? "roof" : "terrace", points, project.activeFloorId);
-      } else if (tool === "floor-pen" && points.length >= 3) {
+      } else if (isFloor) {
+        const fitted = fitFloorToWalls(points, wallTopology.loops);
+        if (!fitted || polygonAreaMm2(fitted) < 40_000) {
+          toast.error("Draw at least 0.04 m² of connected floor inside the walls.");
+          setDraft(null);
+          useEditorStore.getState().setSnapVisuals([], null, []);
+          return;
+        }
         const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
-        const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers, project.floors);
         const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
-        const placement = resolveFloorRegionParent(points, project.activeFloorId, project.objects, floorLoops, inheritedSlabs);
+        const placement = resolveFloorRegionParent(
+          fitted, visibleRooms, roomOutlines,
+          autoWallLoopFloors ? floorLoops : [], inheritedSlabs
+        );
         if (placement.overlapsExistingSurface) {
           toast.error("Floor surfaces cannot overlap. Draw a contained polygon to create a separate finish region.");
           setDraft(null);
           useEditorStore.getState().setSnapVisuals([], null, []);
           return;
         }
-        const createdFloor = createFloorSurface(points, project.activeFloorId, `Floor ${floorCount}`, placement.parentId);
+        const createdFloor = createFloorSurface(fitted, project.activeFloorId, `Floor ${floorCount}`, placement.parentId);
         if (placement.parentRoom) createdFloor.elevationMm = placement.parentRoom.elevationMm;
         newObj = createdFloor;
       } else if (tool === "area-measurement" && points.length >= 3) {
@@ -367,6 +379,7 @@ export function DrawingCanvas() {
             createAddObjectsCommand([newObj], `Add ${newObj.name}`)
           );
         useEditorStore.getState().setSelectedIds([newObj.id]);
+        useEditorStore.getState().setSnapVisuals([], null, []);
         if (isExteriorTool(tool) || tool === "fence") {
           useEditorStore.setState({ ignoreNextSelectionClick: true });
           useEditorStore.getState().setActiveTool("select");
@@ -376,7 +389,7 @@ export function DrawingCanvas() {
       }
       setDraft(null);
     },
-    [project.objects, project.activeFloorId, project.layers, project.floors, stairSlabFootprints]
+    [project.objects, project.activeFloorId, project.floors, stairSlabFootprints, wallTopology.loops, visibleRooms, roomOutlines, floorLoops, autoWallLoopFloors]
   );
 
   // Keyboard listener for cancelling active draft or typing exact numeric length while drawing
@@ -451,13 +464,9 @@ export function DrawingCanvas() {
             if (created) {
               if (!commitDrawnSegment(created, "Draw")) return;
               if (activeDraft.tool === "wall") {
-                const isClosing =
-                  activeDraft.points.length >= 3 &&
-                  distanceBetween(end, activeDraft.points[0]) <=
-                    EXACT_WALL_ENDPOINT_TOLERANCE_MM;
-                if (isClosing) {
+                if (closesLoop(activeDraft.points, end)) {
                   setDraft(null);
-                  toast.success(autoWallLoopFloors ? "Wall loop closed" : "Wall loop closed · no automatic floor");
+                  toast.success(autoWallLoopFloors ? "Wall loop closed · automatic floor enabled" : "Wall loop closed · use Floor Box or Floor Pen to add a floor");
                 } else {
                   setDraft({
                     tool: "wall",
@@ -514,30 +523,6 @@ export function DrawingCanvas() {
     toolDef.interaction,
   ]);
 
-  const layerMap = useMemo(
-    () => new Map(project.layers.map((l) => [l.id, l])),
-    [project.layers]
-  );
-
-  // Order objects cleanly by layer order, with rooms at bottom and selected items on top within a layer
-  const visibleObjects = useMemo(() => {
-    return [...project.objects]
-      .filter((obj) => {
-        if ((obj.floorId ?? project.activeFloorId) !== project.activeFloorId) return false;
-        if (!obj.visible) return false;
-        const layer = layerMap.get(obj.layerId);
-        return layer ? layer.visible : true;
-      })
-      .sort((a, b) => {
-        const orderA = layerMap.get(a.layerId)?.order ?? 0;
-        const orderB = layerMap.get(b.layerId)?.order ?? 0;
-        if (a.type === "room" && b.type !== "room") return -1;
-        if (b.type === "room" && a.type !== "room") return 1;
-        if (orderA !== orderB) return orderA - orderB;
-        return 0;
-      });
-  }, [project.objects, project.activeFloorId, layerMap]);
-
   const stairOpenings = useMemo(() => getStairOpeningsForPlan(
     project.objects,
     project.floors,
@@ -590,52 +575,6 @@ export function DrawingCanvas() {
     [referenceObjects]
   );
 
-  const selectedObjects = useMemo(() => {
-    const sel = new Set(selectedIds);
-    return visibleObjects.filter((o) => sel.has(o.id));
-  }, [visibleObjects, selectedIds]);
-
-  const visibleWalls = useMemo(() => visibleObjects.filter(isWallObject), [visibleObjects]);
-  const visibleRooms = useMemo(() => visibleObjects.filter(isRoomObject), [visibleObjects]);
-  const activeCurvePreview = activeTool === "select" && curvePreview &&
-    selectedObjects.length === 1 && selectedObjects[0].id === curvePreview.id
-    ? curvePreview : null;
-  const activeCornerPatches = activeTool === "select" && selectedObjects.length === 1 &&
-    selectedObjects[0].id === cornerPreview?.wallId ? cornerPreview?.patches : undefined;
-  const movePreviewPatches = activeTool === "select" && objectDragPreview &&
-    selectedObjects.some(({ id }) => id === objectDragPreview.id) ? objectDragPreview.patches : undefined;
-  const drawnObjectsById = useMemo(() => {
-    const map = new Map<string, PlanObject>();
-    if (activeCornerPatches || movePreviewPatches) {
-      for (const obj of visibleObjects) {
-        const patch = activeCornerPatches?.get(obj.id) ?? movePreviewPatches?.get(obj.id);
-        if (patch) map.set(obj.id, { ...obj, ...patch } as PlanObject);
-      }
-    }
-    if (activeCurvePreview) map.set(activeCurvePreview.id, activeCurvePreview);
-    return map;
-  }, [activeCornerPatches, movePreviewPatches, activeCurvePreview, visibleObjects]);
-  const drawnWalls = useMemo(
-    () => visibleWalls.map((wall) => (drawnObjectsById.get(wall.id) ?? wall) as WallObject),
-    [visibleWalls, drawnObjectsById],
-  );
-  const drawnRooms = useMemo(() =>
-    visibleRooms.map((room) => (drawnObjectsById.get(room.id) ?? room) as RoomObject),
-    [visibleRooms, drawnObjectsById]);
-
-  const drawnWallsById = useMemo(() => new Map(drawnWalls.map((wall) => [wall.id, wall])), [drawnWalls]);
-  const wallTopology = useMemo(() => computeWallTopology(drawnWalls), [drawnWalls]);
-  const curvedRoomOutlines = useMemo(() => {
-    const outlines = new Map<string, Point2D[]>();
-    if (!drawnWalls.some((wall) => wall.arcSagittaMm)) return outlines;
-    const assignments = assignWallLoopFootprints(drawnRooms, wallTopology.loops.filter((loop) => loop.chordPolygon));
-    for (const room of drawnRooms) {
-      const footprint = assignments.get(room.id)?.points ?? recoverCurvedRoomPerimeter(room, drawnWalls) ?? followCurvedFloorEdges(room, drawnWalls);
-      if (footprint) outlines.set(room.id, footprint.map((point) => worldPointToRoom(room, point)));
-    }
-    return outlines;
-  }, [drawnRooms, drawnWalls, wallTopology.loops]);
-
   const validateFloorCurve = (before: RoomObject, after: RoomObject): string | null => {
     const floorId = before.floorId ?? project.activeFloorId;
     const surfaces = project.objects.filter((object): object is RoomObject =>
@@ -644,7 +583,7 @@ export function DrawingCanvas() {
       Math.abs(object.elevationMm - before.elevationMm) <= 1
     );
     return validateFloorCurveLayout(before, after, surfaces, [
-      ...getFloorLoopFootprints(project.objects, floorId, project.layers, project.floors),
+      ...floorLoops,
       ...getInheritedSlabFootprints(floorId, project.floors, stairSlabFootprints),
     ]);
   };
@@ -697,6 +636,36 @@ export function DrawingCanvas() {
     const factor = e.evt.deltaY < 0 ? step : 1 / step;
     const next = zoomAroundScreenPoint(pan, zoom, zoom * factor, pointer);
     useEditorStore.getState().setZoomAndPan(next.zoom, next.pan);
+  };
+
+  const drawingTarget = (rawPoint: Point2D, shiftKey: boolean, openingWidthMm?: number) => {
+    const snap = activeTool === "furniture-asset" || (freePlacement && activeTool === "stairs")
+      ? null
+      : snapDrawingPoint(activeTool, {
+          rawPoint,
+          objects: visibleObjects,
+          settings: project.settings,
+          effectiveScale,
+          preferWallHosting: openingWidthMm !== undefined,
+          openingWidthMm,
+          extraPoints: activeDraft?.points ?? [],
+        });
+
+    const wallPoint = project.settings.snapEnabled && project.settings.snapWall && !freePlacement && wallElectrical
+      ? snapElectricalPoint(rawPoint, visibleWalls, effectiveScale)
+      : null;
+    let targetPt = wallPoint ?? snap?.point ?? rawPoint;
+    if (
+      shiftKey &&
+      !snap?.endpointHighlight &&
+      activeDraft &&
+      activeDraft.points.length > 0 &&
+      toolDef.interaction === "two-point"
+    ) {
+      targetPt = snapAngle45(activeDraft.points[activeDraft.points.length - 1], targetPt);
+    }
+
+    return { targetPt, snap, wallPoint };
   };
 
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -766,32 +735,7 @@ export function DrawingCanvas() {
       : activeTool === "window" ? selectedWindowStyleId : undefined);
     const openingWidthMm = getOpeningStampWidth(activeTool, openingStyle);
 
-    const snap = activeTool === "furniture-asset" || (freePlacement && activeTool === "stairs")
-      ? null
-      : computeSnap({
-          rawPoint: coords.rawWorld,
-          objects: visibleObjects,
-          settings: project.settings,
-          effectiveScale,
-          preferWallHosting: openingWidthMm !== undefined,
-          openingWidthMm,
-          wallEndpointCapture: activeTool === "wall",
-          extraPoints: activeDraft?.points ?? [],
-        });
-
-    const wallPoint = project.settings.snapEnabled && project.settings.snapWall && !freePlacement && wallElectrical
-      ? snapElectricalPoint(coords.rawWorld, visibleWalls, effectiveScale)
-      : null;
-    let targetPt = wallPoint ?? snap?.point ?? coords.rawWorld;
-    if (
-      e.evt.shiftKey &&
-      !snap?.endpointHighlight &&
-      activeDraft &&
-      activeDraft.points.length > 0 &&
-      toolDef.interaction === "two-point"
-    ) {
-      targetPt = snapAngle45(activeDraft.points[activeDraft.points.length - 1], targetPt);
-    }
+    const { targetPt, snap, wallPoint } = drawingTarget(coords.rawWorld, e.evt.shiftKey, openingWidthMm);
 
     // Stamp placement (single click)
     if (toolDef.interaction === "stamp") {
@@ -894,13 +838,9 @@ export function DrawingCanvas() {
         if (created) {
           if (!commitDrawnSegment(created, "Add")) return;
           if (activeTool === "wall") {
-            const isClosingChain =
-              activeDraft.points.length >= 3 &&
-              distanceBetween(targetPt, activeDraft.points[0]) <=
-                EXACT_WALL_ENDPOINT_TOLERANCE_MM;
-            if (isClosingChain) {
+            if (closesLoop(activeDraft.points, targetPt)) {
               setDraft(null);
-              toast.success(autoWallLoopFloors ? "Wall loop closed" : "Wall loop closed · no automatic floor");
+              toast.success(autoWallLoopFloors ? "Wall loop closed · automatic floor enabled" : "Wall loop closed · use Floor Box or Floor Pen to add a floor");
             } else {
               // Continue chaining walls smoothly from previous endpoint
               setDraft({
@@ -974,7 +914,7 @@ export function DrawingCanvas() {
         });
       } else {
         const start = activeDraft.points[0];
-        const minBoxSpanMm = activeTool === "floor-box" || isExteriorTool(activeTool) ? 200 : 60;
+        const minBoxSpanMm = activeTool === "floor-box" || activeTool === "stairs" || isExteriorTool(activeTool) ? 200 : 60;
         if (
           Math.abs(targetPt.x - start.x) < minBoxSpanMm ||
           Math.abs(targetPt.y - start.y) < minBoxSpanMm
@@ -991,30 +931,8 @@ export function DrawingCanvas() {
           editor.setRightSidebarOpen(true);
           editor.setRightInspectorTab("properties");
         } else if (activeTool === "floor-box") {
-          const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
-          const minX = Math.min(start.x, targetPt.x);
-          const maxX = Math.max(start.x, targetPt.x);
-          const minY = Math.min(start.y, targetPt.y);
-          const maxY = Math.max(start.y, targetPt.y);
-          const points = [
-            { x: minX, y: minY },
-            { x: maxX, y: minY },
-            { x: maxX, y: maxY },
-            { x: minX, y: maxY },
-          ];
-          const floorLoops = getFloorLoopFootprints(project.objects, project.activeFloorId, project.layers, project.floors);
-          const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
-          const placement = resolveFloorRegionParent(points, project.activeFloorId, project.objects, floorLoops, inheritedSlabs);
-          if (placement.overlapsExistingSurface) {
-            toast.error("Floor surfaces cannot overlap. Draw a contained polygon to create a separate finish region.");
-            setDraft(null);
-            useEditorStore.getState().setSnapVisuals([], null, []);
-            return;
-          }
-          const created = createFloorSurface(points, project.activeFloorId, `Floor ${floorCount}`, placement.parentId);
-          if (placement.parentRoom) created.elevationMm = placement.parentRoom.elevationMm;
-          useHistoryStore.getState().executeCommand(createAddObjectsCommand([created], `Draw ${created.name}`));
-          useEditorStore.getState().setSelectedIds([created.id]);
+          finishPolylineDraft(floorBoxPoints(start, targetPt), activeTool);
+          return;
         } else if (activeTool === "room") {
           const roomCount =
             project.objects.filter((o) => o.type === "room").length + 1;
@@ -1056,10 +974,10 @@ export function DrawingCanvas() {
             const targetFloor = project.floors.find((floor) => floor.id === stairConfig?.toFloorId);
             const resolvedConfig = {
               ...stairConfig!,
-              widthMm: created.width,
-              depthMm: created.depth,
-              rotationDeg: created.rotation,
+              ...stairDragPose(start, targetPt),
             };
+            created.width = resolvedConfig.widthMm;
+            created.depth = resolvedConfig.depthMm;
             const placement = resolveStairPreview({ x: created.x, y: created.y }, resolvedConfig);
             if (!placement.valid && !freePlacement) {
               toast.error(placement.warnings[0] ?? "Move the stair inside the connected floor slab.");
@@ -1104,15 +1022,10 @@ export function DrawingCanvas() {
           finishPolylineDraft([...activeDraft.points, targetPt], activeTool);
           return;
         }
-        if (activeDraft.points.length >= 3 && distanceBetween(targetPt, activeDraft.points[0]) <= 8 / effectiveScale) {
-          finishPolylineDraft(activeDraft.points, activeTool, true);
-          return;
-        }
       }
-      if ((activeTool === "floor-pen" || isExteriorTool(activeTool)) && activeDraft && activeDraft.points.length >= 3 &&
-        distanceBetween(targetPt, activeDraft.points[0]) <= Math.max(100, project.settings.gridSizeMm * 0.35)) {
+      if (activeDraft && closesLoop(activeDraft.points, targetPt)) {
         if (isExteriorTool(activeTool)) useEditorStore.setState({ ignoreNextSelectionClick: true });
-        finishPolylineDraft(activeDraft.points, activeTool);
+        finishPolylineDraft(closedOutlinePoints(activeTool, activeDraft.points), activeTool, activeTool === "fence");
         return;
       }
       setDraft((prev) => {
@@ -1167,32 +1080,7 @@ export function DrawingCanvas() {
         : activeTool === "window" ? selectedWindowStyleId : undefined);
       const openingWidthMm = getOpeningStampWidth(activeTool, openingStyle);
 
-      const snap = activeTool === "furniture-asset" || (freePlacement && activeTool === "stairs")
-        ? null
-        : computeSnap({
-            rawPoint: coords.rawWorld,
-            objects: visibleObjects,
-            settings: project.settings,
-            effectiveScale,
-            preferWallHosting: openingWidthMm !== undefined,
-            openingWidthMm,
-            wallEndpointCapture: activeTool === "wall",
-            extraPoints: activeDraft?.points ?? [],
-          });
-
-      const wallPoint = project.settings.snapEnabled && project.settings.snapWall && !freePlacement && wallElectrical
-        ? snapElectricalPoint(coords.rawWorld, visibleWalls, effectiveScale)
-        : null;
-      let targetPt = wallPoint ?? snap?.point ?? coords.rawWorld;
-      if (
-        e.evt.shiftKey &&
-        !snap?.endpointHighlight &&
-        activeDraft &&
-        activeDraft.points.length > 0 &&
-        toolDef.interaction === "two-point"
-      ) {
-        targetPt = snapAngle45(activeDraft.points[activeDraft.points.length - 1], targetPt);
-      }
+      const { targetPt, snap } = drawingTarget(coords.rawWorld, e.evt.shiftKey, openingWidthMm);
 
       useEditorStore
         .getState()
@@ -1213,8 +1101,7 @@ export function DrawingCanvas() {
               .sort((a, b) => a.elevationMm - b.elevationMm)[0];
             previewConfig = {
               ...stairPlacementConfig,
-              widthMm,
-              depthMm,
+              ...stairDragPose(start, targetPt),
               fromFloorId: sourceFloor?.id ?? project.activeFloorId,
               toFloorId: stairPlacementConfig.fromFloorId === project.activeFloorId && stairPlacementConfig.toFloorId
                 ? stairPlacementConfig.toFloorId
@@ -1405,7 +1292,7 @@ export function DrawingCanvas() {
               key={obj.id}
               obj={drawn}
               openingHostWall={isOpeningObject(drawn) && drawn.hostWallId ? drawnWallsById.get(drawn.hostWallId) : undefined}
-              roomOutline={curvedRoomOutlines.get(obj.id)}
+              roomOutline={roomOutlines.get(obj.id)}
               onObjectDragPreview={setObjectDragPreview}
               onWallMergePreview={setWallMergePreview}
               scale={effectiveScale}
@@ -1433,7 +1320,7 @@ export function DrawingCanvas() {
           walls={drawnWalls}
           rooms={drawnRooms}
           wallRenderMap={wallTopology.renderByWallId}
-          loops={autoWallLoopFloors ? wallTopology.loops : []}
+          loops={wallTopology.loops}
           selectedIds={selectedIds}
           settings={project.settings}
           scale={effectiveScale}
@@ -1444,7 +1331,7 @@ export function DrawingCanvas() {
         {(project.settings.showRoomNames || project.settings.showRoomAreas) && (
           <Layer listening={false}>
             {drawnRooms.map((room) => (
-              <RoomLabel key={room.id} obj={curvedRoomOutlines.has(room.id) ? { ...room, polygonPoints: curvedRoomOutlines.get(room.id) } : room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
+              <RoomLabel key={room.id} obj={roomOutlines.has(room.id) ? { ...room, polygonPoints: roomOutlines.get(room.id) } : room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
                 showName={project.settings.showRoomNames === true} showAreaLabel={project.settings.showRoomAreas === true} />
             ))}
           </Layer>
@@ -1463,6 +1350,7 @@ export function DrawingCanvas() {
           </Layer>
         )}
         <DrawingPreviewLayer
+          floorBoundaries={wallTopology.loops}
           wallDraftFragments={wallDraftFragments}
           draft={activeDraft}
           zoom={zoom}
@@ -1522,7 +1410,7 @@ export function DrawingCanvas() {
           )}
           {toolDef.interaction === "polyline" && (
             <span>
-              Click vertices · Double-click or press Enter to complete · Esc: cancel
+              {activeDraft.points.length >= 3 ? "Click the green start point to close" : "Click to add corners"} · Enter to finish · Esc to cancel
             </span>
           )}
         </div>

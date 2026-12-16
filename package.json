@@ -37,6 +37,7 @@
     "nanoid": "^6.0.2",
     "next": "16.4.6",
     "pg": "^8.23.1",
+    "polygon-clipping": "^0.15.7",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-hotkeys-hook": "^5.4.0",

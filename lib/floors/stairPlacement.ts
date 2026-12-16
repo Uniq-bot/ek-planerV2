@@ -118,6 +118,17 @@ export function getFloorSlabFootprints(
   return result;
 }
 
+export function stairDragPose(start: Point2D, end: Point2D) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const vertical = Math.abs(dy) > Math.abs(dx);
+  return {
+    widthMm: Math.round(Math.max(Math.abs(dx), Math.abs(dy))),
+    depthMm: Math.round(Math.min(Math.abs(dx), Math.abs(dy))),
+    rotationDeg: vertical ? (dy > 0 ? 90 : 270) : (dx > 0 ? 0 : 180),
+  };
+}
+
 function normalizedDegrees(degrees: number): number {
   return ((degrees % 360) + 360) % 360;
 }
@@ -138,13 +149,18 @@ function alignmentCandidates(
 
   return walls.flatMap((wall) => {
     if (!wall.visible || (wall.floorId ?? sourceFloorId) !== sourceFloorId) return [];
-    if (wall.width < settings.widthMm + clearance * 2) return [];
+    // Use the closest wall-relative quarter turn to the requested plan heading.
+    const turns = Math.round(((settings.rotationDeg ?? wall.rotation) - wall.rotation) / 90);
+    const rotation = normalizedDegrees(wall.rotation + turns * 90);
+    const alongRadius = turns % 2 ? halfDepth : halfWidth;
+    const normalRadius = turns % 2 ? halfWidth : halfDepth;
+    if (wall.width < 2 * (alongRadius + clearance)) return [];
     const radians = wall.rotation * Math.PI / 180;
     const tangent = { x: Math.cos(radians), y: Math.sin(radians) };
     const normal = { x: -tangent.y, y: tangent.x };
     const relative = { x: point.x - wall.x, y: point.y - wall.y };
     const along = relative.x * tangent.x + relative.y * tangent.y;
-    const clampedAlong = Math.max(-wall.width / 2 + halfWidth, Math.min(wall.width / 2 - halfWidth, along));
+    const clampedAlong = Math.max(-wall.width / 2 + alongRadius, Math.min(wall.width / 2 - alongRadius, along));
     const endMiss = Math.abs(along - clampedAlong);
     if (endMiss > snapDistance) return [];
     const signedSide = relative.x * normal.x + relative.y * normal.y;
@@ -152,12 +168,12 @@ function alignmentCandidates(
       ? signedSide < 0 ? "right" : "left"
       : mode;
     const sign = side === "left" ? 1 : -1;
-    const centerDistance = wall.depth / 2 + halfDepth + clearance;
+    const centerDistance = wall.depth / 2 + normalRadius + clearance;
     const x = wall.x + tangent.x * clampedAlong + normal.x * sign * centerDistance;
     const y = wall.y + tangent.y * clampedAlong + normal.y * sign * centerDistance;
     const distance = Math.hypot(point.x - x, point.y - y);
     return distance <= snapDistance
-      ? [{ x, y, rotation: normalizedDegrees(wall.rotation), snap: { wallId: wall.id, wallName: wall.name, side }, distance }]
+      ? [{ x, y, rotation, snap: { wallId: wall.id, wallName: wall.name, side }, distance }]
       : [];
   });
 }

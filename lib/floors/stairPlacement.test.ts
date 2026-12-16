@@ -1,6 +1,6 @@
 import type { PlanObject, StairDesignValues, StructureObject, WallObject } from "@/types/objects";
 import { DEFAULT_LAYERS, type ProjectFloor } from "@/types/project";
-import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement, type StairPlacementSettings } from "./stairPlacement";
+import { stairDragPose, getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement, type StairPlacementSettings } from "./stairPlacement";
 
 const floors: ProjectFloor[] = [
   { id: "ground", name: "Ground", elevationMm: 0, floorToFloorHeightMm: 3000, defaultCeilingHeightMm: 2700, slabThicknessMm: 150, ceilingThicknessMm: 120, slabInsetMm: 0 },
@@ -105,3 +105,14 @@ test("validates an edited stair against actual slabs, including an out-of-slab e
   expect(check({ ...stair, x: 18000 }).valid).toBe(false);
   expect(check({ ...stair, x: 18000 }).openingWithinSlab).toBe(false);
 });
+
+test.each([[2000, 1000, 0], [-2000, 1000, 180], [1000, 2000, 90], [1000, -2000, 270]])(
+  "drag to (%i, %i) preserves heading %i and wall clearance", (x, y, rotation) => {
+    const pose = stairDragPose({ x: 0, y: 0 }, { x, y });
+    expect(pose).toEqual({ widthMm: 2000, depthMm: 1000, rotationDeg: rotation });
+    const result = place({ x: 0, y: 800 }, config(pose), [wall()]);
+    expect(result.rotation).toBe(rotation);
+    expect(result.y).toBe(rotation % 180 ? 1180 : 680);
+    expect(Math.min(...result.footprint.map(point => point.y))).toBeGreaterThanOrEqual(179.999);
+  }
+);

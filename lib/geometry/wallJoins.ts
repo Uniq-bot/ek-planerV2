@@ -153,12 +153,13 @@ function extendEndpointToNearbyFace(
         travel > Math.min(target.wall.depth + ENDPOINT_MERGE_TOLERANCE_MM, sourceLen * 0.8 + ENDPOINT_MERGE_TOLERANCE_MM)) continue;
     const point = { x: endpoint.x + dx * travel, y: endpoint.y + dy * travel };
     const along = (point.x - target.start.x) * tx + (point.y - target.start.y) * ty;
-    // True end corners are already clustered; internal arc vertices aren't ends.
-    const minAlong = target.physicalStart ? ENDPOINT_MERGE_TOLERANCE_MM : -EXACT_WALL_ENDPOINT_TOLERANCE_MM;
-    const maxAlong = targetLen - (target.physicalEnd ? ENDPOINT_MERGE_TOLERANCE_MM : -EXACT_WALL_ENDPOINT_TOLERANCE_MM);
-    if (along <= minAlong || along >= maxAlong) continue;
-    const distance = Math.abs(travel);
-    if (!best || distance < best.distance) best = { point, distance };
+    // A branch can meet the end of the face, including a split host wall.
+    if (along < -EXACT_WALL_ENDPOINT_TOLERANCE_MM || along > targetLen + EXACT_WALL_ENDPOINT_TOLERANCE_MM) continue;
+    const join = target.physicalStart && along <= ENDPOINT_MERGE_TOLERANCE_MM ? target.start
+      : target.physicalEnd && targetLen - along <= ENDPOINT_MERGE_TOLERANCE_MM ? target.end
+      : point;
+    const distance = distanceBetween(endpoint, join);
+    if (!best || distance < best.distance) best = { point: join, distance };
   }
   return best?.point ?? endpoint;
 }

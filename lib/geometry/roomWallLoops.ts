@@ -2,6 +2,7 @@ import type { Point2D, RoomObject, WallObject } from "@/types/objects";
 import { computeWallTopology, type DetectedWallLoop } from "./wallJoins";
 import { isPolygonContained, isSimplePolygon, pointInPolygon, roomFootprint, signedPolygonArea } from "./floorOpening";
 
+import { isSmallerFinish } from "./floorFit";
 import { distanceBetween, projectPointOntoSegment } from "./math";
 import { getWallEndpoints } from "./wall";
 import { getWallArcMidpoint, getWallArcPoints, sampleArcBetween } from "./wallArc";
@@ -44,10 +45,17 @@ export function assignWallLoopFootprints(
   loops: DetectedWallLoop[]
 ): Map<string, { loopIndex: number; points: Point2D[]; hasCurvedWall: boolean }> {
   const candidates = rooms.flatMap((room) => loops.flatMap((loop, loopIndex) => {
-    if (room.floorCurve || (room.manualFloor && (!loop.chordPolygon || !room.floorSurfaceEnabled ||
-      room.floorRegionParentId || Math.abs(room.elevationMm) > 1 ||
-      (!boundariesCoincide(roomFootprint(room), loop.chordPolygon) &&
-        !sameOutlineExtents(room, roomFootprint(room), loop.innerPolygon))))) return [];
+    if (room.floorCurve || room.floorRegionParentId) return [];
+    if (room.manualFloor) {
+      if (!room.floorSurfaceEnabled || Math.abs(room.elevationMm) > 1) return [];
+      const outline = roomFootprint(room);
+      if (loop.chordPolygon) {
+        if (isSmallerFinish(outline, loop.innerPolygon)) return [];
+        if (!boundariesCoincide(outline, loop.chordPolygon) &&
+            !sameOutlineExtents(room, outline, loop.innerPolygon)) return [];
+      } else if (!boundariesCoincide(outline, loop.centerlinePolygon) ||
+                 !isPolygonContained(loop.innerPolygon, outline)) return [];
+    }
     const score = roomLoopMatchScore(room, loop.chordPolygon ?? loop.innerPolygon) ??
       (loop.chordPolygon ? roomLoopMatchScore(room, loop.innerPolygon) : null);
     return score === null ? [] : [{ roomId: room.id, loopIndex, score }];

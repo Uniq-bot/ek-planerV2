@@ -273,6 +273,8 @@ const OpeningSchema = z.object({
   sillHeight: z.number(),
   doorSwing: z.enum(["left-in", "left-out", "right-in", "right-out"]),
   styleId: z.string().optional(),
+  frameColor: z.string().regex(/^#[\da-f]{6}$/i).optional(),
+  reflectionDataUrl: z.string().max(256_000).regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/).optional(),
 });
 
 const FloorOpeningSchema = z.object({

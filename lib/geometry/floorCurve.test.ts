@@ -60,3 +60,12 @@ test("retains the editable edge metadata and sampled texture outline on save and
   expect(saved.polygonPoints).toEqual(curved.polygonPoints);
   expect(reshapeFloorEdge(saved, 0, -800)?.floorCurve?.vertices).toHaveLength(4);
 });
+
+test("a finish flush with all four walls can curve inward but never through the wall", () => {
+  const room = floor();
+  const walls = [{ id: "loop", points: roomFootprint(room) }];
+  const inward = { ...room, ...reshapeFloorEdge(room, 0, 400) };
+  const outward = { ...room, ...reshapeFloorEdge(room, 0, -400) };
+  expect(validateFloorCurveLayout(room, inward, [], walls)).toBeNull();
+  expect(validateFloorCurveLayout(room, outward, [], walls)).toMatch(/overlap/);
+});

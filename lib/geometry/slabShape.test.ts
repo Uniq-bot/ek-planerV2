@@ -1,5 +1,5 @@
 import { rectanglePolygon } from "./floorOpening";
-import { createSlabShape } from "./slabShape";
+import { createSlabShape, createSlabShapes } from "./slabShape";
 
 jest.mock("three", () => {
   class MockPath {
@@ -46,4 +46,14 @@ describe("architectural slab polygon geometry", () => {
 
     expect(shape.holes).toHaveLength(2);
   });
+});
+
+test("a finish spanning opposite walls splits the underlying slab into two solid pieces", () => {
+  const pieces = createSlabShapes({
+    footprint: rectanglePolygon(0, 0, 4000, 3000),
+    centerX: 0, centerY: 0, rotation: 0, insetMm: 0,
+    openings: [rectanglePolygon(0, 0, 1000, 3000)],
+  });
+  expect(pieces).toHaveLength(2);
+  expect(pieces.every(shape => shape.holes.length === 0)).toBe(true);
 });

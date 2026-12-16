@@ -31,7 +31,7 @@ import { exteriorWorldOutline, exteriorOutlineFrame, roofLocalCutout } from "@/l
 import { fenceWorldPath, fencePathFrame, validFencePath } from "@/lib/fences/geometry";
 import { isPolygonContained, isSimplePolygon } from "@/lib/geometry/floorOpening";
 import { polygonAreaMm2 } from "@/lib/geometry/math";
-import { ENDPOINT_MERGE_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
+import { ENDPOINT_MERGE_TOLERANCE_MM, EXACT_WALL_ENDPOINT_TOLERANCE_MM } from "@/lib/geometry/wallJoins";
 import { computeSnap, DRAG_SNAP_GRID_MM } from "@/lib/snapping/snapEngine";
 import { resolveExistingStairPlacement } from "@/lib/floors/stairPlacement";
 import { useEditorStore } from "@/store/editorStore";
@@ -89,6 +89,7 @@ export function SelectionLayer({
     primaryWallId: string;
     connected: ConnectedWallEntry[];
     excludeIds: Set<string>;
+    appliedPoint: Point2D;
   } | null>(null);
 
   const scale = getEffectiveScale(zoom);
@@ -161,10 +162,12 @@ export function SelectionLayer({
       if (!isWallObject(candidate)) continue;
       if (candidate.locked || layerMap.get(candidate.layerId)?.locked) continue;
       const ep = getWallEndpoints(candidate);
+      const tolerance = wall.preciseWallEnds || candidate.preciseWallEnds
+        ? EXACT_WALL_ENDPOINT_TOLERANCE_MM : ENDPOINT_MERGE_TOLERANCE_MM;
       if (
         candidate.id === wall.id
           ? draggingEnd === "start"
-          : distanceBetween(ep.start, draggedPt) <= ENDPOINT_MERGE_TOLERANCE_MM
+          : distanceBetween(ep.start, draggedPt) <= tolerance
       ) {
         connected.push({
           wallId: candidate.id,
@@ -181,7 +184,7 @@ export function SelectionLayer({
       } else if (
         candidate.id === wall.id
           ? draggingEnd === "end"
-          : distanceBetween(ep.end, draggedPt) <= ENDPOINT_MERGE_TOLERANCE_MM
+          : distanceBetween(ep.end, draggedPt) <= tolerance
       ) {
         connected.push({
           wallId: candidate.id,
@@ -202,6 +205,7 @@ export function SelectionLayer({
       primaryWallId: wall.id,
       connected,
       excludeIds,
+      appliedPoint: draggedPt,
     };
   };
 
@@ -250,6 +254,8 @@ export function SelectionLayer({
     if (!info || info.primaryWallId !== wall.id) return;
 
     const rawPt = { x: e.target.x(), y: e.target.y() };
+    const acceptsWallTarget = (point: Point2D) =>
+      info.connected.every(({ fixedAnchor }) => distanceBetween(fixedAnchor, point) >= 80);
     const snap = computeSnap({
       rawPoint: rawPt,
       objects: allObjects,
@@ -257,11 +263,17 @@ export function SelectionLayer({
       effectiveScale: scale,
       gridSizeMm: DRAG_SNAP_GRID_MM,
       excludeIds: info.excludeIds,
-      extraPoints: info.connected.map((c) => c.fixedAnchor),
+      wallEndpointCapture: true,
+      acceptsWallTarget,
     });
 
-    e.target.x(snap.point.x);
-    e.target.y(snap.point.y);
+    if (!acceptsWallTarget(snap.point)) {
+      e.target.position(info.appliedPoint);
+      useEditorStore.getState().setSnapVisuals([], null, []);
+      return;
+    }
+    info.appliedPoint = snap.point;
+    e.target.position(info.appliedPoint);
     useEditorStore
       .getState()
       .setSnapVisuals(snap.guides, snap.endpointHighlight ?? null, snap.kinds);
@@ -289,8 +301,7 @@ export function SelectionLayer({
     useEditorStore.getState().setSnapVisuals([], null, []);
     if (!info || info.primaryWallId !== wall.id) return;
 
-    const movedPt = { x: e.target.x(), y: e.target.y() };
-    const { wallPatches } = buildCornerPatches(info.connected, movedPt);
+    const { wallPatches } = buildCornerPatches(info.connected, info.appliedPoint);
 
     const updates: ObjectUpdateEntry[] = info.connected.map((entry) => {
       const target = wallPatches.find((p) => p.id === entry.wallId)!;

@@ -31,8 +31,13 @@ export interface ProjectFloor {
   parentFloorId?: string;
   /** Optional source floor whose room/wall footprint drives a slab-only level. */
   slabSourceFloorId?: string;
-  /** Closed wall outlines create floors unless disabled for this storey. */
+  /** Opt in to generating slabs from enclosed walls on this storey. */
   autoWallLoopFloors?: boolean;
+}
+
+/** Wall detection always runs, but creating a surface requires an explicit opt-in. */
+export function usesAutomaticFloors(floor: ProjectFloor | undefined): boolean {
+  return floor?.autoWallLoopFloors === true;
 }
 
 /** New floor datums align with the default wall top. */

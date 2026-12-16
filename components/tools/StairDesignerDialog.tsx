@@ -252,6 +252,19 @@ export function StairDesignerDialog({
 
             <section className="space-y-2 rounded-lg border border-slate-200 p-3">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Size and exact values</h3>
+              <div role="group" aria-label="Stair direction" className="grid grid-cols-4 gap-1">
+                {["→", "↓", "←", "↑"].map((arrow, index) => {
+                  const angle = index * 90;
+                  return (
+                    <button key={angle} type="button"
+                      aria-pressed={(((values.rotationDeg ?? 0) % 360) + 360) % 360 === angle}
+                      className="rounded border py-1 text-xs aria-pressed:border-blue-600 aria-pressed:bg-blue-50"
+                      onClick={() => setNumber("rotationDeg", angle)}>
+                      {arrow} {angle}°
+                    </button>
+                  );
+                })}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1"><Label htmlFor="stair-step-count">Risers</Label><Input id="stair-step-count" type="number" min={1} max={80} value={values.stepCount} onChange={(event) => setNumber("stepCount", Math.max(1, Number(event.target.value) || 1))} /></div>
                 <div className="space-y-1"><Label htmlFor="stair-going">Going (mm)</Label><Input id="stair-going" type="number" min={50} step={10} value={values.stepDepthMm} onChange={(event) => setNumber("stepDepthMm", Math.max(50, Number(event.target.value) || 50))} /></div>

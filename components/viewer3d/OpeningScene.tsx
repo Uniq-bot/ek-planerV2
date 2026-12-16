@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import type { Group } from "three";
-import { DoubleSide, Shape } from "three";
+import type { Group, MeshBasicMaterial } from "three";
+import { DoubleSide, Shape, SRGBColorSpace, TextureLoader } from "three";
 import { doorLayout, slidingDoorPanels } from "@/lib/3d/doorLayout";
 import { wallWithEmbeddedSlabEdges } from "@/lib/3d/wallMesh";
 import { getDefaultOpeningStyle, getOpeningStyleById } from "@/lib/openings/styles";
@@ -84,6 +84,32 @@ function OpeningTrim({
   );
 }
 
+// Keep the interior view clear and leave the ordinary glass visible if decoding fails.
+function PaneReflection({ url }: { url: string }) {
+  const material = useRef<MeshBasicMaterial>(null);
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    const target = material.current;
+    if (!target) return;
+    let active = true;
+    const texture = new TextureLoader().load(url, (map) => {
+      if (!active) return;
+      map.colorSpace = SRGBColorSpace;
+      target.map = map;
+      target.opacity = 0.89;
+      target.needsUpdate = true;
+      invalidate();
+    });
+    return () => {
+      active = false;
+      target.opacity = 0;
+      target.map = null;
+      texture.dispose();
+    };
+  }, [url, invalidate]);
+  return <meshBasicMaterial ref={material} transparent opacity={0} depthWrite={false} toneMapped={false} />;
+}
+
 function OpeningFrame({
   wall,
   opening,
@@ -106,6 +132,7 @@ function OpeningFrame({
   const wallDepth = opening.wallDepthMm / 1000 + 0.025;
   const centerS = opening.offsetFromWallCenterMm / 1000;
   const style = getOpeningStyleById(opening.styleId) ?? getDefaultOpeningStyle(opening.type);
+  const frameColor = opening.frameColor ?? style?.frameColor;
   const visual = style?.visual ?? (opening.type === "window" ? "mullions" : "flush");
   const twoLeaves = visual === "double-leaf" || visual === "glazed-double";
   const hasDoorModel = opening.type !== "window" && Boolean(style?.modelPath);
@@ -150,7 +177,7 @@ function OpeningFrame({
       <group position={[0, 0, (opening.arc?.frameInsetMm ?? 0) / 1000]}>
       {((opening.type !== "opening" && (!renderDoorModel || !style?.modelHasFrame)) ||
         (opening.type === "opening" && paneCutShape === "arch")) && (
-        <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} color={style?.frameColor}
+        <OpeningTrim width={width} height={height} depth={wallDepth} cutShape={paneCutShape} color={frameColor}
           frameWidth={opening.type === "door" || opening.type === "sliding-door" ? door.jamb : undefined} />
       )}
 
@@ -170,7 +197,7 @@ function OpeningFrame({
           <>
             {paneCutShape !== "round" && <mesh position={[0, FRAME_WIDTH / 2, 0]} castShadow>
               <boxGeometry args={[width, FRAME_WIDTH, wallDepth]} />
-              <meshStandardMaterial color={style?.frameColor ?? "#8B6847"} roughness={0.62} />
+              <meshStandardMaterial color={frameColor ?? "#8B6847"} roughness={0.62} />
             </mesh>}
             {visual === "round" ? (
               <mesh position={[0, height / 2, wallDepth / 2]}>
@@ -186,6 +213,12 @@ function OpeningFrame({
               <boxGeometry args={[paneWidth, paneHeight, 0.018]} />
               <meshStandardMaterial color="#A9DCEB" roughness={0.12} metalness={0.04} transparent opacity={0.34} depthWrite={false} side={DoubleSide} />
             </mesh>}
+            {!paneCutShape && visual !== "round" && opening.reflectionDataUrl && (
+              <mesh position={[0, height / 2, wallDepth / 2 + 0.011]} renderOrder={1}>
+                <planeGeometry args={[paneWidth, paneHeight]} />
+                <PaneReflection url={opening.reflectionDataUrl} />
+              </mesh>
+            )}
             {Array.from({ length: Math.max(0, (style?.gridColumns ?? (visual === "mullions" ? 2 : 1)) - 1) }, (_, index) => {
               const columns = style?.gridColumns ?? (visual === "mullions" ? 2 : 1);
               const mullionX = -width / 2 + width * ((index + 1) / columns);
@@ -198,12 +231,12 @@ function OpeningFrame({
                     ? 0.58 + 0.42 * Math.sqrt(Math.max(0, 1 - normalizedX ** 2))
                     : 1;
               const mullionHeight = Math.max(0, paneHeight * heightRatio);
-              return <mesh key={`mullion-v-${index}`} position={[mullionX, FRAME_WIDTH + mullionHeight / 2, wallDepth / 2 + 0.01]}><boxGeometry args={[0.025, mullionHeight, 0.03]} /><meshStandardMaterial color={style?.frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
+              return <mesh key={`mullion-v-${index}`} position={[mullionX, FRAME_WIDTH + mullionHeight / 2, wallDepth / 2 + 0.01]}><boxGeometry args={[0.025, mullionHeight, 0.03]} /><meshStandardMaterial color={frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
             })}
             {Array.from({ length: Math.max(0, (style?.gridRows ?? (visual === "mullions" ? 2 : 1)) - 1) }, (_, index) => {
               const rows = style?.gridRows ?? (visual === "mullions" ? 2 : 1);
               const mullionY = height * ((index + 1) / rows);
-              return <mesh key={`mullion-h-${index}`} position={[0, mullionY, wallDepth / 2 + 0.01]}><boxGeometry args={[width - FRAME_WIDTH * 2, 0.025, 0.03]} /><meshStandardMaterial color={style?.frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
+              return <mesh key={`mullion-h-${index}`} position={[0, mullionY, wallDepth / 2 + 0.01]}><boxGeometry args={[width - FRAME_WIDTH * 2, 0.025, 0.03]} /><meshStandardMaterial color={frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
             })}
           </>
         )}
@@ -229,7 +262,7 @@ function OpeningFrame({
             {visual === "transom" && <>
               <mesh position={[0, door.leafTop + door.jamb / 2, 0]}>
                 <boxGeometry args={[door.insideWidth, door.jamb, wallDepth]} />
-                <meshStandardMaterial color={style?.frameColor ?? "#8B6847"} roughness={0.62} />
+                <meshStandardMaterial color={frameColor ?? "#8B6847"} roughness={0.62} />
               </mesh>
               <mesh position={[0, (door.leafTop + door.jamb + door.top) / 2, 0]}>
                 <boxGeometry args={[door.leafWidth, Math.max(.001, door.top - door.leafTop - door.jamb), 0.018]} />

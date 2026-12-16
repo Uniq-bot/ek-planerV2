@@ -1,3 +1,6 @@
+import { fitFloorToWalls, floorFitsInside } from "@/lib/geometry/floorFit";
+import { computeWallTopology } from "@/lib/geometry/wallJoins";
+import { rectanglePolygon } from "@/lib/geometry/floorOpening";
 import type { FloorOpeningObject, FurnitureObject, OpeningObject, RoomObject, WallObject } from "@/types/objects";
 import type { Layer, ProjectFloor } from "@/types/project";
 import { deriveSceneModel } from "./sceneModel";
@@ -36,6 +39,8 @@ const floors: ProjectFloor[] = [
     slabInsetMm: 20,
   },
 ];
+
+const automaticFloors = floors.map(floor => ({ ...floor, autoWallLoopFloors: true }));
 
 const layers: Layer[] = [
   { id: "walls", name: "Walls", visible: true, locked: false, order: 0 },
@@ -321,7 +326,7 @@ describe("deriveSceneModel vertical dimensions", () => {
     const scene = deriveSceneModel({
       objects: [smallRoom, ...rectangleWalls()],
       layers,
-      floors,
+      floors: automaticFloors,
       activeFloorId: "ground",
     });
 
@@ -413,7 +418,7 @@ describe("deriveSceneModel vertical dimensions", () => {
   });
 
   test("leaves an empty next storey with a flat ceiling preview but no second slab", () => {
-    const upper = { ...floors[0], id: "upper", parentFloorId: "ground", elevationMm: 3000 };
+    const upper = { ...automaticFloors[0], id: "upper", parentFloorId: "ground", elevationMm: 3000 };
     const scene = deriveSceneModel({
       objects: [room("ground-room", { floorId: "ground" })],
       layers, floors: [floors[0], upper], activeFloorId: "ground",
@@ -601,7 +606,7 @@ describe("deriveSceneModel vertical dimensions", () => {
     const scene = deriveSceneModel({
       objects: rectangleWalls(),
       layers,
-      floors,
+      floors: automaticFloors,
       activeFloorId: "ground",
     });
 
@@ -614,7 +619,7 @@ describe("deriveSceneModel vertical dimensions", () => {
     const upper = { ...floors[0], id: "mezzanine", name: "Mezzanine",
       elevationMm: 3000, parentFloorId: "ground", autoWallLoopFloors: false };
     const walls = [...rectangleWalls("ground"), ...rectangleWalls(upper.id)];
-    const input = { layers, floors: [floors[0], upper], activeFloorId: upper.id };
+    const input = { layers, floors: [automaticFloors[0], upper], activeFloorId: upper.id };
     const empty = deriveSceneModel({ ...input, objects: walls });
     expect(empty.loopFloors.map((loop) => loop.floorId)).toEqual(["ground"]);
     expect(empty.ceilingSurfaces).toHaveLength(0);
@@ -784,7 +789,7 @@ test("an existing room finish and walkthrough wall follow a new curved exterior"
     floorTextureId: "oak",
   });
   const derive = (objects: Array<WallObject | RoomObject>) =>
-    deriveSceneModel({ objects, layers, floors, activeFloorId: "ground" });
+    deriveSceneModel({ objects, layers, floors: automaticFloors, activeFloorId: "ground" });
   const scene = derive([...curved, finishedRoom]);
   expect(scene.diagnostics).toEqual([]);
   expect(scene.rooms[0]).toMatchObject({ floorTextureId: "oak" });
@@ -844,4 +849,49 @@ test("a rectangular finish is clipped to its bowed perimeter even where another 
   const points = scene.rooms[0].footprint!;
   expect(points.some((point) => point.x > 2300)).toBe(true);
   expect(points.every((point) => point.x < 1800 || Math.abs(point.y) < 900)).toBe(true);
+});
+
+test("neighboring rooms with overlapping draft rectangles stop at opposite divider faces", () => {
+  const scene = deriveSceneModel({
+    objects: [
+      ...rectangleWalls(), { ...wall(2700), id: "divider", x: 0, width: 2000, rotation: 90 },
+      room("west", { x: -750, width: 1600, depth: 2000 }),
+      room("east", { x: 750, width: 1600, depth: 2000 }),
+    ],
+    layers, floors, activeFloorId: "ground",
+  });
+  expect(scene.rooms).toHaveLength(2);
+  expect(Math.max(...scene.rooms[0].footprint!.map(point => point.x))).toBeCloseTo(-75);
+  expect(Math.min(...scene.rooms[1].footprint!.map(point => point.x))).toBeCloseTo(75);
+  expect(scene.loopFloors).toHaveLength(0);
+});
+
+test("a flush manual slab follows straight wall faces with automatic floors off", () => {
+  const scene = deriveSceneModel({
+    objects: [...rectangleWalls(), room("finish", { manualFloor: true, width: 3000, depth: 2000 })],
+    layers, floors: floors.map(floor => ({ ...floor, autoWallLoopFloors: false })), activeFloorId: "ground",
+  });
+  expect(Math.max(...scene.rooms[0].footprint!.map(point => point.x))).toBeCloseTo(1425);
+  expect(scene.loopFloors).toHaveLength(0);
+});
+
+test("a partial finish at a wall stays visible and leaves the rest of the automatic floor intact", () => {
+  const walls = rectangleWalls();
+  const finish = room("flush", { manualFloor: true, x: -712.5, width: 1425, depth: 1850 });
+  const scene = deriveSceneModel({ objects: [...walls, finish], layers, floors: automaticFloors, activeFloorId: "ground" });
+  expect(scene.loopFloors).toHaveLength(1);
+  expect(scene.rooms[0].floorRegionParentId).toBe(scene.loopFloors[0].id);
+  expect(scene.diagnostics).toEqual([]);
+});
+
+test("a fitted floor inside a bowed wall replaces the whole automatic slab without duplication", () => {
+  const walls = rectangleWalls().map(w => w.id === "bottom" ? { ...w, arcSagittaMm: 520 } : w);
+  const loops = computeWallTopology(walls).loops;
+  const outline = fitFloorToWalls(rectanglePolygon(0, 0, 5000, 5000), loops)!;
+  expect(outline.length).toBeGreaterThan(4);
+  const finish = room("flush", { manualFloor: true, polygonPoints: outline });
+  const scene = deriveSceneModel({ objects: [...walls, finish], layers, floors: automaticFloors, activeFloorId: "ground" });
+  expect(scene.loopFloors).toHaveLength(0);
+  expect(scene.rooms).toHaveLength(1);
+  expect(floorFitsInside(scene.rooms[0].footprint!, loops[0].innerPolygon)).toBe(true);
 });

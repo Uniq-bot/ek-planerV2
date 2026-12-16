@@ -106,7 +106,7 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         name: "Floor Box",
         category: "floor",
         shortcut: "Shift+R",
-        description: "Draw a floor rectangle; inside an existing floor this creates a separately textured cutout region",
+        description: "Start in a room and draw a rectangle. The floor stops at the inner wall faces.",
         interaction: "box",
       },
       {
@@ -114,7 +114,7 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         name: "Floor Pen",
         category: "floor",
         shortcut: "Shift+P",
-        description: "Draw a polygon floor outline or, inside an existing floor, a separately textured cutout region",
+        description: "Draw a finish inside the walls. Click the green start point to close the outline.",
         interaction: "polyline",
       },
     ],

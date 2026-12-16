@@ -4,6 +4,7 @@ import { isWallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import { distanceBetween, getObjectBoundingBox, rotatePoint } from "@/lib/geometry/math";
 import { findNearestHostWall, getWallEndpoints } from "@/lib/geometry/wall";
+import { getWallArcPoints } from "@/lib/geometry/wallArc";
 
 export type SnapKind = "endpoint" | "wall" | "alignment" | "grid";
 
@@ -42,8 +43,10 @@ export interface SnapOptions {
   preferWallHosting?: boolean;
   openingWidthMm?: number;
   extraPoints?: Point2D[];
-  /** Target real wall corners with a screen-sized hit area while drawing walls. */
+  /** Use screen-sized magnets at wall ends and curved joins during wall editing. */
   wallEndpointCapture?: boolean;
+  /** Reject magnets that would collapse a wall being edited. */
+  acceptsWallTarget?: (point: Point2D) => boolean;
 }
 
 export function computeSnap(options: SnapOptions): SnapResult {
@@ -58,6 +61,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
     openingWidthMm,
     extraPoints = [],
     wallEndpointCapture = false,
+    acceptsWallTarget,
   } = options;
 
   if (!settings.snapEnabled) {
@@ -120,6 +124,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
       ? Math.min(300, 10 / Math.max(effectiveScale, 1e-4))
       : toleranceMm;
     for (const pt of candidates) {
+      if (acceptsWallTarget && !acceptsWallTarget(pt)) continue;
       const d = distanceBetween(rawPoint, pt);
       if (d < closestDist) {
         closestDist = d;
@@ -138,10 +143,47 @@ export function computeSnap(options: SnapOptions): SnapResult {
     }
   }
 
-  // 3. Wall centerline snapping (when drawing walls/lines/dimensions near existing wall)
+  // 3. In a wall gesture, pull a nearby visible curved edge to the same
+  // sampled centerline used by the junction builder. A true circular projection
+  // can miss those segments by a few millimetres and leave an open joint.
+  if (wallEndpointCapture && settings.snapWall && !preferWallHosting) {
+    const extraReachMm = Math.min(200, 8 / Math.max(effectiveScale, 1e-4));
+    let closest: Point2D | undefined;
+    let closestDistance = Infinity;
+    for (const wall of activeObjects) {
+      if (!isWallObject(wall) || !wall.arcSagittaMm) continue;
+      const reach = wall.depth / 2 + extraReachMm;
+      if (distanceBetween(rawPoint, wall) > wall.width / 2 + Math.abs(wall.arcSagittaMm) + reach) continue;
+      const points = getWallArcPoints(wall);
+      if (points.length < 3) continue;
+      const first = points[0], last = points[points.length - 1];
+      const capRadius = Math.min(Math.max(wall.depth / 2, extraReachMm), wall.width / 4);
+      if (Math.min(distanceBetween(rawPoint, first), distanceBetween(rawPoint, last)) <= capRadius) continue;
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const lengthSquared = dx * dx + dy * dy;
+        if (!lengthSquared) continue;
+        const t = Math.max(0, Math.min(1, ((rawPoint.x - a.x) * dx + (rawPoint.y - a.y) * dy) / lengthSquared));
+        const target = { x: a.x + t * dx, y: a.y + t * dy };
+        // Only the endpoint toggle controls magnets around the curved wall caps.
+        if (Math.min(distanceBetween(target, first), distanceBetween(target, last)) <= Math.min(wall.depth / 2, wall.width / 4)) continue;
+        const distance = distanceBetween(rawPoint, target);
+        if (distance <= reach && distance < closestDistance && (!acceptsWallTarget || acceptsWallTarget(target))) {
+          closest = target;
+          closestDistance = distance;
+        }
+      }
+    }
+    if (closest) {
+      return { point: closest, snapped: true, kinds: ["wall"], guides: [], endpointHighlight: closest };
+    }
+  }
+
+  // Keep the existing precision behavior for all other tools and targets.
   if (settings.snapWall && !preferWallHosting) {
     const wallMatch = findNearestHostWall(rawPoint, activeObjects, toleranceMm * 0.75, true);
-    if (wallMatch && wallMatch.distance <= toleranceMm) {
+    if (wallMatch && wallMatch.distance <= toleranceMm && (!acceptsWallTarget || acceptsWallTarget(wallMatch.projected))) {
       return {
         point: wallMatch.projected,
         snapped: true,

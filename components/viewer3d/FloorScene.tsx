@@ -24,7 +24,7 @@ import type {
   SceneStructuralSlab,
 } from "@/lib/3d/sceneModel";
 import { isPolygonContained, rectanglePolygon } from "@/lib/geometry/floorOpening";
-import { createSlabPrismGeometry, createSlabShape, perimeterAfterInset } from "@/lib/geometry/slabShape";
+import { createSlabPrismGeometry, createSlabShapes, perimeterAfterInset } from "@/lib/geometry/slabShape";
 import { getFloorTextureById } from "@/lib/floorTextures/catalog";
 import { getWallTextureById, type WallTextureAsset } from "@/lib/wallTextures/catalog";
 import { useOwnedGeometry } from "./useOwnedGeometry";
@@ -97,7 +97,7 @@ function SlabMesh({
   map,
   objectId,
 }: {
-  shape: Shape;
+  shape: Shape[];
   thicknessMm: number;
   topY: number;
   x: number;
@@ -168,7 +168,7 @@ function RoomFloor({ room, openings, regions }: { room: SceneRoom; openings: Sce
     )),
     [regions]
   );
-  const shape = useMemo(() => createSlabShape({
+  const shape = useMemo(() => createSlabShapes({
     footprint,
     centerX: room.xMm,
     centerY: room.yMm,
@@ -219,7 +219,7 @@ function TexturedRoomFloor({
   textureUrl,
 }: {
   room: SceneRoom;
-  shape: Shape;
+  shape: Shape[];
   x: number;
   topY: number;
   z: number;
@@ -267,7 +267,7 @@ export function CeilingSurfaces({ surfaces, showFloorSurfaces }: {
 }
 
 function CeilingFinish({ surface, side }: { surface: SceneCeilingSurface; side: typeof BackSide | typeof DoubleSide }) {
-  const geometry = useMemo(() => new ShapeGeometry(createSlabShape({
+  const geometry = useMemo(() => new ShapeGeometry(createSlabShapes({
     footprint: surface.footprint,
     centerX: 0,
     centerY: 0,
@@ -329,7 +329,7 @@ function LoopFloor({ loop, openings, regions }: { loop: SceneLoopFloor; openings
     )),
     [regions]
   );
-  const shape = useMemo(() => createSlabShape({
+  const shape = useMemo(() => createSlabShapes({
     footprint: loop.points,
     centerX,
     centerY,
@@ -371,7 +371,7 @@ function StructuralSlab({ slab, openings }: { slab: SceneStructuralSlab; opening
     () => containedOpenings(slab.floorId, footprint, slab.insetMm, openings),
     [slab.floorId, footprint, slab.insetMm, openings]
   );
-  const shape = useMemo(() => createSlabShape({
+  const shape = useMemo(() => createSlabShapes({
     footprint,
     centerX,
     centerY,

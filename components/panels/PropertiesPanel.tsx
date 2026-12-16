@@ -23,7 +23,7 @@ import {
   type WallMaterialAssignment,
   type WallMaterialType,
 } from "@/types/objects";
-import type { MeasurementUnit } from "@/types/project";
+import { usesAutomaticFloors, type MeasurementUnit } from "@/types/project";
 import { mmToUnit, unitToMm } from "@/lib/measurements/units";
 import { getWallArcLength } from "@/lib/geometry/wallArc";
 import { computeOpeningWorldPose } from "@/lib/geometry/wall";
@@ -340,7 +340,7 @@ function AutoWallLoopFloors({ floorId }: { floorId: string }) {
         <Label htmlFor="auto-wall-loop-floors">Auto floor from walls</Label>
         <Switch
           id="auto-wall-loop-floors"
-          checked={floor.autoWallLoopFloors !== false}
+          checked={usesAutomaticFloors(floor)}
           onCheckedChange={(autoWallLoopFloors) => useHistoryStore.getState().executeCommand(
             createUpdateFloorCommand(floor.id, { autoWallLoopFloors: floor.autoWallLoopFloors },
               { autoWallLoopFloors }, "Change automatic wall floors")
@@ -348,7 +348,9 @@ function AutoWallLoopFloors({ floorId }: { floorId: string }) {
         />
       </div>
       <p className="text-2xs text-slate-500">
-        For {floor.name}. Turn off to keep enclosed areas open and draw the slab yourself with Floor Box or Floor Pen.
+        {usesAutomaticFloors(floor)
+          ? `Enclosed walls on ${floor.name} generate floors in 2D and 3D. Turn off to draw only manual floors.`
+          : `Walls on ${floor.name} guide Floor Box and Floor Pen without adding a floor.`}
       </p>
     </div>
   );

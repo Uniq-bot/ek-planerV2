@@ -42,6 +42,7 @@ function worldBounds({ shape, thicknessMm, centerX, centerY, rotation, topY }) {
 
 compileTypeScript("lib/geometry/floorOpening.ts");
 compileTypeScript("lib/geometry/insetPolygon.ts");
+compileTypeScript("lib/geometry/floorFit.ts");
 compileTypeScript("lib/geometry/slabShape.ts");
 
 const floorOpening = await import(pathToFileURL(path.join(outputRoot, "lib/geometry/floorOpening.js")).href);

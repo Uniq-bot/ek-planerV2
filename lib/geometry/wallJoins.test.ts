@@ -215,3 +215,15 @@ test("a nearly overlapping V keeps full-width wall strips and clips their interi
   expect(a.outlineEdges!.some(([p1, p2]) =>
     p1.y === 75 && p2.y === 75 && Math.min(p1.x, p2.x) > 75)).toBe(true);
 });
+
+test("a wall ending on the face at a corner closes the room in either draw order", () => {
+  const walls = [
+    wall("north", 1500, 0, 3000, 0),
+    wall("east", 3000, 1037.5, 1925, 90),
+    wall("south", 1500, 2000, 3000, 0),
+    wall("west", 0, 1000, 2000, 90),
+  ];
+  for (const order of [walls, [...walls].reverse()]) {
+    expect(computeWallTopology(order).loops).toHaveLength(1);
+  }
+});

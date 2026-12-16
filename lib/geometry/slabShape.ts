@@ -1,3 +1,5 @@
+import clipping from "polygon-clipping";
+import { clipPolygon, openRing } from "./floorFit";
 import { ExtrudeGeometry, Path, Shape } from "three";
 import type { Point2D } from "@/types/objects";
 import { signedPolygonArea } from "./floorOpening";
@@ -67,7 +69,20 @@ export function createSlabShape({
   return shape;
 }
 
-export function createSlabPrismGeometry(shape: Shape, thicknessMm: number): ExtrudeGeometry {
+/** A finish touching the perimeter is a notch or a split, not an interior hole. */
+export function createSlabShapes(options: Parameters<typeof createSlabShape>[0]): Shape[] {
+  if (!options.openings.length) return [createSlabShape(options)];
+  const outer = perimeterAfterInset(options.footprint, options.insetMm);
+  const pieces = clipping.difference(clipPolygon(outer), ...options.openings.map(clipPolygon));
+  return pieces.map(([boundary, ...holes]) => createSlabShape({
+    ...options,
+    insetMm: 0,
+    footprint: openRing(boundary),
+    openings: holes.map(openRing),
+  }));
+}
+
+export function createSlabPrismGeometry(shape: Shape | Shape[], thicknessMm: number): ExtrudeGeometry {
   return new ExtrudeGeometry(shape, {
     depth: Math.max(1, thicknessMm) / 1000,
     bevelEnabled: false,

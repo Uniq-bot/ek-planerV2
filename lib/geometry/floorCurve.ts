@@ -1,5 +1,6 @@
 import type { Point2D, RoomObject } from "@/types/objects";
-import { isPolygonContained, isSimplePolygon, polygonsOverlap, roomFootprint, signedPolygonArea } from "./floorOpening";
+import { floorFitsInside } from "./floorFit";
+import { isSimplePolygon, polygonsOverlap, roomFootprint, signedPolygonArea } from "./floorOpening";
 import { distanceBetween, midpoint, rotatePoint } from "./math";
 import { mmRound } from "./precision";
 import { sampleArcBetween } from "./wallArc";
@@ -98,15 +99,16 @@ export function validateFloorCurveLayout(
   })), ...slabBoundaries]) {
     if (surface.id === room.id) continue;
     const points = surface.points;
-    if (surface.id === room.floorRegionParentId && !isPolygonContained(after, points)) {
+    if (surface.id === room.floorRegionParentId && !floorFitsInside(after, points)) {
       return "Keep the finish curve inside its parent floor.";
     }
-    if ("parentId" in surface && surface.parentId === room.id && !isPolygonContained(points, after)) {
+    if ("parentId" in surface && surface.parentId === room.id && !floorFitsInside(points, after)) {
       return "Keep the floor underneath its finish regions.";
     }
     if (!polygonsOverlap(after, points)) continue;
-    const remainsInside = isPolygonContained(before, points) && isPolygonContained(after, points);
-    const remainsOutside = isPolygonContained(points, before) && isPolygonContained(points, after);
+    const wasInside = floorFitsInside(before, points);
+    const remainsInside = wasInside && floorFitsInside(after, points);
+    const remainsOutside = !wasInside && floorFitsInside(points, before) && floorFitsInside(points, after);
     if (!remainsInside && !remainsOutside) return "The curved floor would overlap another floor surface.";
   }
   return null;

@@ -53,3 +53,26 @@ test("carries the tangent and size-aware chord offset through the opening previe
     snapped: false, openingTooWide: true, point: endpoint,
   });
 });
+
+test("bent wall endpoint drag grabs real ends, not other objects or excluded walls", () => {
+  const curved = { ...wall, arcSagittaMm: 300 };
+  const otherWall = { ...curved, id: "dragged" };
+  const result = computeSnap({ ...options, objects: [otherWall, curved], excludeIds: new Set(["dragged"]) });
+  expect(result).toMatchObject({ point: end, kinds: ["endpoint"] });
+  expect(computeSnap({ ...options, objects: [curved], acceptsWallTarget: () => false }).snapped).toBe(false);
+});
+
+test("curved sides magnetize to the render junction, independently from endpoint magnets", () => {
+  const curved = { ...wall, x: 0, y: 0, width: 2400, arcSagittaMm: 700 };
+  const curvedOptions = {
+    ...options, rawPoint: { x: 0, y: 810 }, objects: [curved],
+    settings: { ...settings, snapWall: true, snapEndpoint: false },
+  };
+  expect(computeSnap(curvedOptions)).toMatchObject({
+    point: { x: 0, y: 700 }, endpointHighlight: { x: 0, y: 700 }, kinds: ["wall"],
+  });
+  const nearEnd = { x: 1220, y: 0 };
+  expect(computeSnap({ ...curvedOptions, rawPoint: nearEnd }).point).toEqual(nearEnd);
+  expect(computeSnap({ ...curvedOptions, wallEndpointCapture: false }).snapped).toBe(false);
+  expect(computeSnap({ ...curvedOptions, settings: { ...curvedOptions.settings, snapEnabled: false } }).snapped).toBe(false);
+});

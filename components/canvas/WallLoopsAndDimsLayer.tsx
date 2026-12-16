@@ -57,7 +57,7 @@ export const AutoLoopsFloorLayer = memo(function AutoLoopsFloorLayer({
 
   const unmatchedLoops = loops.filter(
     (loop) =>
-      !rooms.some((r) => isPointInsidePolygon({ x: r.x, y: r.y }, loop.innerPolygon))
+      !rooms.some((r) => !r.floorRegionParentId && isPointInsidePolygon({ x: r.x, y: r.y }, loop.innerPolygon))
   );
 
   if (unmatchedLoops.length === 0) return null;
@@ -69,8 +69,8 @@ export const AutoLoopsFloorLayer = memo(function AutoLoopsFloorLayer({
           key={`floor-${loop.id}`}
           points={loop.innerPolygon.flatMap((p) => [p.x, p.y])}
           closed
-          fill="#FFFFFF"
-          opacity={0.48}
+          fill="#D9B684"
+          opacity={0.65}
         />
       ))}
     </Layer>
