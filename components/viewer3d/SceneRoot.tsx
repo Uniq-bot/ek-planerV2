@@ -160,7 +160,6 @@ function beginDragTint(object: Object3D): DragTintEntry[] {
     mesh.material = Array.isArray(original) ? tinted : tinted[0];
     entries.push({ mesh, original, tinted });
   });
-  tintDragMaterials(entries, "#22C55E");
   return entries;
 }
 
@@ -265,6 +264,16 @@ export function SceneRoot({
   } | null) => void;
 }) {
   const threeScene = useThree((state) => state.scene);
+  const shadowsDirty = useRef(true);
+  // Orbit and walkthrough move the camera, not the sun. Reuse the shadow
+  // pass until a scene commit, a gizmo move, or a cutaway visibility change.
+  useLayoutEffect(() => { shadowsDirty.current = true; });
+  useFrame(({ gl }) => {
+    if (shadowsDirty.current) {
+      gl.shadowMap.needsUpdate = true;
+      shadowsDirty.current = false;
+    }
+  });
   const visibleFurniture = useMemo(() => showFurniture ? scene.furniture : scene.furniture.filter((item) => item.category === "lighting"),
     [scene.furniture, showFurniture]);
   useEffect(() => walking ? undefined : addSelectionTargets(threeScene, new Set([
@@ -352,6 +361,28 @@ export function SceneRoot({
       sunPosition: [centerX - lightRadius, scene.bounds.maxY + lightRadius * 0.65, centerZ + lightRadius] as [number, number, number],
     },
   }[lighting];
+  const building = useMemo(() => {
+    const target = { x: centerX, z: centerZ };
+    return (
+      <>
+        {showFloorSurfaces && (
+          <>
+            <RoomFloors rooms={scene.rooms} openings={scene.floorOpenings} />
+            <LoopFloors loops={scene.loopFloors} openings={scene.floorOpenings} rooms={scene.rooms} />
+            <StructuralSlabs slabs={scene.structuralSlabs} openings={scene.floorOpenings} />
+          </>
+        )}
+        {showCeilings && <CeilingSurfaces surfaces={scene.ceilingSurfaces} showFloorSurfaces={showFloorSurfaces} />}
+        <WallScene walls={scene.walls} mode={wallMode} target={target} />
+        <OpeningScene walls={scene.walls} mode={wallMode} target={target} doorsOpen={doorsOpen} />
+        <StructureScene items={scene.structures} />
+        <ExteriorScene items={scene.exteriors} showRoofs={showRoofs} />
+        <FenceScene items={scene.fences} />
+        <LandscapeScene items={scene.landscape} />
+      </>
+    );
+  }, [scene, centerX, centerZ, wallMode, doorsOpen, showFloorSurfaces, showCeilings, showRoofs]);
+
   const handleSceneClick = (event: ThreeEvent<MouseEvent>) => {
     if (walking || event.delta > 4) return;
     const id = selectionId(event.object);
@@ -410,6 +441,7 @@ export function SceneRoot({
   const previewTransformDrag = () => {
     if (!selectedObjectId || !dragSnapshotRef.current.transform) return;
     if (!selectedObject || !selectedObject.parent) return;
+    shadowsDirty.current = true;
     const parent = selectedObject.parent;
     selectedObject.position.copy(parent.worldToLocal(transformHandle.position.clone()));
     if (transformMode === "rotate" && !selectedOpening) selectedObject.rotation.set(0, -transformHandle.rotation.y, 0);
@@ -418,8 +450,10 @@ export function SceneRoot({
     if (!transform) return;
     const valid = onTransformPreviewValidate(selectedObjectId, transform);
     const drag = dragSnapshotRef.current;
-    dragSnapshotRef.current = { ...drag, valid };
-    tintDragMaterials(drag.tint, valid ? "#22C55E" : "#EF4444");
+    if (drag.valid !== valid) {
+      drag.valid = valid;
+      tintDragMaterials(drag.tint, valid ? "#22C55E" : "#EF4444");
+    }
     onTransformPreviewChange(selectedObjectId, transform);
   };
 
@@ -431,6 +465,7 @@ export function SceneRoot({
       selectedObject.rotation.copy(snapshot.rotation);
       selectedObject.scale.copy(snapshot.scale);
     }
+    shadowsDirty.current = true;
     endDragTint(dragSnapshotRef.current.tint);
     if (selectedObjectId) onTransformPreviewChange(selectedObjectId, null);
     dragSnapshotRef.current = { transform: null, tint: [], valid: true };
@@ -469,28 +504,10 @@ export function SceneRoot({
           />
         )}
         <group scale={PLAN_MESH_SCALE}>
-          {showFloorSurfaces && (
-            <>
-              <RoomFloors rooms={scene.rooms} openings={scene.floorOpenings} />
-              <LoopFloors loops={scene.loopFloors} openings={scene.floorOpenings} rooms={scene.rooms} />
-              <StructuralSlabs slabs={scene.structuralSlabs} openings={scene.floorOpenings} />
-            </>
-          )}
-          {showCeilings && <CeilingSurfaces surfaces={scene.ceilingSurfaces} showFloorSurfaces={showFloorSurfaces} />}
-          <WallScene walls={scene.walls} mode={wallMode} target={{ x: centerX, z: centerZ }} />
-          <OpeningScene
-            walls={scene.walls}
-            mode={wallMode}
-            target={{ x: centerX, z: centerZ }}
-            doorsOpen={doorsOpen}
-          />
+          {building}
           {visibleFurniture.length > 0 && <FurnitureScene items={visibleFurniture} emitFixtureLights={!realSun} switchedLights={switchedLights} />}
           <ElectricalScene points={scene.electrical} switchedLights={switchedLights} switches={electricalSwitches}
             emit={!realSun} onToggle={onElectricalToggle} walking={walking} />
-          <StructureScene items={scene.structures} />
-          <ExteriorScene items={scene.exteriors} showRoofs={showRoofs} />
-          <FenceScene items={scene.fences} />
-          <LandscapeScene items={scene.landscape} />
         </group>
         {showLabels && <RoomLabels scene={scene} />}
         <primitive object={transformHandle} />

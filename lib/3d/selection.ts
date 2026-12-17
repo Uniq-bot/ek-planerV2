@@ -1,5 +1,12 @@
 import { Box3, BoxGeometry, Matrix4, Mesh, MeshBasicMaterial, Vector3, type Object3D } from "three";
 
+// Three.js raycasts hidden meshes by default. Returning false also skips the
+// children of a hidden opening group, including its model and selection box.
+export function raycastCutaway(this: Object3D, ...args: Parameters<Mesh["raycast"]>) {
+  if (!this.visible) return false;
+  if (this instanceof Mesh) Mesh.prototype.raycast.apply(this, args);
+}
+
 export function selectionId(object: Object3D): string | null {
   let current: Object3D | null = object;
   while (current) {
@@ -23,7 +30,7 @@ export function addSelectionTargets(root: Object3D, solidIds: Set<string>): () =
     const inverse = object.matrixWorld.clone().invert();
     object.traverse((child) => {
       if (!(child instanceof Mesh) || !child.visible) return;
-      child.geometry.computeBoundingBox();
+      if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
       if (child.geometry.boundingBox) bounds.union(child.geometry.boundingBox.clone().applyMatrix4(
         new Matrix4().multiplyMatrices(inverse, child.matrixWorld)
       ));

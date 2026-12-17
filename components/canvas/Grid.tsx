@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useMemo } from "react";
-import { Circle, Layer, Line } from "react-konva";
+import { memo } from "react";
+import { Circle, Layer, Shape } from "react-konva";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import type { Point2D } from "@/types/objects";
 
@@ -24,81 +24,38 @@ export const Grid = memo(function Grid({
 }: GridProps) {
   const scale = getEffectiveScale(zoom);
 
-  const lines = useMemo(() => {
-    if (!visible || viewportWidth <= 0 || viewportHeight <= 0) return [];
+  if (!visible || viewportWidth <= 0 || viewportHeight <= 0) return null;
 
-    // Adapt minor step when zoomed out so lines remain clean and legible
-    let minorStep = Math.max(1, gridSizeMm);
-    while (minorStep * scale < 12) {
-      minorStep *= 2;
-    }
-    const majorEvery = 5;
-
-    const minWorldX = -pan.x / scale;
-    const maxWorldX = (viewportWidth - pan.x) / scale;
-    const minWorldY = -pan.y / scale;
-    const maxWorldY = (viewportHeight - pan.y) / scale;
-
-    const startXi = Math.floor(minWorldX / minorStep) - 1;
-    const endXi = Math.ceil(maxWorldX / minorStep) + 1;
-    const startYi = Math.floor(minWorldY / minorStep) - 1;
-    const endYi = Math.ceil(maxWorldY / minorStep) + 1;
-
-    const result: Array<{
-      key: string;
-      points: number[];
-      isMajor: boolean;
-      isOrigin: boolean;
-    }> = [];
-
-    for (let i = startXi; i <= endXi; i++) {
-      const x = i * minorStep;
-      const isOrigin = i === 0;
-      const isMajor = i % majorEvery === 0;
-      result.push({
-        key: `vx-${i}`,
-        points: [x, minWorldY, x, maxWorldY],
-        isMajor,
-        isOrigin,
-      });
-    }
-
-    for (let j = startYi; j <= endYi; j++) {
-      const y = j * minorStep;
-      const isOrigin = j === 0;
-      const isMajor = j % majorEvery === 0;
-      result.push({
-        key: `hy-${j}`,
-        points: [minWorldX, y, maxWorldX, y],
-        isMajor,
-        isOrigin,
-      });
-    }
-
-    return result;
-  }, [visible, gridSizeMm, scale, pan.x, pan.y, viewportWidth, viewportHeight]);
-
-  if (!visible) return null;
-
-  const thinStroke = 1 / scale;
+  let step = Math.max(1, gridSizeMm);
+  while (step * scale < 12) step *= 2;
+  const left = -pan.x / scale;
+  const top = -pan.y / scale;
+  const right = (viewportWidth - pan.x) / scale;
+  const bottom = (viewportHeight - pan.y) / scale;
   const originStroke = 1.25 / scale;
 
   return (
     <Layer listening={false}>
-      {lines.map((line) => (
-        <Line
-          key={line.key}
-          points={line.points}
-          stroke={
-            line.isOrigin
-              ? "#93C5FD"
-              : line.isMajor
-              ? "#DDE1E8"
-              : "#ECEEF2"
+      {/* Batch grid lines by stroke instead of updating a node for every line on pan. */}
+      <Shape sceneFunc={(ctx) => {
+        const lineKind = (index: number) => index === 0 ? 2 : index % 5 === 0 ? 1 : 0;
+        ["#ECEEF2", "#DDE1E8", "#93C5FD"].forEach((color, kind) => {
+          ctx.beginPath();
+          ctx.setAttr("strokeStyle", color);
+          ctx.setAttr("lineWidth", kind === 2 ? originStroke : 1 / scale);
+          for (let i = Math.floor(left / step); i <= Math.ceil(right / step); i++) {
+            if (lineKind(i) !== kind) continue;
+            ctx.moveTo(i * step, top);
+            ctx.lineTo(i * step, bottom);
           }
-          strokeWidth={line.isOrigin ? originStroke : thinStroke}
-        />
-      ))}
+          for (let i = Math.floor(top / step); i <= Math.ceil(bottom / step); i++) {
+            if (lineKind(i) !== kind) continue;
+            ctx.moveTo(left, i * step);
+            ctx.lineTo(right, i * step);
+          }
+          ctx.stroke();
+        });
+      }} />
       {/* Subtle origin (0,0) marker */}
       <Circle
         x={0}

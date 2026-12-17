@@ -38,7 +38,7 @@ import {
 } from "@/types/objects";
 import { isPolygonContained, polygonsOverlap, rectanglePolygon } from "@/lib/geometry/floorOpening";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
-import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
+import { createSlabFootprintReader, type getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
 import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
 import { computeOpeningWorldPose, syncWallGeometryFields } from "@/lib/geometry/wall";
 import { getWallArcLength, wallArcLengthFromOffset } from "@/lib/geometry/wallArc";
@@ -89,8 +89,6 @@ interface CameraTransition {
 
 type Vec3Tuple = [number, number, number];
 type TransformMode = "translate" | "rotate" | "scale";
-
-const MIN_VIEWER_LOADING_MS = 1000;
 
 function SceneLoadingSignal({ onReady }: { onReady: (ready: boolean) => void }) {
   useEffect(() => { onReady(false); }, [onReady]);
@@ -375,6 +373,7 @@ function transformIsPlaceable(
     if (base >= otherTop || top <= otherBase) return false;
     return polygonsOverlap(footprint, rectanglePolygon(other.x, other.y, other.width, other.depth, other.rotation));
   });
+  if (hasPlanCollision) return false;
   const hasWallCollision = objects.some((other) => {
     if (!isWallObject(other) || floorIdOfObject(other, activeFloorId) !== candidateFloorId) return false;
     const wallBase = floorElevationMm + other.elevationMm;
@@ -382,7 +381,7 @@ function transformIsPlaceable(
     if (base >= wallTop || top <= wallBase) return false;
     return polygonsOverlap(footprint, rectanglePolygon(other.x, other.y, other.width, other.depth, other.rotation));
   });
-  return !hasPlanCollision && !hasWallCollision;
+  return !hasWallCollision;
 }
 
 function ObjectTransformPanel({
@@ -693,7 +692,8 @@ function CameraRig({
     const controls = controlsRef.current;
     if (!(camera instanceof PerspectiveCamera) || !controls) return;
 
-    actionsRef.current.getCameraSnapshot = () => {
+    const actions = actionsRef.current;
+    actions.getCameraSnapshot = () => {
       const currentControls = controlsRef.current;
       if (!currentControls) return null;
       return {
@@ -702,7 +702,7 @@ function CameraRig({
         up: camera.up.toArray() as Vec3Tuple,
       };
     };
-    actionsRef.current.restoreCameraSnapshot = (snapshot) => {
+    actions.restoreCameraSnapshot = (snapshot) => {
       const currentControls = controlsRef.current;
       if (!currentControls) return;
       const target = new Vector3(...snapshot.target);
@@ -726,8 +726,8 @@ function CameraRig({
     };
 
     return () => {
-      delete actionsRef.current.getCameraSnapshot;
-      delete actionsRef.current.restoreCameraSnapshot;
+      delete actions.getCameraSnapshot;
+      delete actions.restoreCameraSnapshot;
     };
   }, [actionsRef, camera, invalidate]);
 
@@ -793,10 +793,11 @@ function CanvasCaptureBridge({ actionsRef }: { actionsRef: ViewerActionsRef }) {
       }
     };
 
-    actionsRef.current.captureImage = captureImage;
+    const actions = actionsRef.current;
+    actions.captureImage = captureImage;
     return () => {
-      if (actionsRef.current.captureImage === captureImage) {
-        delete actionsRef.current.captureImage;
+      if (actions.captureImage === captureImage) {
+        delete actions.captureImage;
       }
     };
   }, [actionsRef, camera, gl, scene]);
@@ -827,13 +828,8 @@ export function Viewer3DWorkspace() {
   const study = savedStudy ?? initialStudy;
   const realSun = useMemo(() => getStudySun(study), [study]);
   const [sceneReady, setSceneReady] = useState(false);
-  const [minimumLoadingElapsed, setMinimumLoadingElapsed] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setMinimumLoadingElapsed(true), MIN_VIEWER_LOADING_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
   const hydrated = useProjectStore((state) => state.hydrated);
-  const viewerReady = hydrated && sceneReady && minimumLoadingElapsed;
+  const viewerReady = hydrated && sceneReady;
   const compassRoseRef = useRef<HTMLDivElement | null>(null);
   const projectId = useProjectStore((state) => state.project.id);
   const objects = useProjectStore((state) => state.project.objects);
@@ -917,8 +913,8 @@ export function Viewer3DWorkspace() {
     [transformPreview, previewObjects, layers, floors, activeFloorId, visibleFloorIds, baseScene]
   );
   const worldBounds = useMemo(() => modelToWorldBounds(scene.bounds), [scene.bounds]);
-  const slabFootprints = useMemo(
-    () => getFloorSlabFootprints(objects, floors, activeFloorId),
+  const readSlabFootprints = useMemo(
+    () => createSlabFootprintReader(objects, floors, activeFloorId),
     [objects, floors, activeFloorId]
   );
   const roomTargets = useMemo(() => {
@@ -1333,6 +1329,7 @@ export function Viewer3DWorkspace() {
       <Canvas
         frameloop="demand"
         shadows
+        onCreated={({ gl }) => { gl.shadowMap.autoUpdate = false; }}
         dpr={[1, 1.5]}
         camera={{ position: [8, 7, 10], fov: 42, near: 0.05, far: 1000 }}
         gl={{ antialias: true, powerPreference: "high-performance" }}
@@ -1376,7 +1373,7 @@ export function Viewer3DWorkspace() {
             onSelectObject={setSelectedObjectId}
             onTransformCommit={commitObjectTransform}
             onTransformPreviewValidate={(id, transform) => {
-              const object = objects.find((candidate) => candidate.id === id);
+              const object = objectById.get(id);
               if (!object) return false;
               if (freePlacement && !isOpeningObject(object) && object.type !== "fence") {
                 return Object.values(transform).every(Number.isFinite);
@@ -1388,7 +1385,7 @@ export function Viewer3DWorkspace() {
                 floors,
                 activeFloorId,
                 scene.walls,
-                slabFootprints
+                readSlabFootprints()
               );
             }}
             onTransformPreviewChange={(id, transform) => {
@@ -1397,6 +1394,10 @@ export function Viewer3DWorkspace() {
                 setTransformPreview(null);
                 return;
               }
+              // TransformControls already moves the selected group. Only rebuild
+              // the plan when the preview also changes other geometry.
+              const object = objectById.get(id);
+              if (!object || !(isWallObject(object) || isOpeningObject(object) || object.type === "stairs")) return;
               const now = performance.now();
               if (now - lastTransformPreviewAtRef.current < 34) return;
               lastTransformPreviewAtRef.current = now;

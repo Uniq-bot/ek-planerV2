@@ -14,6 +14,7 @@ import type { WallMaterial } from "@/types/objects";
 import type { WallMaterialAssignment } from "@/types/objects";
 import { getWallTextureById } from "@/lib/wallTextures/catalog";
 import { createWallGeometryAtHeight, wallWithEmbeddedSlabEdges } from "@/lib/3d/wallMesh";
+import { raycastCutaway } from "@/lib/3d/selection";
 import { isWallHiddenByCutaway } from "@/lib/3d/wallVisibility";
 import type { SceneWall } from "@/lib/3d/sceneModel";
 import { useOwnedGeometry } from "./useOwnedGeometry";
@@ -100,42 +101,6 @@ function LoadedWallTextureMaterial({
   );
 }
 
-function getGeometrySignature(wall: SceneWall): string {
-  return [
-    wall.xMm,
-    wall.yMm,
-    wall.widthMm,
-    wall.depthMm,
-    wall.heightMm,
-    wall.floorSlabEmbedMm,
-    wall.ceilingSlabEmbedMm,
-    wall.rotationRad,
-    ...wall.renderSegments.flatMap((segment) => [
-      segment.sourceStartMm,
-      segment.sourceEndMm,
-      segment.startConnected,
-      segment.endConnected,
-      segment.startJunction,
-      segment.endJunction,
-      ...segment.points.flatMap((point) => [point.x, point.y]),
-      segment.startCenter.x,
-      segment.startCenter.y,
-      segment.endCenter.x,
-      segment.endCenter.y,
-    ]),
-    ...wall.openings.flatMap((opening) => [
-      opening.id,
-      opening.widthMm,
-      opening.heightMm,
-      opening.sillFromWallBaseMm,
-      opening.offsetFromWallCenterMm,
-      opening.styleId ?? "",
-      opening.arc?.startMm,
-      opening.arc?.endMm,
-    ]),
-  ].join(":");
-}
-
 function WallMesh({
   wall,
   mode,
@@ -146,7 +111,6 @@ function WallMesh({
   target: { x: number; z: number };
 }) {
   const meshRef = useRef<Mesh>(null);
-  const sourceGeometrySignature = getGeometrySignature(wall);
   const renderWall = useMemo(
     () => wallWithEmbeddedSlabEdges(wall),
     [wall]
@@ -155,11 +119,9 @@ function WallMesh({
     ? renderWall.heightMm * LOW_WALL_HEIGHT_RATIO
     : renderWall.heightMm;
   const capConnectedEnds = mode === "cutaway";
-  const geometrySignature = `${sourceGeometrySignature}:${displayHeightMm}:${capConnectedEnds}`;
   const geometry = useMemo(
     () => createWallGeometryAtHeight(renderWall, displayHeightMm, { capConnectedEnds }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [geometrySignature, renderWall]
+    [renderWall, displayHeightMm, capConnectedEnds]
   );
   useOwnedGeometry(geometry);
   const style = WALL_STYLE[wall.material];
@@ -167,18 +129,22 @@ function WallMesh({
   const color = assignment?.colorTint ?? wall.color ?? style.color;
   const hasTexture = Boolean(assignment?.textureAssetId && getWallTextureById(assignment.textureAssetId));
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, gl }) => {
     const mesh = meshRef.current;
     if (!mesh) return;
     // Reveal the interior by hiding facing walls, not by making the remaining
     // walls transparent. Keep true glass transparent in all three wall modes.
     const visible = mode !== "cutaway" || !isWallHiddenByCutaway(wall, camera.position, target);
-    if (mesh.visible !== visible) mesh.visible = visible;
+    if (mesh.visible !== visible) {
+      mesh.visible = visible;
+      gl.shadowMap.needsUpdate = true;
+    }
   });
 
   return (
     <mesh
       ref={meshRef}
+      raycast={raycastCutaway}
       position={[
         wall.xMm / 1000,
         (wall.floorElevationMm + renderWall.elevationMm) / 1000,

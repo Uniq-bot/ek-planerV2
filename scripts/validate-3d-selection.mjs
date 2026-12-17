@@ -14,7 +14,7 @@ fs.writeFileSync(compiledPath, ts.transpileModule(
   fs.readFileSync(path.join(projectRoot, "lib/3d/selection.ts"), "utf8"),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }
 ).outputText);
-const { addSelectionTargets, selectionId } = await import(pathToFileURL(compiledPath).href);
+const { addSelectionTargets, raycastCutaway, selectionId } = await import(pathToFileURL(compiledPath).href);
 
 try {
   const scene = new Group();
@@ -38,6 +38,18 @@ try {
   assert.equal(selectionId(hits[0].object), "chair");
   assert.equal(selectionId(furniture.children[0]), "chair");
   assert.equal(selectionId(scene), null, "Decorative scene objects should not intercept selection");
+  furniture.raycast = raycastCutaway;
+  furniture.visible = false;
+  assert.equal(ray.intersectObject(scene, true).length, 0, "Cutaway openings must not block objects behind them");
+  furniture.visible = true;
+  assert.ok(ray.intersectObject(scene, true).length > 0);
+  const wall = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+  wall.raycast = raycastCutaway;
+  wall.position.copy(furniture.position);
+  wall.updateMatrixWorld(true);
+  assert.ok(ray.intersectObject(wall).length > 0);
+  wall.visible = false;
+  assert.equal(ray.intersectObject(wall).length, 0, "Hidden walls must not intercept clicks");
   cleanup();
   assert.equal(furniture.children.length, 2, "Selection targets should be removed on cleanup");
   assert.equal(ray.intersectObject(scene, true).length, 0);

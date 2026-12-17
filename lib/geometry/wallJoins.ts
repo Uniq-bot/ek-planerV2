@@ -138,6 +138,13 @@ function extendEndpointToNearbyFace(
   let best: { point: Point2D; distance: number } | null = null;
   for (const target of spans) {
     if (source.wall.id === target.wall.id || target.wall.preciseWallEnds) continue;
+    // The intersection is at most one wall depth plus the join tolerance
+    // away, and must lie on the finite target span (within endpoint epsilon).
+    const reach = target.wall.depth + ENDPOINT_MERGE_TOLERANCE_MM + EXACT_WALL_ENDPOINT_TOLERANCE_MM;
+    if (endpoint.x < Math.min(target.start.x, target.end.x) - reach ||
+        endpoint.x > Math.max(target.start.x, target.end.x) + reach ||
+        endpoint.y < Math.min(target.start.y, target.end.y) - reach ||
+        endpoint.y > Math.max(target.start.y, target.end.y) + reach) continue;
     const targetLen = distanceBetween(target.start, target.end);
     if (targetLen <= EXACT_WALL_ENDPOINT_TOLERANCE_MM) continue;
     const tx = (target.end.x - target.start.x) / targetLen;
@@ -183,11 +190,20 @@ function splitWallsAtIntersections(walls: WallObject[]): SubWallSegment[] {
   }));
 
   const splitParams = new Map(rawEndpoints.map(({ key }) => [key, [0, 1]]));
+  // Both segments may extend by the intersection tolerance at their ends.
+  const bounds = rawEndpoints.map(({ start, end }) => ({
+    minX: Math.min(start.x, end.x) - EXACT_WALL_ENDPOINT_TOLERANCE_MM,
+    maxX: Math.max(start.x, end.x) + EXACT_WALL_ENDPOINT_TOLERANCE_MM,
+    minY: Math.min(start.y, end.y) - EXACT_WALL_ENDPOINT_TOLERANCE_MM,
+    maxY: Math.max(start.y, end.y) + EXACT_WALL_ENDPOINT_TOLERANCE_MM,
+  }));
 
   for (let i = 0; i < rawEndpoints.length; i++) {
     const wi = rawEndpoints[i];
     const lenI = Math.max(1, distanceBetween(wi.start, wi.end));
     for (let j = i + 1; j < rawEndpoints.length; j++) {
+      const a = bounds[i], b = bounds[j];
+      if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY) continue;
       const wj = rawEndpoints[j];
       if (wi.wall.id === wj.wall.id) continue;
       const lenJ = Math.max(1, distanceBetween(wj.start, wj.end));
@@ -357,6 +373,7 @@ function buildSubSegmentGraph(segments: SubWallSegment[]): {
     let closestDistance = Infinity;
     for (const c of clusters) {
       const toleranceMm = precise || c.precise ? EXACT_WALL_ENDPOINT_TOLERANCE_MM : ENDPOINT_MERGE_TOLERANCE_MM;
+      if (Math.abs(c.point.x - pt.x) > toleranceMm || Math.abs(c.point.y - pt.y) > toleranceMm) continue;
       const distance = distanceBetween(c.point, pt);
       const advance = (c.point.x - pt.x) * dx + (c.point.y - pt.y) * dy;
       if (distance <= toleranceMm && distance < closestDistance && advance <= maxAdvance) {

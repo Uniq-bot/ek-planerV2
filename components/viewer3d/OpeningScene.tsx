@@ -7,6 +7,7 @@ import { DoubleSide, Shape, SRGBColorSpace, TextureLoader } from "three";
 import { doorLayout, slidingDoorPanels } from "@/lib/3d/doorLayout";
 import { wallWithEmbeddedSlabEdges } from "@/lib/3d/wallMesh";
 import { getDefaultOpeningStyle, getOpeningStyleById } from "@/lib/openings/styles";
+import { raycastCutaway } from "@/lib/3d/selection";
 import { isWallHiddenByCutaway } from "@/lib/3d/wallVisibility";
 import type { SceneWall } from "@/lib/3d/sceneModel";
 import type { WallViewMode } from "./viewerTypes";
@@ -124,7 +125,6 @@ function OpeningFrame({
   doorsOpen: boolean;
 }) {
   const groupRef = useRef<Group>(null);
-  const camera = useThree((state) => state.camera);
   const renderWall = wallWithEmbeddedSlabEdges(wall);
   const modelWidthMm = opening.arc?.frameWidthMm ?? opening.widthMm;
   const width = modelWidthMm / 1000;
@@ -151,16 +151,20 @@ function OpeningFrame({
   const swingOut = opening.doorSwing === "left-out" || opening.doorSwing === "right-out";
   const wallScale = mode === "low" ? 0.45 : 1;
 
-  useFrame(() => {
+  useFrame(({ camera, gl }) => {
     const group = groupRef.current;
     if (!group) return;
     const visible = mode !== "cutaway" || !isWallHiddenByCutaway(wall, camera.position, target);
-    if (group.visible !== visible) group.visible = visible;
+    if (group.visible !== visible) {
+      group.visible = visible;
+      gl.shadowMap.needsUpdate = true;
+    }
   });
 
   return (
     <group
       ref={groupRef}
+      raycast={raycastCutaway}
       position={[
         wall.xMm / 1000,
         (wall.floorElevationMm + renderWall.elevationMm) / 1000,

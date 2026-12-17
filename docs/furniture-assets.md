@@ -17,4 +17,8 @@ instance dimensions, so edits in the 2D properties remain in sync.
 
 The GLTF loader uses the locally bundled Draco decoder in `public/draco/`.
 Three.js GLTFLoader handles WebP texture extensions directly. Do not run model
-optimization from the application; optimize assets offline before adding them.
+optimization from the application. The `models:manifest` step before dev and
+build creates WebP variants for external PNG and JPEG textures (color
+maps of at least 256 KiB and data maps of at least 1 MiB) in `public/model-textures/`. The longest edge is capped at 1024 px.
+The originals stay alongside the glTF. Run `npm run models:manifest` after
+changing a source and include the generated manifest in the change.

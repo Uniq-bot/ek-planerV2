@@ -1,8 +1,8 @@
 import manifest from "./modelManifest.json";
 
 const MODEL_CACHE = "ekplanner-furniture-models-v1";
-const downloadInFlight = new Map<string, Promise<Response>>();
-type ModelPackage = { version: string; resources: string[] };
+const downloadInFlight = new Map<string, Promise<Blob>>();
+type ModelPackage = { version: string; resources: string[]; textureUrls?: Record<string, string> };
 export type ModelProgress = { loaded: number; total: number };
 const modelPackages: Record<string, ModelPackage> = manifest;
 
@@ -37,35 +37,42 @@ export async function getCachedFurnitureModelPaths(): Promise<ReadonlySet<string
   }
 }
 
-async function fetchModelFile(cache: Cache | undefined, url: string): Promise<Response> {
+async function fetchModelFile(cache: Cache | undefined, url: string, source: string): Promise<Blob> {
   try {
     const saved = await cache?.match(url);
-    if (saved) return saved;
+    if (saved) return await saved.blob();
   } catch {
     // A cache read is optional; the model should still be usable.
   }
 
-  const response = await fetch(url);
+  // Cache under the versioned glTF path so online and offline loaders use
+  // the same resource keys, including after an encoding change.
+  let response = await fetch(source);
+  if (source !== url && (response.status === 404 || response.headers.get("content-type")?.includes("text/html"))) {
+    // A direct Next.js start may have skipped the asset generation step.
+    response = await fetch(url);
+  }
   if (!response.ok || response.status === 206 ||
       response.headers.get("content-type")?.includes("text/html")) {
     throw new Error("Could not download model file: " + url);
   }
 
+  const body = await response.blob();
   try {
-    if (cache) await cache.put(url, response.clone());
+    if (cache) await cache.put(url, new Response(body));
   } catch {
     // A full or blocked cache should not prevent the user from placing furniture.
   }
-  return response;
+  return body;
 }
 
-function getModelFile(cache: Cache | undefined, url: string): Promise<Response> {
+function getModelFile(cache: Cache | undefined, url: string, source = url): Promise<Blob> {
   let pending = downloadInFlight.get(url);
   if (!pending) {
-    pending = fetchModelFile(cache, url).finally(() => downloadInFlight.delete(url));
+    pending = fetchModelFile(cache, url, source).finally(() => downloadInFlight.delete(url));
     downloadInFlight.set(url, pending);
   }
-  return pending.then((response) => response.clone());
+  return pending;
 }
 
 /** Fetch only this catalog model and its own textures/buffers. */
@@ -88,8 +95,7 @@ export async function downloadFurnitureModel(
     try {
       while (!failed && next < total) {
         const path = paths[next++];
-        const response = await getModelFile(cache, versionedFile(path, entry.version));
-        const body = await response.blob();
+        const body = await getModelFile(cache, versionedFile(path, entry.version), entry.textureUrls?.[path]);
         if (failed) return;
         if (retainFiles) files.set(path, body);
         onProgress?.({ loaded: ++loaded, total });

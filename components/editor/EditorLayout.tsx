@@ -9,21 +9,23 @@ import { useProjectStore } from "@/store/projectStore";
 import { usePreferencesStore } from "@/store/preferencesStore";
 import { useEditorShortcuts } from "@/lib/keyboard/useEditorShortcuts";
 
-import { HorizontalRuler } from "@/components/canvas/HorizontalRuler";
-import { VerticalRuler } from "@/components/canvas/VerticalRuler";
-import { KeyboardShortcutsDialog } from "@/components/panels/KeyboardShortcutsDialog";
-import { ToolSearchDialog } from "@/components/panels/ToolSearchDialog";
+import { RulerCanvas } from "@/components/canvas/RulerCanvas";
 
 import { AccountProvider } from "@/components/auth/AccountProvider";
 import { TopToolbar } from "./TopToolbar";
-import { LeftToolbar } from "./LeftToolbar";
-import { CatalogSidebar, type CatalogSelection } from "./CatalogSidebar";
-import { RightInspector } from "./RightInspector";
+import type { CatalogSelection } from "./CatalogSidebar";
 import { ResizablePanel } from "./ResizablePanel";
 import { MIN_PANEL, resolvePanelWidths } from "@/lib/editor/panelWidths";
-import { BottomStatusBar } from "./BottomStatusBar";
-import { MobileEditorPanels, type MobilePanel } from "./MobileEditorPanels";
+import type { MobilePanel } from "./MobileEditorPanels";
 import { ViewerLoading } from "@/components/ui/ViewerLoading";
+
+const LeftToolbar = dynamic(() => import("./LeftToolbar").then((mod) => mod.LeftToolbar));
+const RightInspector = dynamic(() => import("./RightInspector").then((mod) => mod.RightInspector));
+const MobileEditorPanels = dynamic(() => import("./MobileEditorPanels").then((mod) => mod.MobileEditorPanels));
+const CatalogSidebar = dynamic(() => import("./CatalogSidebar").then((mod) => mod.CatalogSidebar));
+const KeyboardShortcutsDialog = dynamic(() => import("@/components/panels/KeyboardShortcutsDialog").then((mod) => mod.KeyboardShortcutsDialog));
+const ToolSearchDialog = dynamic(() => import("@/components/panels/ToolSearchDialog").then((mod) => mod.ToolSearchDialog));
+const BottomStatusBar = dynamic(() => import("./BottomStatusBar").then((mod) => mod.BottomStatusBar));
 
 const DrawingCanvas = dynamic(
   () =>
@@ -144,13 +146,13 @@ function EditorWorkspace() {
                   </button>
 
                   <div className="min-w-0 flex-1">
-                    <HorizontalRuler />
+                    <RulerCanvas orientation="horizontal" />
                   </div>
                 </div>
               )}
 
               <div className="flex min-h-0 flex-1 overflow-hidden">
-                {showRulers && <VerticalRuler />}
+                {showRulers && <RulerCanvas orientation="vertical" />}
 
                 <div className="relative min-w-0 flex-1 overflow-hidden">
                   {!showRulers && (

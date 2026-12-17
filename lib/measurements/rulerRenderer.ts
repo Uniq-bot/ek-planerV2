@@ -12,7 +12,6 @@ export interface RulerRenderOptions {
   panPx: number;
   zoom: number;
   unit: MeasurementUnit;
-  cursorMm: number | null;
 }
 
 export function renderRulerCanvas({
@@ -21,25 +20,10 @@ export function renderRulerCanvas({
   panPx,
   zoom,
   unit,
-  cursorMm,
 }: RulerRenderOptions): void {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-
-  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-  const cssWidth = canvas.clientWidth;
-  const cssHeight = canvas.clientHeight;
-  if (cssWidth <= 0 || cssHeight <= 0) return;
-
-  const targetW = Math.round(cssWidth * dpr);
-  const targetH = Math.round(cssHeight * dpr);
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-
-  ctx.save();
-  ctx.scale(dpr, dpr);
+  const surface = prepareCanvas(canvas);
+  if (!surface) return;
+  const { ctx, cssWidth, cssHeight } = surface;
 
   // Background
   ctx.fillStyle = "#FFFFFF";
@@ -106,6 +90,55 @@ export function renderRulerCanvas({
     }
   }
 
+  // Border hairline separating ruler from canvas
+  ctx.strokeStyle = "#E2E8F0";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (orientation === "horizontal") {
+    ctx.moveTo(0, cssHeight - 0.5);
+    ctx.lineTo(cssWidth, cssHeight - 0.5);
+  } else {
+    ctx.moveTo(cssWidth - 0.5, 0);
+    ctx.lineTo(cssWidth - 0.5, cssHeight);
+  }
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function prepareCanvas(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  const cssWidth = canvas.clientWidth;
+  const cssHeight = canvas.clientHeight;
+  if (cssWidth <= 0 || cssHeight <= 0) return;
+
+  const targetW = Math.round(cssWidth * dpr);
+  const targetH = Math.round(cssHeight * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  return { ctx, cssWidth, cssHeight };
+}
+
+export function renderRulerCursor({
+  canvas, orientation, panPx, zoom, unit, cursorMm,
+}: RulerRenderOptions & { cursorMm: number | null }) {
+  const surface = prepareCanvas(canvas);
+  if (!surface) return;
+  const { ctx, cssWidth, cssHeight } = surface;
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
+  ctx.textBaseline = "top";
+  const scale = getEffectiveScale(zoom);
+  const spanPx = orientation === "horizontal" ? cssWidth : cssHeight;
+
   // Cursor highlight indicator on ruler
   if (cursorMm !== null) {
     const cursorPos = cursorMm * scale + panPx;
@@ -151,19 +184,6 @@ export function renderRulerCanvas({
       }
     }
   }
-
-  // Border hairline separating ruler from canvas
-  ctx.strokeStyle = "#E2E8F0";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  if (orientation === "horizontal") {
-    ctx.moveTo(0, cssHeight - 0.5);
-    ctx.lineTo(cssWidth, cssHeight - 0.5);
-  } else {
-    ctx.moveTo(cssWidth - 0.5, 0);
-    ctx.lineTo(cssWidth - 0.5, cssHeight);
-  }
-  ctx.stroke();
 
   ctx.restore();
 }

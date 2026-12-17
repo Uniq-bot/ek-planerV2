@@ -63,6 +63,13 @@ function floorIdOf(object: PlanObject, activeFloorId: string): string {
   return object.floorId ?? activeFloorId;
 }
 
+/** Deriving boundaries requires an all-layer scene, even for a hidden floor.
+ * Defer it until placement begins and reuse it for this project snapshot. */
+export function createSlabFootprintReader(objects: PlanObject[], floors: ProjectFloor[], activeFloorId: string) {
+  let footprints: Map<string, SlabFootprint[]> | undefined;
+  return () => footprints ??= getFloorSlabFootprints(objects, floors, activeFloorId);
+}
+
 /** Builds plan boundaries once for use during high-frequency placement previews. */
 export function getFloorSlabFootprints(
   objects: PlanObject[],

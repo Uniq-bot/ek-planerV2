@@ -1,10 +1,12 @@
-import { EditorLayout } from '@/components/editor/EditorLayout'
-import React from 'react'
+import { EditorLayout } from "@/components/editor/EditorLayout";
+import { EditorProviders } from "@/components/editor/EditorProviders";
+import "../editor-typography.css";
+import "../workspace-chrome.css";
 
-const EditorPage = () => {
+export default function EditorPage() {
   return (
-    <EditorLayout />
-  )
+    <EditorProviders>
+      <EditorLayout />
+    </EditorProviders>
+  );
 }
-
-export default EditorPage

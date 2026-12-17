@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
 const UNITS: MeasurementUnit[] = ["mm", "cm", "m"];
 
 export function BottomStatusBar() {
-  const cursorWorldMm = useEditorStore((s) => s.cursorWorldMm);
   const zoom = useEditorStore((s) => s.zoom);
   const setZoomExact = useEditorStore((s) => s.setZoomExact);
   const activeSnapLabels = useEditorStore((s) => s.activeSnapLabels);
@@ -18,23 +17,11 @@ export function BottomStatusBar() {
   const settings = useProjectStore((s) => s.project.settings);
   const updateSettings = useProjectStore((s) => s.updateSettings);
 
-  const xDisplay = cursorWorldMm
-    ? formatLength(cursorWorldMm.x, settings.unit, { compact: true })
-    : "—";
-  const yDisplay = cursorWorldMm
-    ? formatLength(cursorWorldMm.y, settings.unit, { compact: true })
-    : "—";
-
   return (
     <footer className="flex min-h-9 shrink-0 items-center justify-end border-t border-slate-200 bg-white px-2 text-2xs text-slate-600 select-none sm:justify-between sm:px-3">
       {/* Left: Cursor coordinates + active snap indicator */}
       <div className="hidden min-w-0 items-center gap-2 sm:flex lg:gap-3">
-        <div className="flex items-center gap-2 font-mono tabular-nums">
-          <span className="text-slate-400">X</span>
-          <span className="min-w-[54px] text-slate-800">{xDisplay}</span>
-          <span className="text-slate-400">Y</span>
-          <span className="min-w-[54px] text-slate-800">{yDisplay}</span>
-        </div>
+        <CursorCoordinates unit={settings.unit} />
 
         <div className="h-3.5 w-px bg-slate-200" />
 
@@ -129,5 +116,24 @@ export function BottomStatusBar() {
         </button>
       </div>
     </footer>
+  );
+}
+
+function CursorCoordinates({ unit }: { unit: MeasurementUnit }) {
+  const cursorWorldMm = useEditorStore((s) => s.cursorWorldMm);
+  const xDisplay = cursorWorldMm
+    ? formatLength(cursorWorldMm.x, unit, { compact: true })
+    : "—";
+  const yDisplay = cursorWorldMm
+    ? formatLength(cursorWorldMm.y, unit, { compact: true })
+    : "—";
+
+  return (
+    <div className="flex items-center gap-2 font-mono tabular-nums">
+      <span className="text-slate-400">X</span>
+      <span className="min-w-[54px] text-slate-800">{xDisplay}</span>
+      <span className="text-slate-400">Y</span>
+      <span className="min-w-[54px] text-slate-800">{yDisplay}</span>
+    </div>
   );
 }

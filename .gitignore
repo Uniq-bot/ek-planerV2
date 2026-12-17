@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/public/model-textures/
 /out/
 
 # production

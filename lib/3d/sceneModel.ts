@@ -659,6 +659,22 @@ export function deriveSceneModel({
     });
   const showAutomaticFloors = (floor: ProjectFloor | undefined) =>
     usesAutomaticFloors(floor) && layerById.get("room-labels")?.visible !== false;
+  const objectsByFloor = new Map<string, PlanObject[]>();
+  for (const object of visibleObjects) {
+    const id = getObjectFloorId(object, floorIds, activeFloor.id, wallFloorById);
+    const group = objectsByFloor.get(id);
+    if (group) group.push(object);
+    else objectsByFloor.set(id, [object]);
+  }
+  const topologyByFloor = new Map<string, ReturnType<typeof computeWallTopology>>();
+  const topologyFor = (id: string, walls: WallObject[]) => {
+    let topology = topologyByFloor.get(id);
+    if (!topology) {
+      topology = computeWallTopology(walls);
+      topologyByFloor.set(id, topology);
+    }
+    return topology;
+  };
   const hasLayoutFootprint = (
     floorId: string,
     visited = new Set<string>(),
@@ -666,9 +682,7 @@ export function deriveSceneModel({
   ): boolean => {
     if (visited.has(floorId)) return false;
     visited.add(floorId);
-    const floorObjects = visibleObjects.filter(
-      (obj) => getObjectFloorId(obj, floorIds, activeFloor.id, wallFloorById) === floorId
-    );
+    const floorObjects = objectsByFloor.get(floorId) ?? [];
     const floor = floors.find((candidate) => candidate.id === floorId);
     if (floor?.slabSourceFloorId) {
       return hasLayoutFootprint(floor.slabSourceFloorId, visited, true);
@@ -679,7 +693,7 @@ export function deriveSceneModel({
     }
     if (!showAutomaticFloors(floor)) return false;
     const walls = floorObjects.filter(isWallObject).filter(isValidWall);
-    const topology = computeWallTopology(walls);
+    const topology = topologyFor(floorId, walls);
     const assignments = assignWallLoopFootprints(roomsOnFloor, topology.loops);
     const matchedLoopIndexes = new Set([...assignments.values()].map((assignment) => assignment.loopIndex));
     return topology.loops.some((loop, loopIndex) =>
@@ -721,9 +735,7 @@ export function deriveSceneModel({
         message: `Floor “${floor.name}” has an invalid default ceiling height; no ceiling surface was generated.`,
       });
     }
-    const floorObjects = visibleObjects.filter(
-      (obj) => getObjectFloorId(obj, floorIds, activeFloor.id, wallFloorById) === floor.id
-    );
+    const floorObjects = objectsByFloor.get(floor.id) ?? [];
     const sourceWalls = floorObjects.filter(isWallObject);
     const walls = sourceWalls.filter((wall) => {
       if (isValidWall(wall)) return true;
@@ -735,7 +747,7 @@ export function deriveSceneModel({
     });
     const sourceRooms = floorObjects.filter(isRoomObject);
     const validRooms = sourceRooms.filter(isValidRoom);
-    const wallTopology = computeWallTopology(walls);
+    const wallTopology = topologyFor(floor.id, walls);
     const automaticFloorLoops = showAutomaticFloors(floor) ? wallTopology.loops : [];
     const wallAssignments = assignWallLoopFootprints(
       validRooms, wallTopology.loops,

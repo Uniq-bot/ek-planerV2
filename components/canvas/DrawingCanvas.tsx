@@ -53,7 +53,7 @@ import { assignWallLoopFootprints, followCurvedFloorEdges, recoverCurvedRoomPeri
 import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
 import { getOpeningStyleById } from "@/lib/openings/styles";
 import { closedOutlinePoints, closesLoop, snapDrawingPoint } from "@/lib/snapping/outlineSnap";
-import { getFloorSlabFootprints, resolveStairPlacement, stairDragPose, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
+import { createSlabFootprintReader, resolveStairPlacement, stairDragPose, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
 import { usesAutomaticFloors, type ProjectFloor } from "@/types/project";
 import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
 import { createFence } from "@/lib/fences/factory";
@@ -165,8 +165,8 @@ export function DrawingCanvas() {
       : null,
     [selectedFurnitureAsset]
   );
-  const stairSlabFootprints = useMemo(
-    () => getFloorSlabFootprints(project.objects, project.floors, project.activeFloorId),
+  const readSlabFootprints = useMemo(
+    () => createSlabFootprintReader(project.objects, project.floors, project.activeFloorId),
     [project.objects, project.floors, project.activeFloorId]
   );
 
@@ -275,13 +275,16 @@ export function DrawingCanvas() {
     if (activeCurvePreview) map.set(activeCurvePreview.id, activeCurvePreview);
     return map;
   }, [activeCornerPatches, movePreviewPatches, activeCurvePreview, visibleObjects]);
-  const drawnWalls = useMemo(
-    () => visibleWalls.map((wall) => (drawnObjectsById.get(wall.id) ?? wall) as WallObject),
-    [visibleWalls, drawnObjectsById],
-  );
-  const drawnRooms = useMemo(() =>
-    visibleRooms.map((room) => (drawnObjectsById.get(room.id) ?? room) as RoomObject),
-    [visibleRooms, drawnObjectsById]);
+  // Keep the original arrays during unrelated drags so wall joins, room
+  // footprints and dimensions stay cached for the whole gesture.
+  const drawnWalls = useMemo(() => {
+    if (!visibleWalls.some((wall) => drawnObjectsById.has(wall.id))) return visibleWalls;
+    return visibleWalls.map((wall) => (drawnObjectsById.get(wall.id) ?? wall) as WallObject);
+  }, [visibleWalls, drawnObjectsById]);
+  const drawnRooms = useMemo(() => {
+    if (!visibleRooms.some((room) => drawnObjectsById.has(room.id))) return visibleRooms;
+    return visibleRooms.map((room) => (drawnObjectsById.get(room.id) ?? room) as RoomObject);
+  }, [visibleRooms, drawnObjectsById]);
 
   const drawnWallsById = useMemo(() => new Map(drawnWalls.map((wall) => [wall.id, wall])), [drawnWalls]);
   const wallTopology = useMemo(() => computeWallTopology(drawnWalls), [drawnWalls]);
@@ -351,7 +354,7 @@ export function DrawingCanvas() {
           return;
         }
         const floorCount = project.objects.filter((object) => object.type === "room" && object.manualFloor).length + 1;
-        const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, stairSlabFootprints);
+        const inheritedSlabs = getInheritedSlabFootprints(project.activeFloorId, project.floors, readSlabFootprints());
         const placement = resolveFloorRegionParent(
           fitted, visibleRooms, roomOutlines,
           autoWallLoopFloors ? floorLoops : [], inheritedSlabs
@@ -389,7 +392,7 @@ export function DrawingCanvas() {
       }
       setDraft(null);
     },
-    [project.objects, project.activeFloorId, project.floors, stairSlabFootprints, wallTopology.loops, visibleRooms, roomOutlines, floorLoops, autoWallLoopFloors]
+    [project.objects, project.activeFloorId, project.floors, readSlabFootprints, wallTopology.loops, visibleRooms, roomOutlines, floorLoops, autoWallLoopFloors]
   );
 
   // Keyboard listener for cancelling active draft or typing exact numeric length while drawing
@@ -584,7 +587,7 @@ export function DrawingCanvas() {
     );
     return validateFloorCurveLayout(before, after, surfaces, [
       ...floorLoops,
-      ...getInheritedSlabFootprints(floorId, project.floors, stairSlabFootprints),
+      ...getInheritedSlabFootprints(floorId, project.floors, readSlabFootprints()),
     ]);
   };
 
@@ -607,8 +610,8 @@ export function DrawingCanvas() {
       project.objects,
       project.floors,
       project.activeFloorId,
-      stairSlabFootprints
-    ), [freePlacement, project.objects, project.floors, project.activeFloorId, stairSlabFootprints]);
+      readSlabFootprints()
+    ), [freePlacement, project.objects, project.floors, project.activeFloorId, readSlabFootprints]);
 
   const getPointerScreenAndWorld = (): {
     screen: Point2D;
@@ -1182,6 +1185,34 @@ export function DrawingCanvas() {
   };
 
   const tempPanActive = isSpacePressed || isCtrlPressed;
+  const canSelectAndDrag = activeTool === "select" && !linking && !tempPanActive;
+  const objectsLayer = useMemo(() => {
+    const scale = getEffectiveScale(zoom);
+    return <Layer ref={objectsLayerRef}>
+      {orderedObjects.map((obj) => {
+        const drawn = drawnObjectsById.get(obj.id) ?? obj;
+        return <PlanObjectNode
+          key={obj.id}
+          obj={drawn}
+          openingHostWall={isOpeningObject(drawn) && drawn.hostWallId ? drawnWallsById.get(drawn.hostWallId) : undefined}
+          roomOutline={roomOutlines.get(obj.id)}
+          onObjectDragPreview={setObjectDragPreview}
+          onWallMergePreview={setWallMergePreview}
+          scale={scale}
+          settings={project.settings}
+          isSelected={selectedSet.has(obj.id)}
+          isLayerLocked={Boolean(layerMap.get(obj.layerId)?.locked)}
+          canSelectAndDrag={canSelectAndDrag}
+          wallRenderGeometry={
+            isWallObject(obj)
+              ? wallTopology.renderByWallId.get(obj.id)
+              : undefined
+          }
+        />
+      })}
+    </Layer>;
+  }, [orderedObjects, drawnObjectsById, drawnWallsById, roomOutlines, zoom,
+    project.settings, selectedSet, layerMap, canSelectAndDrag, wallTopology.renderByWallId]);
 
   const mergePreviewEnds = isAltPressed && wallMergePreview ? getWallEndpoints(wallMergePreview) : null;
   const drawStart = activeDraft?.points.at(-1);
@@ -1285,31 +1316,7 @@ export function DrawingCanvas() {
           ))}
         </Layer>
 
-        <Layer ref={objectsLayerRef}>
-          {orderedObjects.map((obj) => {
-            const drawn = drawnObjectsById.get(obj.id) ?? obj;
-            return <PlanObjectNode
-              key={obj.id}
-              obj={drawn}
-              openingHostWall={isOpeningObject(drawn) && drawn.hostWallId ? drawnWallsById.get(drawn.hostWallId) : undefined}
-              roomOutline={roomOutlines.get(obj.id)}
-              onObjectDragPreview={setObjectDragPreview}
-              onWallMergePreview={setWallMergePreview}
-              scale={effectiveScale}
-              settings={project.settings}
-              isSelected={selectedSet.has(obj.id)}
-              isLayerLocked={Boolean(layerMap.get(obj.layerId)?.locked)}
-              canSelectAndDrag={
-                activeTool === "select" && !linking && !tempPanActive
-              }
-              wallRenderGeometry={
-                isWallObject(obj)
-                  ? wallTopology.renderByWallId.get(obj.id)
-                  : undefined
-              }
-            />
-          })}
-        </Layer>
+        {objectsLayer}
 
         {linking && <Layer listening={false}>
           {linkCandidates.map((light) => <Circle key={light.id} x={light.x} y={light.y} radius={13 / effectiveScale}

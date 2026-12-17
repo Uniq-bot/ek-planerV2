@@ -141,6 +141,7 @@ function StairPreview({ values, riseMm }: { values: StairDesignValues; riseMm: n
   return (
     <Canvas
       key={`${values.widthMm}:${values.depthMm}:${riseMm}`}
+      frameloop="demand"
       shadows
       dpr={[1, 1.5]}
       camera={{ position: [cameraDistance, cameraDistance * 0.8, cameraDistance], fov: 42, near: 0.05, far: 100 }}

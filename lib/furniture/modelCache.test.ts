@@ -62,6 +62,19 @@ test("glTF dependencies are cached with the model and concurrent users share one
   expect(fetch).toHaveBeenCalledTimes(assets.length);
 });
 
+test("optimized textures keep their original glTF keys when reopened offline", async () => {
+  const { fetch, saved } = setupCache();
+  const [original, variant] = Object.entries(manifest[GLTF].textureUrls)[0];
+  const files = await downloadFurnitureModel(GLTF);
+  expect(fetch).toHaveBeenCalledWith(variant);
+  expect(await files.get(original)?.text()).toBe(variant);
+  const later = setupCache(saved);
+  later.fetch.mockRejectedValue(new Error("offline"));
+  const cached = await downloadFurnitureModel(GLTF);
+  expect(await cached.get(original)?.text()).toBe(variant);
+  expect(later.fetch).not.toHaveBeenCalled();
+});
+
 test("a failed asset request is retryable and HTML responses do not poison the cache", async () => {
   const { cache, fetch } = setupCache();
   fetch.mockResolvedValueOnce(new Response("<html />", { headers: { "content-type": "text/html" } }));

@@ -1,11 +1,29 @@
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import sharp from "sharp";
 
 const publicDir = fileURLToPath(new URL("../public/", import.meta.url));
 const output = new URL("../lib/furniture/modelManifest.json", import.meta.url);
 const manifest = {};
+const checkOnly = process.argv.includes("--check");
+const textureDir = resolve(publicDir, "model-textures");
+if (!checkOnly) mkdirSync(textureDir, { recursive: true });
+
+// Keep the source glTF and its relative paths intact. Generate content-addressed
+// variants offline, once per texture, including the recipe in the cache key.
+async function runtimeTexture(data, color) {
+  const options = color ? { quality: 90 } : { lossless: true };
+  const resize = { width: 1024, height: 1024, fit: "inside", withoutEnlargement: true };
+  const key = createHash("sha256").update(data).update(JSON.stringify({ resize, options })).digest("hex").slice(0, 24);
+  const file = resolve(textureDir, key + ".webp");
+  if (!checkOnly && !existsSync(file)) {
+    const encoded = await sharp(data).resize(resize).webp(options).toBuffer();
+    writeFileSync(file, encoded);
+  }
+  return "/model-textures/" + key + ".webp";
+}
 
 function listModels(dir) {
   return readdirSync(resolve(publicDir, dir), { withFileTypes: true })
@@ -33,15 +51,24 @@ for (const model of ["models/furniture", "models/outdoor"].flatMap(listModels).s
       return url.pathname;
     }))).sort();
   const hash = createHash("sha256").update(entry);
+  const textureUrls = {};
   for (const resource of resources) {
     hash.update(resource + "\0");
-    hash.update(readFileSync(resolve(publicDir, "." + decodeURIComponent(resource))));
+    const data = readFileSync(resolve(publicDir, "." + decodeURIComponent(resource)));
+    hash.update(data);
+    // Small normal and material maps can grow when re-encoded losslessly.
+    const color = /basecolor|diffuse|albedo/i.test(resource);
+    if (/\.(png|jpe?g)$/i.test(resource) && data.length >= (color ? 256 : 1024) * 1024) {
+      textureUrls[resource] = await runtimeTexture(data, color);
+      hash.update(textureUrls[resource]);
+    }
   }
   manifest[modelPath] = { version: hash.digest("hex").slice(0, 20), resources };
+  if (Object.keys(textureUrls).length) manifest[modelPath].textureUrls = textureUrls;
 }
 
 const contents = JSON.stringify(manifest, null, 2) + "\n";
-if (process.argv.includes("--check")) {
+if (checkOnly) {
   if (readFileSync(output, "utf8") !== contents) throw new Error("Furniture manifest is stale. Run npm run models:manifest.");
 } else {
   let previous;
