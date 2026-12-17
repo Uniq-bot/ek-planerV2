@@ -13,7 +13,7 @@ npm run db:migrate
 npm run dev
 ```
 
-Open [the local editor](http://localhost:3000/editor). Use **Sign in** or **Sign up** in the toolbar, or edit immediately as a guest. Sign in to import a project or reference image. Clients can send a snapshot to an existing architect by their EK Planner email. Architects can open incoming plans as editable local copies and export them. Signing in does not upload your plans or change local saving. Only client accounts can be created through public sign-up.
+Open [the local editor](http://localhost:3000/editor). Guests can edit plans and import reference images. To import a project JSON file, use **Sign in** or **Sign up** in the toolbar. Clients can send a snapshot to an existing architect by their EK Planner email. Architects can open incoming plans as editable local copies and export them. Signing in does not upload your plans or change local saving. Only client accounts can be created through public sign-up.
 
 ### Furnish catalog artwork
 

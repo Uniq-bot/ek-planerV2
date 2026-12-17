@@ -126,7 +126,7 @@ export function TopToolbar({
   const { account, setPrompt, checkFileAccess } = useAccount();
   const isArchitect = account?.role === "ARCHITECT";
   const isClient = account?.role === "CLIENT";
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
   const referenceFileInputRef = useRef<HTMLInputElement | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -296,23 +296,21 @@ export function TopToolbar({
     setReferenceOpen(true);
   };
 
-  const chooseImport = (kind: "json" | "image") => {
+  const chooseJsonImport = () => {
     if (account) {
-      (kind === "json" ? fileInputRef : referenceFileInputRef).current?.click();
+      jsonFileInputRef.current?.click();
       return;
     }
     setPrompt({
       mode: "signin",
-      reason: kind === "json"
-        ? "Sign in to open an EK Planner JSON file. You can still build as a guest."
-        : "Sign in to import a reference image. You can still build as a guest.",
+      reason: "Sign in to open an EK Planner JSON file. You can still build as a guest.",
     });
   };
 
   const handleImportReferenceImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file || !account) return;
+    if (!file) return;
     if (!file.type.startsWith("image/")) {
       toast.error("Choose a floor-plan image or photo");
       return;
@@ -350,7 +348,6 @@ export function TopToolbar({
         opacity: 0.4,
         visible: true,
       };
-      if (!await checkFileAccess()) return;
       setProject({ ...useProjectStore.getState().project, referenceImage }, true);
       setReferenceWidthDraft(Number(mmToUnit(referenceImage.widthMm, project.settings.unit).toFixed(2)));
       setReferenceXDraft(0);
@@ -480,10 +477,9 @@ export function TopToolbar({
                   Open {CURVE_COURTYARD_HOUSE_NAME}…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => chooseImport("image")}>
+                <DropdownMenuItem onClick={() => referenceFileInputRef.current?.click()}>
                   <ImagePlus className="h-3.5 w-3.5" />
                   {project.referenceImage ? "Replace Plan Reference Image..." : "Import Plan Reference Image..."}
-                  {!account && <span className="ml-auto text-xs text-slate-500">Sign in</span>}
                 </DropdownMenuItem>
                 {project.referenceImage && (
                   <DropdownMenuItem onClick={openReferenceSettings}>
@@ -492,7 +488,7 @@ export function TopToolbar({
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => chooseImport("json")}>
+                <DropdownMenuItem onClick={chooseJsonImport}>
                   <FolderOpen className="h-3.5 w-3.5" />
                   Import Project JSON...
                   {!account && <span className="ml-auto text-xs text-slate-500">Sign in</span>}
@@ -513,23 +509,21 @@ export function TopToolbar({
         </DropdownMenu>
 
         {account && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={handleImportJson}
-            />
-            <input
-              ref={referenceFileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/*"
-              className="hidden"
-              onChange={handleImportReferenceImage}
-            />
-          </>
+          <input
+            ref={jsonFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportJson}
+          />
         )}
+        <input
+          ref={referenceFileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/*"
+          className="hidden"
+          onChange={handleImportReferenceImage}
+        />
 
         {/* Project Name */}
         {editingName && workspaceMode === "2d" ? (

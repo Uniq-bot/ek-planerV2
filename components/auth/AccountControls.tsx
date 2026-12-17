@@ -108,7 +108,7 @@ export function AccountControls() {
         >
           <DialogHeader>
             <DialogTitle>{signingUp ? "Create a client account" : "Sign in to EK Planner"}</DialogTitle>
-            <DialogDescription>{prompt?.reason ?? "You can keep building as a guest. Sign in to import files or share a plan."}</DialogDescription>
+            <DialogDescription>{prompt?.reason ?? "You can keep building as a guest. Sign in to import a project JSON file or share a plan."}</DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={submit} aria-busy={busy}>
             <label className="block space-y-1.5 text-sm font-medium">
