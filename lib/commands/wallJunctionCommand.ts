@@ -5,20 +5,18 @@ import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
 import type { PlanObject } from "@/types/objects";
 
-export function withWallJunctionSplits(
-  command: HistoryCommand, ids: readonly string[],
-): HistoryCommand {
-  const objectIds = new Set(ids);
-  const projectId = useProjectStore.getState().project.id;
+/** Only the explicit Split at intersections action creates separate wall objects. */
+export function splitExistingWallAtJunctions(wallId: string): HistoryCommand | null {
+  const { project } = useProjectStore.getState();
+  const objectIds = new Set([wallId]);
+  const projectId = project.id;
+  if (!splitWallJunctions(project.objects, objectIds, project.activeFloorId, project.layers).piecesAdded) return null;
   let restore: { originals: Map<string, PlanObject>; newIds: Set<string> } | null = null;
   return {
-    ...command,
-    coalesceKey: undefined,
+    id: nanoid(8), label: "Split walls at intersections",
     execute: () => {
-      const store = useProjectStore.getState();
-      if (store.project.id !== projectId) return;
-      command.execute();
       const { project } = useProjectStore.getState();
+      if (project.id !== projectId) return;
       const split = splitWallJunctions(project.objects, objectIds, project.activeFloorId, project.layers);
       restore = null;
       if (!split.piecesAdded) return;
@@ -42,16 +40,6 @@ export function withWallJunctionSplits(
         const editor = useEditorStore.getState();
         editor.setSelectedIds(editor.selectedIds.filter((id) => !newIds.has(id)));
       }
-      command.undo();
     },
   };
-}
-
-export function splitExistingWallAtJunctions(wallId: string): HistoryCommand | null {
-  const { project } = useProjectStore.getState();
-  if (!splitWallJunctions(project.objects, new Set([wallId]), project.activeFloorId, project.layers).piecesAdded) return null;
-  return withWallJunctionSplits({
-    id: nanoid(8), label: "Split walls at intersections",
-    execute: () => {}, undo: () => {},
-  }, [wallId]);
 }

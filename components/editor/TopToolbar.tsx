@@ -42,7 +42,8 @@ import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
-import { createDeleteFloorCommand } from "@/lib/commands/historyCommands";
+import { createDeleteFloorCommand, createReferenceImageCommand } from "@/lib/commands/historyCommands";
+import { actionDeleteReferenceImage } from "@/lib/interactions/editorActions";
 import { planFloorDeletion } from "@/lib/floors/floorDeletion";
 import type { ProjectData } from "@/types/project";
 import type { ProjectFloor } from "@/types/project";
@@ -152,6 +153,7 @@ export function TopToolbar({
   const renameProject = useProjectStore((s) => s.renameProject);
   const newBlankProject = useProjectStore((s) => s.newBlankProject);
   const setProject = useProjectStore((s) => s.setProject);
+  const executeCommand = useHistoryStore((s) => s.executeCommand);
   const updateSettings = useProjectStore((s) => s.updateSettings);
   const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
   const addFloor = useProjectStore((s) => s.addFloor);
@@ -269,6 +271,7 @@ export function TopToolbar({
   const handleNewBlank = () => {
     clearHistory();
     newBlankProject("Untitled Floor Plan");
+    useEditorStore.getState().setActiveTool("select");
     useEditorStore.getState().clearSelection();
     useEditorStore.getState().fitToScreen();
     toast.success("Created new blank project");
@@ -348,7 +351,7 @@ export function TopToolbar({
         opacity: 0.4,
         visible: true,
       };
-      setProject({ ...useProjectStore.getState().project, referenceImage }, true);
+      executeCommand(createReferenceImageCommand(referenceImage, "Import reference image"));
       setReferenceWidthDraft(Number(mmToUnit(referenceImage.widthMm, project.settings.unit).toFixed(2)));
       setReferenceXDraft(0);
       setReferenceYDraft(0);
@@ -372,16 +375,14 @@ export function TopToolbar({
       toast.error("Check the reference position and opacity");
       return;
     }
-    setProject({
-      ...project,
-      referenceImage: {
-        ...image,
-        widthMm,
-        x: unitToMm(referenceXDraft, project.settings.unit),
-        y: unitToMm(referenceYDraft, project.settings.unit),
-        opacity: Math.max(0, Math.min(1, referenceOpacityDraft)),
-      },
-    }, true);
+    const x = unitToMm(referenceXDraft, project.settings.unit);
+    const y = unitToMm(referenceYDraft, project.settings.unit);
+    const opacity = Math.max(0, Math.min(1, referenceOpacityDraft));
+    if (widthMm !== image.widthMm || x !== image.x || y !== image.y || opacity !== image.opacity) {
+      executeCommand(createReferenceImageCommand({ ...image, widthMm, x, y, opacity }, "Adjust reference image"));
+    }
+    const editor = useEditorStore.getState();
+    if (image.visible && editor.activeTool === "select") editor.selectRegion({ kind: "reference" });
     setReferenceOpen(false);
   };
 
@@ -1120,7 +1121,8 @@ export function TopToolbar({
           <DialogHeader>
             <DialogTitle>Plan reference image</DialogTitle>
             <DialogDescription>
-              Enter a known overall width to scale the image. Position uses the plan origin; adjust opacity so new walls remain easy to see.
+              Enter a known width to scale the image. Use Select to drag it into place, or enter the coordinates of its top-left corner.
+              Hold Shift while dragging to select objects over the image.
             </DialogDescription>
           </DialogHeader>
           {project.referenceImage && (
@@ -1147,7 +1149,9 @@ export function TopToolbar({
                 <input
                   type="checkbox"
                   checked={project.referenceImage.visible}
-                  onChange={(event) => setProject({ ...project, referenceImage: { ...project.referenceImage!, visible: event.target.checked } }, true)}
+                  onChange={(event) => executeCommand(createReferenceImageCommand(
+                    { ...project.referenceImage!, visible: event.target.checked }, "Change reference visibility"
+                  ))}
                   className="accent-blue-600"
                 />
                 Show reference while drafting
@@ -1158,8 +1162,7 @@ export function TopToolbar({
                   size="sm"
                   className="text-red-600 hover:bg-red-50 hover:text-red-700"
                   onClick={() => {
-                    const { referenceImage: _removed, ...withoutReference } = project;
-                    setProject(withoutReference, true);
+                    actionDeleteReferenceImage();
                     setReferenceOpen(false);
                   }}
                 >Remove reference</Button>

@@ -24,7 +24,7 @@ import {
   type WallMaterialType,
 } from "@/types/objects";
 import { usesAutomaticFloors, type MeasurementUnit } from "@/types/project";
-import { mmToUnit, unitToMm } from "@/lib/measurements/units";
+import { formatLength, mmToUnit, unitToMm } from "@/lib/measurements/units";
 import { getWallArcLength } from "@/lib/geometry/wallArc";
 import { computeOpeningWorldPose } from "@/lib/geometry/wall";
 import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
@@ -42,6 +42,7 @@ import {
 import { splitExistingWallAtJunctions } from "@/lib/commands/wallJunctionCommand";
 import { Button } from "@/components/ui/button";
 import { BulkWallProperties } from "@/components/panels/BulkWallProperties";
+import { RoomSizePanel } from "./RoomSizePanel";
 import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
 import { ExteriorProperties } from "./ExteriorProperties";
 import { SwitchLinks } from "./SwitchLinks";
@@ -544,6 +545,7 @@ export function PropertiesPanel() {
   const project = useProjectStore((s) => s.project);
   const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
   const selectedIds = useEditorStore((s) => s.selectedIds);
+  const region = useEditorStore((s) => s.selectedRegion);
   const setSelectedIds = useEditorStore((s) => s.setSelectedIds);
   const zoomToSelected = useEditorStore((s) => s.zoomToSelected);
   const executeCommand = useHistoryStore((s) => s.executeCommand);
@@ -553,6 +555,21 @@ export function PropertiesPanel() {
   );
 
   if (selectedObjects.length === 0) {
+    if (region?.kind === "reference" && project.referenceImage?.visible) {
+      const { widthMm, aspectRatio } = project.referenceImage;
+      const { unit } = project.settings;
+      return <div className="space-y-2 p-4">
+        <h3 className="text-sm font-semibold text-slate-900">Plan reference image</h3>
+        <p className="text-xs tabular-nums text-slate-700">{formatLength(widthMm, unit)} × {formatLength(widthMm / aspectRatio, unit)}</p>
+        <p className="text-xs leading-5 text-slate-500">Drag the image to move it. Press Delete or Backspace to remove it. Hold Shift and drag to select objects over the image.</p>
+      </div>;
+    }
+    if (region?.kind === "enclosure") {
+      return <div className="space-y-4 p-4">
+        <h3 className="text-sm font-semibold text-slate-900">Enclosed room</h3>
+        <RoomSizePanel target={{ loopId: region.loopId }} />
+      </div>;
+    }
     return <CanvasSettingsPanel />;
   }
 
@@ -1097,7 +1114,9 @@ export function PropertiesPanel() {
               Finish region cut from its parent floor. Changing this texture affects only this shape; deleting it restores the parent surface.
             </p>
           )}
-          {obj.polygonPoints ? (
+          {!obj.manualFloor ? (
+            <RoomSizePanel target={{ roomId: obj.id }} />
+          ) : obj.polygonPoints ? (
             <p className="rounded-md bg-slate-50 px-2 py-1.5 text-2xs leading-4 text-slate-500">Freeform floor outline · {obj.polygonPoints.length} points</p>
           ) : (
             <div className="grid grid-cols-2 gap-2">

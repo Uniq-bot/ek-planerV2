@@ -1,8 +1,9 @@
 import { DEFAULT_PROJECT_SETTINGS } from "@/types/project";
 import type { WallObject } from "@/types/objects";
 import { computeSnap } from "./snapEngine";
-import { getWallPoseAtOffset } from "@/lib/geometry/wall";
+import { getWallPoseAtOffset, wallGeometryFromEndpoints } from "@/lib/geometry/wall";
 import { getWallArcLength, wallArcLengthFromOffset } from "@/lib/geometry/wallArc";
+import { computeWallTopology } from "@/lib/geometry/wallJoins";
 
 const end = { x: 1260.1234, y: 450 };
 const wall: WallObject = {
@@ -31,6 +32,29 @@ test("endpoint capture off keeps the drawing point instead of closing the corner
   const result = computeSnap({ ...options, settings: { ...settings, snapEndpoint: false } });
   expect(result.point).toEqual(options.rawPoint);
   expect(result.endpointHighlight).toBeUndefined();
+});
+
+test("a near miss at a corner prefers the exact end over a projection onto the wall", () => {
+  const rawPoint = { x: end.x - 150, y: end.y + 70 };
+  const snap = computeSnap({ ...options, rawPoint, settings: DEFAULT_PROJECT_SETTINGS });
+  expect(snap).toMatchObject({ point: end, endpointHighlight: end, kinds: ["endpoint"] });
+});
+
+test("a branch near a straight face creates an exact T junction without splitting the host", () => {
+  const rawPoint = { x: 550, y: end.y + 155 };
+  const input = { ...options, rawPoint, settings: { ...settings, snapWall: true } };
+  const snap = computeSnap(input);
+  expect(snap).toMatchObject({ point: { x: 550, y: end.y }, kinds: ["wall"], endpointHighlight: snap.point });
+  const branch = { ...wall, id: "branch", ...wallGeometryFromEndpoints(snap.point, { x: 550, y: 3450 }) };
+  const topology = computeWallTopology([wall, branch]);
+  expect(topology.renderByWallId.get(branch.id)?.subSegments[0].startJunction).toBe(true);
+  expect(topology.renderByWallId.get(wall.id)?.subSegments).toHaveLength(2);
+  expect(computeSnap({ ...input, effectiveScale: 0.5 }).point).toEqual(rawPoint);
+  expect(computeSnap({ ...input, settings }).point).toEqual(rawPoint);
+  expect(computeSnap({ ...input, acceptsWallTarget: () => false }).point).toEqual(rawPoint);
+  expect(computeSnap({ ...input, objects: [{ ...wall, visible: false }] }).point).toEqual(rawPoint);
+  expect(computeSnap({ ...input, excludeIds: new Set([wall.id]) }).point).toEqual(rawPoint);
+  expect(computeSnap({ ...input, wallEndpointCapture: false }).point).toEqual(rawPoint);
 });
 
 test("carries the tangent and size-aware chord offset through the opening preview snap", () => {

@@ -1,6 +1,7 @@
 import { isMeasurementObject, isOpeningObject, isWallObject, type OpeningObject, type PlanObject, type Point2D, type WallObject } from "@/types/objects";
 import type { Layer } from "@/types/project";
-import { type SnapResult } from "@/lib/snapping/snapEngine";
+import { computeSnap, type SnapOptions, type SnapResult } from "@/lib/snapping/snapEngine";
+import { distanceBetween } from "./math";
 import { computeOpeningWorldPose, getWallEndpoints, syncWallGeometryFields } from "./wall";
 import { sameWallFinish, wallOverlapError, wallsOverlapAlongLane } from "./wallOverlap";
 
@@ -18,6 +19,39 @@ export function constrainDragPoint(origin: Point2D, point: Point2D, axis: DragAx
 }
 
 const CENTERLINE_EPS_MM = 0.0001;
+
+/** Translate the entire selection by the correction at the dragged wall's best-fitting end. */
+export function snapWallTranslation(
+  wall: WallObject,
+  options: SnapOptions,
+  axis: DragAxis | null,
+): SnapResult | null {
+  if (!options.settings.snapEnabled || (!options.settings.snapEndpoint && !options.settings.snapWall)) return null;
+  const center = options.rawPoint;
+  const ends = getWallEndpoints({ ...wall, ...center });
+  const fixedAxis = axis === "x" ? "y" : axis === "y" ? "x" : null;
+  let best: SnapResult | null = null;
+  let bestDistance = Infinity;
+  for (const end of [ends.start, ends.end]) {
+    const snap = computeSnap({
+      ...options, rawPoint: end, wallEndpointCapture: true,
+      acceptsWallTarget: (target) => !fixedAxis || Math.abs(target[fixedAxis] - end[fixedAxis]) <= CENTERLINE_EPS_MM,
+    });
+    if (!snap.endpointHighlight) continue;
+    const distance = distanceBetween(end, snap.point);
+    // Favor a corner over a projection onto the side of a wall.
+    if (best && (best.kinds[0] === snap.kinds[0] ? distance >= bestDistance : best.kinds[0] === "endpoint")) continue;
+    bestDistance = distance;
+    best = {
+      ...snap,
+      point: constrainDragPoint(center, {
+        x: center.x + snap.point.x - end.x,
+        y: center.y + snap.point.y - end.y,
+      }, axis),
+    };
+  }
+  return best;
+}
 
 /** Keep useful snaps along the chosen axis without letting a magnet override it. */
 export function constrainDragSnap(
@@ -142,11 +176,17 @@ export function planWallMerge(
   activeFloorId: string,
   layers: Layer[],
   axisLock: DragAxis | null = null,
+  operation: "drag" | "draw" = "drag",
 ): WallMergeResult {
   const moved = { ...source, ...position };
   const candidate = findMergeCandidate(moved, objects, activeFloorId, axisLock);
   if (!candidate) return { kind: "none" };
   const { wall: target, minimum, maximum } = candidate;
+  // Only an explicit Alt-drag may realign parallel walls on different centerlines.
+  if (operation === "draw") {
+    const angle = (target.rotation - source.rotation) * Math.PI / 180;
+    if (candidate.across + Math.abs(Math.sin(angle)) * source.width / 2 > MERGE_EPS_MM) return { kind: "none" };
+  }
   const isLocked = (object: PlanObject) => object.locked || layers.some((layer) => layer.id === object.layerId && layer.locked);
   if (isLocked(target) || isLocked(source) ||
     !target.visible || layers.some((layer) => layer.id === target.layerId && !layer.visible)) {

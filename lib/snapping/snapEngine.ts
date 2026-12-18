@@ -2,7 +2,7 @@ import { EDIT_INCREMENT_MM, mmRound } from "@/lib/geometry/precision";
 import type { PlanObject, Point2D, WallObject } from "@/types/objects";
 import { isWallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
-import { distanceBetween, getObjectBoundingBox, rotatePoint } from "@/lib/geometry/math";
+import { distanceBetween, getObjectBoundingBox, projectPointOntoSegment, rotatePoint } from "@/lib/geometry/math";
 import { findNearestHostWall, getWallEndpoints } from "@/lib/geometry/wall";
 import { getWallArcPoints } from "@/lib/geometry/wallArc";
 
@@ -43,8 +43,8 @@ export interface SnapOptions {
   preferWallHosting?: boolean;
   openingWidthMm?: number;
   extraPoints?: Point2D[];
-  /** Use screen-sized magnets at wall ends and curved joins during wall editing. */
-  wallEndpointCapture?: boolean;
+  /** Wall edits capture ends and faces. Outlines keep their smaller corner targets. */
+  wallEndpointCapture?: boolean | "outline";
   /** Reject magnets that would collapse a wall being edited. */
   acceptsWallTarget?: (point: Point2D) => boolean;
 }
@@ -63,13 +63,13 @@ export function computeSnap(options: SnapOptions): SnapResult {
     wallEndpointCapture = false,
     acceptsWallTarget,
   } = options;
+  const wallJoinCapture = wallEndpointCapture === true;
 
   if (!settings.snapEnabled) {
     return { point: rawPoint, snapped: false, kinds: [], guides: [] };
   }
 
-  // Geometry magnets must not pull a precision drawing point by centimetres.
-  // Door/window hosting below remains an explicit attachment operation.
+  // Keep precision tools independent of the larger wall and opening targets.
   const toleranceMm = Math.min(EDIT_INCREMENT_MM, 4 / Math.max(effectiveScale, 1e-4));
   const activeObjects = objects.filter(
     (o) => o.visible && !(excludeIds && excludeIds.has(o.id))
@@ -120,8 +120,9 @@ export function computeSnap(options: SnapOptions): SnapResult {
     }
 
     let closestEndpoint: Point2D | null = null;
-    let closestDist = wallEndpointCapture
-      ? Math.min(300, 10 / Math.max(effectiveScale, 1e-4))
+    let closestDist = wallJoinCapture
+      ? Math.min(400, 16 / Math.max(effectiveScale, 1e-4))
+      : wallEndpointCapture ? Math.min(300, 10 / Math.max(effectiveScale, 1e-4))
       : toleranceMm;
     for (const pt of candidates) {
       if (acceptsWallTarget && !acceptsWallTarget(pt)) continue;
@@ -143,37 +144,33 @@ export function computeSnap(options: SnapOptions): SnapResult {
     }
   }
 
-  // 3. In a wall gesture, pull a nearby visible curved edge to the same
-  // sampled centerline used by the junction builder. A true circular projection
-  // can miss those segments by a few millimetres and leave an open joint.
+  // Project onto the same finite centerline segments as the junction builder.
+  // Reach a little beyond the visible face, even on a thick or curved wall.
   if (wallEndpointCapture && settings.snapWall && !preferWallHosting) {
-    const extraReachMm = Math.min(200, 8 / Math.max(effectiveScale, 1e-4));
+    const extraReachMm = Math.min(200, (wallJoinCapture ? 10 : 8) / Math.max(effectiveScale, 1e-4));
     let closest: Point2D | undefined;
     let closestDistance = Infinity;
     for (const wall of activeObjects) {
-      if (!isWallObject(wall) || !wall.arcSagittaMm) continue;
+      if (!isWallObject(wall) || (!wallJoinCapture && !wall.arcSagittaMm)) continue;
       const reach = wall.depth / 2 + extraReachMm;
-      if (distanceBetween(rawPoint, wall) > wall.width / 2 + Math.abs(wall.arcSagittaMm) + reach) continue;
+      if (distanceBetween(rawPoint, wall) > wall.width / 2 + Math.abs(wall.arcSagittaMm ?? 0) + reach) continue;
       const points = getWallArcPoints(wall);
-      if (points.length < 3) continue;
       const first = points[0], last = points[points.length - 1];
-      const capRadius = Math.min(Math.max(wall.depth / 2, extraReachMm), wall.width / 4);
-      if (Math.min(distanceBetween(rawPoint, first), distanceBetween(rawPoint, last)) <= capRadius) continue;
-      for (let i = 1; i < points.length; i++) {
-        const a = points[i - 1], b = points[i];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const lengthSquared = dx * dx + dy * dy;
-        if (!lengthSquared) continue;
-        const t = Math.max(0, Math.min(1, ((rawPoint.x - a.x) * dx + (rawPoint.y - a.y) * dy) / lengthSquared));
-        const target = { x: a.x + t * dx, y: a.y + t * dy };
-        // Only the endpoint toggle controls magnets around the curved wall caps.
-        if (Math.min(distanceBetween(target, first), distanceBetween(target, last)) <= Math.min(wall.depth / 2, wall.width / 4)) continue;
-        const distance = distanceBetween(rawPoint, target);
-        if (distance <= reach && distance < closestDistance && (!acceptsWallTarget || acceptsWallTarget(target))) {
-          closest = target;
-          closestDistance = distance;
-        }
+      let nearest = projectPointOntoSegment(rawPoint, first, points[1]);
+      for (let i = 2; i < points.length; i++) {
+        const candidate = projectPointOntoSegment(rawPoint, points[i - 1], points[i]);
+        if (candidate.distance < nearest.distance) nearest = candidate;
       }
+      if (nearest.distance > reach) continue;
+      const toStart = distanceBetween(nearest.projected, first);
+      const toEnd = distanceBetween(nearest.projected, last);
+      const nearCap = Math.min(toStart, toEnd) <= Math.min(wall.depth / 2, wall.width / 4);
+      if (nearCap && (!wallJoinCapture || !settings.snapEndpoint)) continue;
+      const target = nearCap ? (toStart < toEnd ? first : last) : nearest.projected;
+      const distance = distanceBetween(rawPoint, target);
+      if (distance >= closestDistance || (acceptsWallTarget && !acceptsWallTarget(target))) continue;
+      closest = target;
+      closestDistance = distance;
     }
     if (closest) {
       return { point: closest, snapped: true, kinds: ["wall"], guides: [], endpointHighlight: closest };
@@ -181,7 +178,7 @@ export function computeSnap(options: SnapOptions): SnapResult {
   }
 
   // Keep the existing precision behavior for all other tools and targets.
-  if (settings.snapWall && !preferWallHosting) {
+  if (settings.snapWall && !preferWallHosting && !wallJoinCapture) {
     const wallMatch = findNearestHostWall(rawPoint, activeObjects, toleranceMm * 0.75, true);
     if (wallMatch && wallMatch.distance <= toleranceMm && (!acceptsWallTarget || acceptsWallTarget(wallMatch.projected))) {
       return {

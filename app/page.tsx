@@ -51,7 +51,7 @@ const questions = [
   {
     question: "Can I switch between 2D and 3D?",
     answer:
-      "Yes. The editor opens in 3D. Switch to 2D to work on your floor plan and back to 3D to see the same project.",
+      "Yes. The editor opens in 2D so you can draw your floor plan. Switch to 3D at any time to explore the same project.",
   },
   {
     question: "Can I plan a garden or a second storey?",

@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PencilRuler } from "lucide-react";
+import { useEditorStore } from "@/store/editorStore";
 import { getFloorAreaSchedule, type RoomAreaRow } from "@/lib/measurements/areaSchedule";
 import { useProjectStore } from "@/store/projectStore";
 import { cn } from "@/lib/utils";
@@ -9,16 +11,26 @@ type Scope = "floor" | "building";
 const formatter = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const asArea = (mm2: number) => `${formatter.format(mm2 / 1_000_000)} m²`;
 
-function AreaRows({ rows }: { rows: RoomAreaRow[] }) {
+function AreaRows({ rows, enclosed = false, editable }: { rows: RoomAreaRow[]; enclosed?: boolean; editable: boolean }) {
+  const edit = (row: RoomAreaRow) => {
+    const editor = useEditorStore.getState();
+    editor.setActiveTool("select");
+    if (enclosed) editor.selectRegion({ kind: "enclosure", loopId: row.id });
+    else editor.setSelectedIds([row.id]);
+    editor.setRightInspectorTab("properties");
+  };
   return (
-    <dl className="divide-y divide-slate-100 rounded-md border border-slate-200 px-2.5">
+    <div className="divide-y divide-slate-100 rounded-md border border-slate-200">
       {rows.map((row) => (
-        <div key={row.id} className="flex items-start justify-between gap-2 py-2 text-xs">
-          <dt className="min-w-0 break-words text-slate-700">{row.name}</dt>
-          <dd className="shrink-0 tabular-nums font-medium text-slate-900">{asArea(row.areaMm2)}</dd>
-        </div>
+        <button key={row.id} type="button" disabled={!editable} onClick={() => edit(row)}
+          aria-label={`Adjust ${row.name}, ${asArea(row.areaMm2)}`}
+          className="flex w-full items-center gap-2 px-2.5 py-2.5 text-left text-xs enabled:cursor-pointer enabled:hover:bg-blue-50">
+          <span className="min-w-0 flex-1 break-words text-slate-700">{row.name}</span>
+          <span className="shrink-0 tabular-nums font-medium text-slate-900">{asArea(row.areaMm2)}</span>
+          {editable && <PencilRuler className="h-3.5 w-3.5 shrink-0 text-blue-600" />}
+        </button>
       ))}
-    </dl>
+    </div>
   );
 }
 
@@ -38,7 +50,7 @@ export function AreasPanel() {
     <div className="space-y-4 p-3">
       <div>
         <h3 className="text-sm font-semibold text-slate-900">Area schedule</h3>
-        <p className="mt-1 text-xs leading-relaxed text-slate-500">Room area is measured between the inside faces of closed walls.</p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-500">Area is measured inside the walls. Select a room on this floor to resize it.</p>
       </div>
       <div role="group" aria-label="Area scope" className="flex rounded-md bg-slate-100 p-0.5">
         {([["floor", "This floor"], ["building", "All floors"]] as const).map(([value, label]) => (
@@ -64,7 +76,7 @@ export function AreasPanel() {
           </div>
           {enclosed.length > 0 ? (
             <>
-              <AreaRows rows={enclosed} />
+              <AreaRows rows={enclosed} enclosed editable={floor.id === project.activeFloorId} />
               {scope === "building" && <p className="text-right text-xs text-slate-600">Floor subtotal: {asArea(netMm2)}</p>}
             </>
           ) : <p className="rounded-md border border-dashed border-slate-200 p-2.5 text-xs leading-relaxed text-slate-500">No enclosed rooms. Close a wall outline to calculate its clear area.</p>}
@@ -72,7 +84,7 @@ export function AreasPanel() {
             <>
               <p className="pt-1 text-xs font-medium text-slate-700">Draft outlines</p>
               <p className="text-xs leading-relaxed text-slate-500">These aren’t enclosed by walls and don’t count toward the net total.</p>
-              <AreaRows rows={outlines} />
+              <AreaRows rows={outlines} editable={floor.id === project.activeFloorId} />
             </>
           )}
         </section>

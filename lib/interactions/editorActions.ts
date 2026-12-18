@@ -7,6 +7,7 @@ import { useHistoryStore } from "@/store/historyStore";
 import {
   createAddObjectsCommand,
   createDeleteObjectsCommand,
+  createReferenceImageCommand,
   createRemoveGuideCommand,
   createReorderObjectsCommand,
   createUpdateObjectsCommand,
@@ -124,8 +125,17 @@ export function actionDuplicateSelection(): void {
   toast.success(`Duplicated ${clones.length} object(s)`);
 }
 
+export function actionDeleteReferenceImage(): void {
+  if (!useProjectStore.getState().project.referenceImage) return;
+  useHistoryStore.getState().executeCommand(createReferenceImageCommand(undefined, "Delete reference image"));
+}
+
 export function actionDeleteSelection(): void {
   const editor = useEditorStore.getState();
+  if (editor.selectedRegion?.kind === "reference") {
+    if (useProjectStore.getState().project.referenceImage?.visible) actionDeleteReferenceImage();
+    return;
+  }
   if (editor.selectedGuideId) {
     const guide = (useProjectStore.getState().project.guides ?? []).find(
       (g) => g.id === editor.selectedGuideId

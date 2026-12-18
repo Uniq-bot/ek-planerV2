@@ -2,10 +2,10 @@ import type { FloorOpeningObject, RoomObject, StructureObject, WallObject } from
 
 jest.mock("nanoid", () => ({ nanoid: () => "test-command-id" }));
 
-import { createAddObjectsCommand, createDeleteObjectsCommand, createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
+import { createAddObjectsCommand, createDeleteObjectsCommand, createMoveReferenceImageCommand, createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
 import { useHistoryStore } from "@/store/historyStore";
 import { useEditorStore } from "@/store/editorStore";
-import { actionDeleteObjects } from "@/lib/interactions/editorActions";
+import { actionDeleteObjects, actionDeleteSelection } from "@/lib/interactions/editorActions";
 import { useProjectStore } from "@/store/projectStore";
 
 const testWall: WallObject = {
@@ -53,6 +53,52 @@ describe("height history commands", () => {
     useEditorStore.getState().setSelectedIds([]);
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  test("deleting the selected reference preserves plan objects and is reversible", () => {
+    const referenceImage = {
+      dataUrl: "data:image/png;base64,abc", x: 225, y: -120, widthMm: 8000, aspectRatio: 1.5, opacity: 0.4, visible: true,
+    };
+    useProjectStore.getState().setReferenceImage(referenceImage);
+    const editor = useEditorStore.getState();
+    editor.setSelectedIds([testWall.id]);
+    editor.selectRegion({ kind: "reference" });
+    expect(useEditorStore.getState().selectedIds).toEqual([]);
+    actionDeleteSelection();
+    expect(useEditorStore.getState().selectedRegion).toBeNull();
+    expect(useProjectStore.getState().project.referenceImage).toBeUndefined();
+    expect(useProjectStore.getState().project.objects).toEqual([testWall]);
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.referenceImage).toEqual(referenceImage);
+    useHistoryStore.getState().redo();
+    expect(useProjectStore.getState().project.referenceImage).toBeUndefined();
+    useHistoryStore.getState().undo();
+    editor.selectRegion({ kind: "reference" });
+    editor.setSelectedIds([testWall.id]);
+    expect(useEditorStore.getState().selectedRegion).toBeNull();
+    actionDeleteSelection();
+    expect(useProjectStore.getState().project.referenceImage).toEqual(referenceImage);
+  });
+
+  test("moving the reference image is one edit and undo preserves later visibility and opacity changes", () => {
+    const referenceImage = {
+      dataUrl: "data:image/png;base64,abc", x: -300, y: 100, widthMm: 8000, aspectRatio: 1.5, opacity: 0.4, visible: true,
+    };
+    const project = useProjectStore.getState().project;
+    useProjectStore.setState({ project: { ...project, referenceImage } });
+    expect(createMoveReferenceImageCommand(referenceImage)).toBeNull();
+    const position = { x: 44.125, y: -120 };
+    useHistoryStore.getState().executeCommand(createMoveReferenceImageCommand(position)!);
+    const moved = useProjectStore.getState().project;
+    expect(moved.referenceImage).toEqual({ ...referenceImage, ...position });
+    expect(moved.objects).toBe(project.objects);
+    expect(useProjectStore.getState().saveStatus).toBe("unsaved");
+    const changes = { opacity: 0.65, visible: false };
+    useProjectStore.getState().setReferenceImage({ ...moved.referenceImage!, ...changes });
+    useHistoryStore.getState().undo();
+    expect(useProjectStore.getState().project.referenceImage).toEqual({ ...referenceImage, ...changes });
+    useHistoryStore.getState().redo();
+    expect(useProjectStore.getState().project.referenceImage).toEqual({ ...referenceImage, ...changes, ...position });
   });
 
   test("bulk wall dimensions and dependent floors undo and redo together", () => {

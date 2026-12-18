@@ -6,7 +6,47 @@ import { useEditorStore } from "@/store/editorStore";
 import { useHistoryStore } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
 import { planWallMerge } from "@/lib/geometry/precisionDrag";
-import { createWallMergeCommand } from "./wallMergeCommand";
+import { createDrawWallsCommand, createWallMergeCommand } from "./wallMergeCommand";
+
+it.each([0, 180])("extends a matching drawn run at %i degrees without cutting walls or moving windows", (rotation) => {
+  jest.useFakeTimers();
+  const store = useProjectStore.getState();
+  const original = store.project;
+  const host: WallObject = {
+    id: "host", name: "Wall", type: "wall", x: 2525, y: 0, width: 5050, depth: 150,
+    height: 2700, elevationMm: 0, rotation: 0, material: "concrete",
+    visible: true, locked: false, layerId: "walls", floorId: original.activeFloorId,
+  };
+  const window: OpeningObject = {
+    ...host, id: "window", type: "window", hostWallId: host.id, offsetFromWallCenter: 0,
+    doorSwing: "left-in", height: 1200, sillHeight: 900, width: 650, layerId: "openings",
+  };
+  const drawn = { ...host, id: "drawn", x: 5240, width: 6480, rotation };
+  const objects = () => useProjectStore.getState().project.objects;
+  const history = useHistoryStore.getState();
+  try {
+    store.setObjects([host, window]);
+    history.clearHistory();
+    const before = objects();
+    history.executeCommand(createDrawWallsCommand([drawn], "Draw wall")!);
+    expect(objects()).toHaveLength(2);
+    expect(objects()[0]).toMatchObject({
+      id: host.id, width: 8480, startPoint: { x: 0, y: 0 }, endPoint: { x: 8480, y: 0 },
+    });
+    expect(objects()[1]).toMatchObject({ hostWallId: host.id, x: window.x, y: window.y, offsetFromWallCenter: -1715 });
+    expect(createDrawWallsCommand([drawn], "Draw wall")).toBeNull();
+    const after = objects();
+    history.undo();
+    expect(objects()).toEqual(before);
+    history.redo();
+    expect(objects()).toEqual(after);
+  } finally {
+    store.setProject(original);
+    history.clearHistory();
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
+});
 
 it("merges in one editor history step; undo and redo preserve the original host and unrelated objects", () => {
   jest.useFakeTimers();

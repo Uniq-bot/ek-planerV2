@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
-import type { OpeningObject, PlanObject } from "@/types/objects";
+import type { OpeningObject, PlanObject, Point2D } from "@/types/objects";
 import { isOpeningObject, isWallObject } from "@/types/objects";
-import type { Layer, ProjectFloor, RulerGuide } from "@/types/project";
+import type { Layer, PlanReferenceImage, ProjectFloor, RulerGuide } from "@/types/project";
 import type { HistoryCommand } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
@@ -18,6 +18,34 @@ export interface ObjectUpdateEntry {
   id: string;
   before: Partial<PlanObject>;
   after: Partial<PlanObject>;
+}
+
+export function createReferenceImageCommand(after: PlanReferenceImage | undefined, label: string): HistoryCommand {
+  const { id, referenceImage: before } = useProjectStore.getState().project;
+  const apply = (image: PlanReferenceImage | undefined) => {
+    const store = useProjectStore.getState();
+    if (store.project.id !== id) return;
+    if (useEditorStore.getState().selectedRegion?.kind === "reference") useEditorStore.getState().clearSelection();
+    store.setReferenceImage(image);
+  };
+  return { id: nanoid(8), label, execute: () => apply(after), undo: () => apply(before) };
+}
+
+export function createMoveReferenceImageCommand(position: Point2D): HistoryCommand | null {
+  const { id, referenceImage } = useProjectStore.getState().project;
+  if (!referenceImage || (position.x === referenceImage.x && position.y === referenceImage.y)) return null;
+  const { x, y, dataUrl } = referenceImage;
+  const move = (point: Point2D) => {
+    const { project, setReferenceImage } = useProjectStore.getState();
+    if (project.id !== id || project.referenceImage?.dataUrl !== dataUrl) return;
+    setReferenceImage({ ...project.referenceImage, x: point.x, y: point.y });
+  };
+  return {
+    id: nanoid(8),
+    label: "Move reference image",
+    execute: () => move(position),
+    undo: () => move({ x, y }),
+  };
 }
 
 export function createAddObjectsCommand(

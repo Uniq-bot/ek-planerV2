@@ -1,6 +1,8 @@
 import type { MeasurementObject, OpeningObject, WallObject } from "@/types/objects";
 import type { SnapResult } from "@/lib/snapping/snapEngine";
-import { constrainDragPoint, constrainDragSnap, getDragAxis, planWallMerge } from "./precisionDrag";
+import { constrainDragPoint, constrainDragSnap, getDragAxis, planWallMerge, snapWallTranslation } from "./precisionDrag";
+import { DEFAULT_PROJECT_SETTINGS } from "@/types/project";
+import { getWallEndpoints } from "./wall";
 
 const floor = "ground";
 const wall = (id: string, x: number, y: number, width: number, fields: Partial<WallObject> = {}): WallObject => ({
@@ -34,6 +36,31 @@ describe("Shift drag", () => {
     expect(constrainDragSnap(start, raw, offAxis, "x")).toEqual({ point: raw, kinds: [], guides: [], snapped: false });
     const onAxis = { ...offAxis, point: { x: 310, y: 2 } };
     expect(constrainDragSnap(start, raw, onAxis, "x").point).toEqual({ x: 310, y: 2 });
+  });
+});
+
+describe("whole wall joins", () => {
+  const host = wall("host", 0, 0, 4000);
+  const moved = wall("moving", 3000, 500, 1000, { rotation: 90 });
+  const options = {
+    rawPoint: { x: 2110, y: 560 }, objects: [host, moved], effectiveScale: 0.1,
+    settings: DEFAULT_PROJECT_SETTINGS, excludeIds: new Set([moved.id]),
+  };
+
+  it.each([90, -90])("translates from either end without resizing at %s degrees", (rotation) => {
+    const wall = { ...moved, rotation };
+    const snap = snapWallTranslation(wall, options, null)!;
+    expect(snap).toMatchObject({ point: { x: 2000, y: 500 }, endpointHighlight: { x: 2000, y: 0 } });
+    const ends = getWallEndpoints({ ...wall, ...snap.point });
+    expect(ends[rotation === 90 ? "start" : "end"]).toEqual(snap.endpointHighlight);
+  });
+
+  it("respects the locked axis, selected walls and the snapping toggle", () => {
+    expect(snapWallTranslation(moved, options, "x")).toBeNull();
+    const join = snapWallTranslation(moved, { ...options, rawPoint: { x: 500, y: 650 } }, "y");
+    expect(join).toMatchObject({ point: { x: 500, y: 500 }, endpointHighlight: { x: 500, y: 0 }, kinds: ["wall"] });
+    expect(snapWallTranslation(moved, { ...options, excludeIds: new Set([moved.id, host.id]) }, null)).toBeNull();
+    expect(snapWallTranslation(moved, { ...options, settings: { ...options.settings, snapEnabled: false } }, null)).toBeNull();
   });
 });
 

@@ -2,10 +2,11 @@ import type { WallObject } from "@/types/objects";
 jest.mock("nanoid", () => ({ nanoid: () => "test-junction" }));
 import { useHistoryStore } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
-import { createAddObjectsCommand } from "./historyCommands";
-import { withWallJunctionSplits } from "./wallJunctionCommand";
+import { createDrawWallsCommand } from "./wallMergeCommand";
+import { splitExistingWallAtJunctions } from "./wallJunctionCommand";
+import { computeWallTopology } from "@/lib/geometry/wallJoins";
 
-test("drawing an X and splitting its pieces is a single undoable editor action", () => {
+test("crossings render joined and stay whole until the user explicitly splits them", () => {
   jest.useFakeTimers();
   const store = useProjectStore.getState();
   const original = store.project;
@@ -20,12 +21,20 @@ test("drawing an X and splitting its pieces is a single undoable editor action",
     store.setObjects([first]);
     useHistoryStore.getState().clearHistory();
     const readWalls = () => useProjectStore.getState().project.objects.filter((object) => object.type === "wall");
-    useHistoryStore.getState().executeCommand(withWallJunctionSplits(createAddObjectsCommand([second]), [second.id]));
+    useHistoryStore.getState().executeCommand(createDrawWallsCommand([second], "Draw cross")!);
+    expect(readWalls().map(({ id, width }) => [id, width])).toEqual([["first", 4000], ["cross", 2000]]);
+    const topology = computeWallTopology(readWalls());
+    expect(topology.renderByWallId.get(first.id)?.subSegments).toHaveLength(2);
+    useHistoryStore.getState().executeCommand(splitExistingWallAtJunctions(second.id)!);
     expect(readWalls().map(({ id }) => id)).toEqual(["first", "first-split-2", "cross", "cross-split-2"]);
-    expect(useHistoryStore.getState().past).toHaveLength(1);
+    expect(useHistoryStore.getState().past).toHaveLength(2);
+    useHistoryStore.getState().undo();
+    expect(readWalls().map(({ id }) => id)).toEqual(["first", "cross"]);
     useHistoryStore.getState().undo();
     expect(readWalls()).toHaveLength(1);
     expect(readWalls()[0]).toMatchObject({ id: "first", width: 4000, x: 0, y: 0 });
+    useHistoryStore.getState().redo();
+    expect(readWalls().map(({ id }) => id)).toEqual(["first", "cross"]);
     useHistoryStore.getState().redo();
     expect(readWalls().map(({ id }) => id)).toEqual(["first", "first-split-2", "cross", "cross-split-2"]);
   } finally {

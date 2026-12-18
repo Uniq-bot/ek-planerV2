@@ -5,7 +5,6 @@ import { mmRound } from "@/lib/geometry/precision";
 import { useEffect, useMemo, useRef } from "react";
 import type Konva from "konva";
 import { Circle, Layer, Rect, Transformer } from "react-konva";
-import { withWallJunctionSplits } from "@/lib/commands/wallJunctionCommand";
 import { toast } from "sonner";
 import {
   isExteriorObject,
@@ -117,14 +116,15 @@ export function SelectionLayer({
   const singleFloor = isSelectTool && unlockedSelected.length === 1 &&
     isRoomObject(unlockedSelected[0]) && unlockedSelected[0].manualFloor
     ? unlockedSelected[0] : null;
+  const resizingRoom = selectedObjects.length === 1 && isRoomObject(selectedObjects[0]) && !selectedObjects[0].manualFloor;
   const singleExterior = isSelectTool && unlockedSelected.length === 1 && isExteriorObject(unlockedSelected[0]) ? unlockedSelected[0] : null;
   const singleFence = isSelectTool && unlockedSelected.length === 1 && unlockedSelected[0].type === "fence" ? unlockedSelected[0] : null;
   const transformerTargets = useMemo(
     () =>
-      isSelectTool && !singleWall && !singleExterior && !singleFence
+      isSelectTool && !singleWall && !singleExterior && !singleFence && !resizingRoom
         ? unlockedSelected.filter((o) => !("points" in o && o.points?.length))
         : [],
-    [isSelectTool, singleWall, singleExterior, singleFence, unlockedSelected]
+    [isSelectTool, singleWall, singleExterior, singleFence, resizingRoom, unlockedSelected]
   );
 
   useEffect(() => {
@@ -314,7 +314,7 @@ export function SelectionLayer({
 
     const cmd = createUpdateObjectsCommand(updates,
       info.connected.length > 1 ? "Move wall corner" : `Resize ${wall.name}`);
-    useHistoryStore.getState().executeCommand(withWallJunctionSplits(cmd, updates.map(({ id }) => id)));
+    useHistoryStore.getState().executeCommand({ ...cmd, coalesceKey: undefined });
     const saved = useProjectStore.getState().project.objects.find((object) => object.id === wall.id);
     const primary = info.connected.find(({ wallId }) => wallId === wall.id);
     if (saved && isWallObject(saved) && primary) {
@@ -487,7 +487,7 @@ export function SelectionLayer({
         id: wall.id, before: { arcSagittaMm: wall.arcSagittaMm }, after: { arcSagittaMm },
       }], "Curve wall");
       // Each completed drag should have its own Undo step.
-      useHistoryStore.getState().executeCommand(withWallJunctionSplits(cmd, [wall.id]));
+      useHistoryStore.getState().executeCommand({ ...cmd, coalesceKey: undefined });
       const saved = useProjectStore.getState().project.objects.find((object) => object.id === wall.id);
       return getWallArcMidpoint(saved && isWallObject(saved) ? saved : wall);
     }

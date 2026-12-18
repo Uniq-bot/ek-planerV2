@@ -22,6 +22,7 @@ import { DEFAULT_FURNITURE_ASSET_ID, getFurnitureAssetById } from "@/lib/furnitu
 import { getElectricalCatalogItem } from "@/lib/electrical/catalog";
 
 export type InspectorTab = "layers" | "properties" | "areas" | "history";
+type CanvasRegion = { kind: "reference" } | { kind: "enclosure"; loopId: string };
 
 export interface TransformHudState {
   mode: "move" | "resize" | "rotate";
@@ -73,6 +74,8 @@ interface EditorState {
   stairPlacementConfig: StairPlacementConfig;
   electricalLinkSwitchId: string | null;
   selectedIds: string[];
+  selectedRegion: CanvasRegion | null;
+  selectRegion: (region: CanvasRegion) => void;
   selectedIdsByFloor: Record<string, string[]>;
   enteredGroupId: string | null;
   selectedGuideId: string | null;
@@ -166,8 +169,8 @@ interface EditorState {
 export const useEditorStore = create<EditorState>((set, get) => ({
   selectedFenceStyle: "picket",
   setSelectedFenceStyle: (selectedFenceStyle) => set({ selectedFenceStyle }),
-  workspaceMode: "3d",
-  setWorkspaceMode: (workspaceMode) => set({ workspaceMode, electricalLinkSwitchId: null, powerPreviewOpen: false }),
+  workspaceMode: "2d",
+  setWorkspaceMode: (workspaceMode) => set({ workspaceMode, selectedRegion: null, electricalLinkSwitchId: null, powerPreviewOpen: false }),
   powerPreviewOpen: false,
   openPowerPreview: () => set({ workspaceMode: "3d", electricalLinkSwitchId: null, powerPreviewOpen: true }),
   setPowerPreviewOpen: (powerPreviewOpen) => set({ powerPreviewOpen }),
@@ -222,6 +225,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
   electricalLinkSwitchId: null,
   selectedIds: [],
+  selectedRegion: null,
+  selectRegion: (selectedRegion) => {
+    get().clearSelection();
+    set({ selectedRegion, rightInspectorTab: "properties" });
+  },
   selectedIdsByFloor: {},
   enteredGroupId: null,
   selectedGuideId: null,
@@ -262,6 +270,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveTool: (tool) =>
     set({
       activeTool: tool,
+      selectedRegion: null,
       selectedElectricalVariant: null,
       electricalLinkSwitchId: null,
       ...(tool === "select" || tool === "pan" ? {} : {
@@ -293,6 +302,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const selectionKey = `${project.id}:${project.activeFloorId}`;
       return {
         selectedIds: ids,
+        selectedRegion: null,
         selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: ids },
         selectedGuideId: ids.length > 0 ? null : state.selectedGuideId,
         rightInspectorTab:
@@ -312,6 +322,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         : [...state.selectedIds, id];
       return {
         selectedIds: next,
+        selectedRegion: null,
         selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: next },
         selectedGuideId: next.length > 0 ? null : state.selectedGuideId,
         rightInspectorTab:
@@ -332,6 +343,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       );
       return {
         selectedIds: (state.selectedIdsByFloor[selectionKey] ?? []).filter((id) => validObjectIds.has(id)),
+        selectedRegion: null,
         enteredGroupId: null,
         selectedGuideId: null,
         editingTextId: null,
@@ -344,6 +356,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const selectionKey = `${project.id}:${project.activeFloorId}`;
       return {
         selectedIds: [],
+        selectedRegion: null,
         selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: [] },
         enteredGroupId: null,
         selectedGuideId: null,
@@ -359,6 +372,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const selectedIds = guideId ? [] : state.selectedIds;
       return {
         selectedGuideId: guideId,
+        selectedRegion: null,
         selectedIds,
         ...(guideId ? { selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: [] } } : {}),
       };

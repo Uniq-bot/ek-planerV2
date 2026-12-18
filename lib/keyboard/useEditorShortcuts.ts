@@ -92,7 +92,7 @@ export function useEditorShortcuts(active = true) {
           if (editor.settingsDialogOpen) { editor.setSettingsDialogOpen(false); return; }
           if (editor.enteredGroupId) { editor.setEnteredGroupId(null); return; }
           if (editor.selectedGuideId) { editor.setSelectedGuideId(null); return; }
-          if (editor.selectedIds.length > 0) { editor.clearSelection(); return; }
+          if (editor.selectedRegion || editor.selectedIds.length > 0) { editor.clearSelection(); return; }
           if (editor.activeTool !== "select") { editor.setActiveTool("select"); return; }
           return false;
         },

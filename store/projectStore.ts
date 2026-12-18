@@ -36,6 +36,7 @@ interface ProjectState {
 
   initializeFromStorage: () => void;
   setProject: (project: ProjectData, markUnsaved?: boolean) => void;
+  setReferenceImage: (image: ProjectData["referenceImage"]) => void;
   newBlankProject: (name?: string) => void;
   renameProject: (name: string) => void;
   setActiveFloor: (floorId: string) => void;
@@ -146,6 +147,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (markUnsaved) {
       scheduleAutoSave(() => get().saveNow());
     }
+  },
+
+  setReferenceImage: (referenceImage) => {
+    set((state) => ({
+      project: { ...state.project, referenceImage, updatedAt: new Date().toISOString() },
+      saveStatus: "unsaved",
+    }));
+    scheduleAutoSave(() => get().saveNow());
   },
 
   newBlankProject: (name = "Untitled Floor Plan") => {

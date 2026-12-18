@@ -23,7 +23,7 @@ import type { ProjectSettings } from "@/types/project";
 import type { WallRenderGeometry } from "@/lib/geometry/wallJoins";
 import { buildHostedOpeningUpdates } from "@/lib/geometry/wall";
 import { computeSnap, DRAG_SNAP_GRID_MM, type SnapGuide } from "@/lib/snapping/snapEngine";
-import { constrainDragPoint, constrainDragSnap, getDragAxis, planWallMerge, type DragAxis } from "@/lib/geometry/precisionDrag";
+import { constrainDragPoint, constrainDragSnap, getDragAxis, planWallMerge, snapWallTranslation, type DragAxis } from "@/lib/geometry/precisionDrag";
 import { dragWorldPoint, edgeDragPanDelta } from "@/lib/geometry/edgeDragPan";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import { resolveExistingStairPlacement } from "@/lib/floors/stairPlacement";
@@ -34,7 +34,6 @@ import {
   createUpdateObjectsCommand,
   type ObjectUpdateEntry,
 } from "@/lib/commands/historyCommands";
-import { withWallJunctionSplits } from "@/lib/commands/wallJunctionCommand";
 import { createWallMergeCommand } from "@/lib/commands/wallMergeCommand";
 import { WallNode } from "./WallNode";
 import { OpeningNode } from "./OpeningNode";
@@ -117,6 +116,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       editor.toggleSelectionId(obj.id);
     } else {
       editor.setSelectedIds([obj.id]);
+      if (obj.type === "room" && !obj.manualFloor) editor.setRightInspectorTab("properties");
     }
   };
 
@@ -177,11 +177,12 @@ export const PlanObjectNode = memo(function PlanObjectNode({
   const resolveDragSnap = (
     start: NonNullable<typeof dragStartRef.current>,
     shiftPressed: boolean,
+    altPressed: boolean,
     floorObjects: PlanObject[],
   ) => {
     start.axis = shiftPressed ? start.axis ?? getDragAxis(start, start.rawPosition) : null;
     const rawPoint = constrainDragPoint(start, start.rawPosition, start.axis);
-    const result = computeSnap({
+    const options = {
       rawPoint,
       objects: floorObjects,
       settings,
@@ -190,8 +191,15 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       excludeIds: new Set(start.selectedStartPositions.keys()),
       preferWallHosting: isOpeningObject(obj),
       openingWidthMm: isOpeningObject(obj) ? obj.width : undefined,
-    });
-    return constrainDragSnap(start, rawPoint, result, start.axis);
+    };
+    if (isWallObject(obj) && !altPressed) {
+      const { layers } = useProjectStore.getState().project;
+      const walls = floorObjects.filter((candidate) =>
+        isWallObject(candidate) && !layers.some((layer) => layer.id === candidate.layerId && !layer.visible));
+      const join = snapWallTranslation(obj, { ...options, objects: walls }, start.axis);
+      if (join) return join;
+    }
+    return constrainDragSnap(start, rawPoint, computeSnap(options), start.axis);
   };
 
   const renderDragPreview = (node: Konva.Node, shift: boolean, alt: boolean) => {
@@ -206,7 +214,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       (candidate) => (candidate.floorId ?? projectStore.project.activeFloorId) === objectFloorId
     );
     const excludeIds = new Set(startInfo.selectedStartPositions.keys());
-    const snapResult = resolveDragSnap(startInfo, shift, floorObjects);
+    const snapResult = resolveDragSnap(startInfo, shift, alt, floorObjects);
 
     node.position(snapResult.point);
     const axis = startInfo.axis;
@@ -340,7 +348,8 @@ export const PlanObjectNode = memo(function PlanObjectNode({
     const floorObjects = allObjects.filter(
       (candidate) => (candidate.floorId ?? projectState.activeFloorId) === objectFloorId
     );
-    const snap = resolveDragSnap(startInfo, e.evt?.shiftKey ?? editor.isShiftPressed, floorObjects);
+    const alt = e.evt?.altKey ?? editor.isAltPressed;
+    const snap = resolveDragSnap(startInfo, e.evt?.shiftKey ?? editor.isShiftPressed, alt, floorObjects);
     const precise = (value: number) => Math.round(value * 10000) / 10000;
     const { x: endX, y: endY } = constrainDragPoint(
       startInfo,
@@ -351,8 +360,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
     const dy = endY - startInfo.y;
     try {
       const source = isWallObject(obj) ? allObjects.find((object) => object.id === obj.id) : null;
-      if (source?.type === "wall" && startInfo.selectedStartPositions.size === 1 &&
-          (e.evt?.altKey ?? editor.isAltPressed)) {
+      if (source?.type === "wall" && startInfo.selectedStartPositions.size === 1 && alt) {
         const merge = planWallMerge(
           source, { x: endX, y: endY }, allObjects, projectState.activeFloorId,
           projectState.layers, startInfo.axis,
@@ -362,7 +370,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
           return;
         }
         if (merge.kind === "merge") {
-          useHistoryStore.getState().executeCommand(withWallJunctionSplits(createWallMergeCommand(projectState, source, merge), [merge.wallId]));
+          useHistoryStore.getState().executeCommand(createWallMergeCommand(projectState, source, merge));
           return;
         }
       }
@@ -456,9 +464,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       }
 
       const command = createUpdateObjectsCommand(updates, `Move ${obj.name}`);
-      const movedWalls = updates.filter(({ id }) => allObjects.some((object) => object.id === id && isWallObject(object)))
-        .map(({ id }) => id);
-      useHistoryStore.getState().executeCommand(movedWalls.length ? withWallJunctionSplits(command, movedWalls) : command);
+      useHistoryStore.getState().executeCommand(isWallObject(obj) ? { ...command, coalesceKey: undefined } : command);
     } finally {
       // React Konva may see identical virtual props when the final position
       // equals the preview. Keep the native node in sync after undo/validation.

@@ -1,19 +1,42 @@
 "use client";
 
-import { MousePointer2, Square, PencilRuler } from "lucide-react";
+import { useEffect, useState } from "react";
+import { MousePointer2, Square, PencilRuler, X } from "lucide-react";
 import { useEditorStore } from "@/store/editorStore";
 import { getToolDefinition } from "@/types/tools";
 
-export function CanvasGuidance({ empty, drawing, selectionHint }: { empty: boolean; drawing: boolean; selectionHint?: string }) {
-  const activeTool = useEditorStore((s) => s.activeTool);
-  const setActiveTool = useEditorStore((s) => s.setActiveTool);
-  const selectedCount = useEditorStore((s) => s.selectedIds.length);
-  const tool = getToolDefinition(activeTool);
-  const idle = activeTool === "select" || activeTool === "pan";
+const START_PROMPT_KEY = "ek-planner:start-prompt-seen:v1";
+let seenThisSession = false;
 
-  if (empty && idle) return (
+function StartDrawingPrompt() {
+  const setActiveTool = useEditorStore((s) => s.setActiveTool);
+  const [visible, setVisible] = useState(() => {
+    if (seenThisSession) return false;
+    try {
+      return !window.localStorage.getItem(START_PROMPT_KEY);
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    if (!visible) return;
+    seenThisSession = true;
+    try {
+      window.localStorage.setItem(START_PROMPT_KEY, "1");
+    } catch {
+      // The session flag still works when browser storage is unavailable.
+    }
+  }, [visible]);
+
+  if (!visible) return null;
+  return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-      <div className="pointer-events-auto max-w-sm rounded-xl border border-slate-200 bg-white/95 p-6 text-center shadow-sm">
+      <div className="pointer-events-auto relative max-w-sm rounded-xl border border-slate-200 bg-white/95 p-6 text-center shadow-sm">
+        <button type="button" aria-label="Dismiss drawing tips" onClick={() => setVisible(false)}
+          className="absolute right-2 top-2 rounded p-1.5 text-slate-500 hover:bg-slate-100">
+          <X className="h-4 w-4" />
+        </button>
         <PencilRuler className="mx-auto mb-3 h-7 w-7 text-blue-600" />
         <h2 className="text-base font-semibold text-slate-900">Start with a room</h2>
         <p className="mt-2 text-xs leading-5 text-slate-500">Place two opposite corners to create a room with walls. Add doors, then make it yours with furniture.</p>
@@ -24,8 +47,17 @@ export function CanvasGuidance({ empty, drawing, selectionHint }: { empty: boole
       </div>
     </div>
   );
+}
 
-  if (drawing || (idle && !selectedCount)) return null;
+export function CanvasGuidance({ empty, drawing, selectionHint }: { empty: boolean; drawing: boolean; selectionHint?: string }) {
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const setActiveTool = useEditorStore((s) => s.setActiveTool);
+  const selectedCount = useEditorStore((s) => s.selectedIds.length);
+  const tool = getToolDefinition(activeTool);
+  const idle = activeTool === "select" || activeTool === "pan";
+
+  if (empty && idle) return <StartDrawingPrompt />;
+  if (drawing || (idle && !selectedCount && !selectionHint)) return null;
   const hint = idle
     ? selectionHint ?? `${selectedCount} selected · Shift-drag for straight movement · Shift-click to add to selection`
     : tool.interaction === "box" ? "Click the first corner, then the opposite corner"

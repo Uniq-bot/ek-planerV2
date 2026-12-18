@@ -19,8 +19,10 @@ import { useHistoryStore } from "@/store/historyStore";
 import {
   createAddLayerCommand,
   createClearLayerContentsCommand,
+  createReferenceImageCommand,
   createUpdateLayerCommand,
 } from "@/lib/commands/historyCommands";
+import { actionDeleteReferenceImage } from "@/lib/interactions/editorActions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,7 +32,6 @@ export function LayersPanel() {
   const layers = useProjectStore((s) => s.project.layers);
   const objects = useProjectStore((s) => s.project.objects);
   const referenceImage = useProjectStore((s) => s.project.referenceImage);
-  const setProject = useProjectStore((s) => s.setProject);
   const executeCommand = useHistoryStore((s) => s.executeCommand);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
@@ -130,11 +131,9 @@ export function LayersPanel() {
             <div className="flex min-w-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  const current = useProjectStore.getState().project;
-                  if (!current.referenceImage) return;
-                  setProject({ ...current, referenceImage: { ...current.referenceImage, visible: !current.referenceImage.visible } }, true);
-                }}
+                onClick={() => executeCommand(createReferenceImageCommand(
+                  { ...referenceImage, visible: !referenceImage.visible }, "Change reference visibility"
+                ))}
                 title={referenceImage.visible ? "Hide reference image" : "Show reference image"}
                 aria-label={referenceImage.visible ? "Hide reference image" : "Show reference image"}
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-slate-100 cursor-pointer"
@@ -143,7 +142,10 @@ export function LayersPanel() {
               </button>
               <span className="truncate font-medium text-slate-800">Plan reference image</span>
             </div>
-            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-2xs text-slate-500">image</span>
+            <Button size="icon-sm" variant="ghost" aria-label="Delete reference image" title="Delete reference image"
+              className="shrink-0 text-slate-500 hover:text-red-600" onClick={actionDeleteReferenceImage}>
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
           </div>
         )}
         {sortedLayers.map((layer) => {

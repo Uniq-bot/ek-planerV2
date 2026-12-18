@@ -23,7 +23,8 @@ export function snapDrawingPoint(tool: ToolId, options: SnapOptions): SnapResult
   }
   return computeSnap({
     ...options,
-    wallEndpointCapture: tool === "wall" || outline || tool === "floor-box",
+    wallEndpointCapture: tool === "wall" || tool === "room" ? true
+      : outline || tool === "floor-box" ? "outline" : false,
   });
 }
 

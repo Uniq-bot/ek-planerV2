@@ -1,7 +1,7 @@
 "use client";
 
 import { Arrow, Circle, Group, Layer, Line, Rect, Text } from "react-konva";
-import type { FurnitureObject, Point2D, WallObject } from "@/types/objects";
+import type { FurnitureObject, Point2D } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import type { ToolId } from "@/types/tools";
 import type { StairPlacementPreview } from "@/lib/floors/stairPlacement";
@@ -11,7 +11,6 @@ import {
   polygonAreaMm2,
   polylineLengthMm,
 } from "@/lib/geometry/math";
-import { getWallEndpoints } from "@/lib/geometry/wall";
 import { getOpeningStampWidth } from "@/lib/geometry/objectFactory";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import { fitFloorToWalls, floorBoxPoints } from "@/lib/geometry/floorFit";
@@ -37,7 +36,6 @@ export interface DrawingDraftState {
 interface DrawingPreviewLayerProps {
   draft: DrawingDraftState | null;
   floorBoundaries: DetectedWallLoop[];
-  wallDraftFragments?: WallObject[];
   zoom: number;
   settings: ProjectSettings;
   furniturePreview: FurnitureObject | null;
@@ -47,7 +45,6 @@ interface DrawingPreviewLayerProps {
 export function DrawingPreviewLayer({
   draft,
   floorBoundaries,
-  wallDraftFragments,
   zoom,
   settings,
   furniturePreview,
@@ -199,19 +196,13 @@ export function DrawingPreviewLayer({
     const baseLabel = draft.typedDimension
       ? `${draft.typedDimension} ${settings.unit} (Enter)`
       : formatLength(len, settings.unit);
-    const lenAdded = wallDraftFragments?.reduce((sum, wall) => sum + wall.width, 0);
-    const label = lenAdded === 0 ? "Already covered"
-      : isClosingLoop ? `Close loop · ${baseLabel}`
-      : lenAdded !== undefined && lenAdded < len - 1 ? `Add ${formatLength(lenAdded, settings.unit)}`
-      : baseLabel;
-    const draftSegments = wallDraftFragments?.map((wall) => getWallEndpoints(wall)) ?? [{ start, end }];
+    const label = isClosingLoop ? `Close loop · ${baseLabel}` : baseLabel;
     const badgeW = Math.max(fontSize * 6.5, label.length * fontSize * 0.62);
 
     return (
       <Layer listening={false}>
-        {draftSegments.map(({ start: a, end: b }, index) => <Group key={index}>
         <Line
-          points={[a.x, a.y, b.x, b.y]}
+          points={[start.x, start.y, end.x, end.y]}
           stroke={isClosingLoop ? "#059669" : "#2563EB"}
           strokeWidth={
             draft.tool === "wall" ? settings.defaultWallThicknessMm : sw * 1.4
@@ -220,12 +211,11 @@ export function DrawingPreviewLayer({
           lineCap={draft.tool === "wall" ? "butt" : "square"}
         />
         <Line
-          points={[a.x, a.y, b.x, b.y]}
+          points={[start.x, start.y, end.x, end.y]}
           stroke={isClosingLoop ? "#047857" : "#1D4ED8"}
           strokeWidth={sw}
           dash={[5 / scale, 4 / scale]}
         />
-        </Group>)}
         {draft.tool === "wall" && draft.points.length >= 2 && (
           <Circle
             x={loopOrigin.x}
