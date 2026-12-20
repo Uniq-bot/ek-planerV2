@@ -13,6 +13,7 @@ export type ToolId =
   // Structure
   | "wall"
   | "room"
+  | "plot"
   | "rectangle"
   | "line"
   | "column"
@@ -145,6 +146,13 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
       { id: "roof-pen", name: "Roof outline", category: "structure", description: "Trace a roof outline; click the first corner or press Enter to finish", interaction: "polyline" },
       { id: "fence", name: "Fences, gates & railings", category: "structure", description: "Choose a fence style and click a path; Enter finishes, Esc cancels", interaction: "polyline" },
       {
+        id: "plot",
+        name: "Plot",
+        category: "structure",
+        description: "Trace the plot corners, then click the first corner or press Enter to lock the shape",
+        interaction: "polyline",
+      },
+      {
         id: "rectangle",
         name: "Rectangle",
         category: "structure",
@@ -158,6 +166,14 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         category: "structure",
         shortcut: "L",
         description: "Draw a drafting line segment",
+        interaction: "two-point",
+      },
+      {
+        id: "aligned-dimension",
+        name: "Dimension",
+        category: "structure",
+        shortcut: "I",
+        description: "Click two points to place a dimension along the line between them",
         interaction: "two-point",
       },
       {
@@ -229,13 +245,6 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         category: "measurements",
         shortcut: "M",
         description: "Measure horizontal or vertical distance between two points",
-        interaction: "two-point",
-      },
-      {
-        id: "aligned-dimension",
-        name: "Aligned dimension",
-        category: "measurements",
-        description: "Measure direct aligned distance between two points",
         interaction: "two-point",
       },
       {

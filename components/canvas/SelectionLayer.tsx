@@ -36,6 +36,7 @@ import { resolveExistingStairPlacement } from "@/lib/floors/stairPlacement";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
+import { PlotResizeHandles } from "./PlotResizeHandles";
 import {
   createUpdateObjectsCommand,
   type ObjectUpdateEntry,
@@ -119,10 +120,12 @@ export function SelectionLayer({
   const resizingRoom = selectedObjects.length === 1 && isRoomObject(selectedObjects[0]) && !selectedObjects[0].manualFloor;
   const singleExterior = isSelectTool && unlockedSelected.length === 1 && isExteriorObject(unlockedSelected[0]) ? unlockedSelected[0] : null;
   const singleFence = isSelectTool && unlockedSelected.length === 1 && unlockedSelected[0].type === "fence" ? unlockedSelected[0] : null;
+  const singlePlot = isSelectTool && selectedObjects.length === 1 && unlockedSelected[0]?.type === "plot"
+    ? unlockedSelected[0] : null;
   const transformerTargets = useMemo(
     () =>
       isSelectTool && !singleWall && !singleExterior && !singleFence && !resizingRoom
-        ? unlockedSelected.filter((o) => !("points" in o && o.points?.length))
+        ? unlockedSelected.filter((o) => o.type !== "plot" && !("points" in o && o.points?.length))
         : [],
     [isSelectTool, singleWall, singleExterior, singleFence, resizingRoom, unlockedSelected]
   );
@@ -547,6 +550,8 @@ export function SelectionLayer({
         rotationSnapTolerance={5}
         onTransformEnd={handleSelectionTransformEnd}
       />
+
+      {singlePlot && <PlotResizeHandles plot={singlePlot} scale={scale} />}
 
       {singleFence && fenceWorldPath(singleFence).map((point, index) => <Circle
         key={`${singleFence.id}:${index}`} x={point.x} y={point.y} radius={5.5 / scale}

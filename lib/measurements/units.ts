@@ -4,6 +4,8 @@ export const UNIT_FACTORS_FROM_MM: Record<MeasurementUnit, number> = {
   mm: 1,
   cm: 0.1,
   m: 0.001,
+  ft: 1 / 304.8,
+  in: 1 / 25.4,
 };
 
 export function mmToUnit(mm: number, unit: MeasurementUnit): number {
@@ -28,6 +30,8 @@ export function formatLength(
   } else if (unit === "cm") {
     const rounded = Math.round(val * 10) / 10;
     formatted = Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
+  } else if (unit === "ft" || unit === "in") {
+    formatted = String(Number(val.toFixed(unit === "ft" ? 3 : 2)));
   } else {
     // meters: 2 decimal places cleanly, drop trailing .00 only in compact ruler mode
     const rounded = Math.round(val * 100) / 100;
@@ -93,8 +97,8 @@ export function formatRulerLabel(mm: number, unit: MeasurementUnit): string {
   const val = mmToUnit(cleanMm, unit);
   const rounded = Math.round(val * 1000) / 1000;
   if (rounded === 0) return "0";
-  if (unit === "m") {
-    return `${Number(rounded.toFixed(3))}m`;
+  if (unit === "m" || unit === "ft" || unit === "in") {
+    return `${rounded}${unit}`;
   }
   if (unit === "cm") {
     return `${Number(rounded.toFixed(1))}cm`;
@@ -110,5 +114,9 @@ export function getUnitStepInput(unit: MeasurementUnit): number {
       return 5;
     case "m":
       return 0.05;
+    case "ft":
+      return 0.1;
+    case "in":
+      return 1;
   }
 }

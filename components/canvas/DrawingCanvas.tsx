@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type Konva from "konva";
 import { Circle, Group, Layer, Line, Stage } from "react-konva";
 import { toast } from "sonner";
-import { Trash2 } from "lucide-react";
+import { LockKeyhole, Trash2, Undo2 } from "lucide-react";
 import { actionDeleteReferenceImage } from "@/lib/interactions/editorActions";
 import {
   isRoomObject,
@@ -36,10 +36,12 @@ import {
   createLandscapePath,
   createMeasurementDimension,
   createPolylineMeasurement,
+  createPlot,
   createFloorSurface,
   createRoomWithWalls,
   createStampObject,
   getOpeningStampWidth,
+  getDefaultLayerIdForType,
   createStructureBox,
   createStructureTwoPoint,
   createWallFromEndpoints,
@@ -53,9 +55,9 @@ import { validateFloorCurveLayout, worldPointToRoom } from "@/lib/geometry/floor
 import { assignWallLoopFootprints, followCurvedFloorEdges, recoverCurvedRoomPerimeter } from "@/lib/geometry/roomWallLoops";
 import { createFurnitureFromLibrary, getFurnitureAssetById } from "@/lib/furniture/library";
 import { getOpeningStyleById } from "@/lib/openings/styles";
-import { closedOutlinePoints, closesLoop, snapDrawingPoint } from "@/lib/snapping/outlineSnap";
+import { closedOutlinePoints, closesLoop, plotMeasurementCorners, snapDrawingPoint } from "@/lib/snapping/outlineSnap";
 import { createSlabFootprintReader, resolveStairPlacement, stairDragPose, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
-import { usesAutomaticFloors, type ProjectFloor } from "@/types/project";
+import { MAX_PLOT_CORNERS, usesAutomaticFloors, type ProjectFloor } from "@/types/project";
 import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
 import { createFence } from "@/lib/fences/factory";
 import { isGateStyle } from "@/lib/fences/catalog";
@@ -141,6 +143,7 @@ export function DrawingCanvas() {
   const linkSwitchId = useEditorStore((s) => s.electricalLinkSwitchId);
   const selectedElectricalVariant = useEditorStore((s) => s.selectedElectricalVariant);
   const selectedIds = useEditorStore((s) => s.selectedIds);
+  const plotPreview = useEditorStore((s) => s.plotResizePreview);
   const selectedRegion = useEditorStore((s) => s.selectedRegion);
   const zoom = useEditorStore((s) => s.zoom);
   const pan = useEditorStore((s) => s.pan);
@@ -209,6 +212,10 @@ export function DrawingCanvas() {
   }, [hydrated, viewportSize.width, viewportSize.height]);
 
   const activeDraft = draft?.tool === activeTool ? draft : null;
+  const plotCorners = useMemo(
+    () => plotMeasurementCorners(activeTool, project.referenceImage),
+    [activeTool, project.referenceImage]
+  );
   const commitDrawnSegment = useCallback((object: PlanObject, action: "Draw" | "Add") => {
     const before = useProjectStore.getState().project.objects;
     const label = `${action} ${object.name}`;
@@ -255,6 +262,8 @@ export function DrawingCanvas() {
     const sel = new Set(selectedIds);
     return visibleObjects.filter((o) => sel.has(o.id));
   }, [visibleObjects, selectedIds]);
+  const selectedPlot = selectedObjects.length === 1 && selectedObjects[0].type === "plot"
+    ? selectedObjects[0] : null;
 
   const visibleWalls = useMemo(() => visibleObjects.filter(isWallObject), [visibleObjects]);
   const visibleRooms = useMemo(() => visibleObjects.filter(isRoomObject), [visibleObjects]);
@@ -274,8 +283,9 @@ export function DrawingCanvas() {
       }
     }
     if (activeCurvePreview) map.set(activeCurvePreview.id, activeCurvePreview);
+    if (plotPreview?.source === selectedPlot) map.set(selectedPlot.id, plotPreview.next);
     return map;
-  }, [activeCornerPatches, movePreviewPatches, activeCurvePreview, visibleObjects]);
+  }, [activeCornerPatches, movePreviewPatches, activeCurvePreview, visibleObjects, plotPreview, selectedPlot]);
   // Keep the original arrays during unrelated drags so wall joins, room
   // footprints and dimensions stay cached for the whole gesture.
   const drawnWalls = useMemo(() => {
@@ -307,7 +317,7 @@ export function DrawingCanvas() {
   })), [project.activeFloorId, wallTopology.loops]);
 
   const finishPolylineDraft = useCallback(
-    (points: Point2D[], tool: DrawingDraftState["tool"], closedFence = false) => {
+    (points: Point2D[], tool: DrawingDraftState["tool"], closedOnCanvas = false) => {
       const isFloor = tool === "floor-pen" || tool === "floor-box";
       const isOutline = isFloor || isExteriorTool(tool);
       if (isOutline && points.length < 3) {
@@ -332,14 +342,29 @@ export function DrawingCanvas() {
         toast.error("Use up to 128 corners for one outline.");
         return;
       }
+      if (tool === "plot" && points.length < 3) {
+        toast.error("Add at least three corners to lock the plot.");
+        return;
+      }
       if (points.length < 2) {
         setDraft(null);
         return;
       }
       let newObj: PlanObject | null = null;
-      if (tool === "fence") {
+      if (tool === "plot") {
+        const layer = layerMap.get(getDefaultLayerIdForType("plot"));
+        if (layer?.locked || layer?.visible === false) {
+          toast.error("Show and unlock the Dimensions layer before adding a plot.");
+          return;
+        }
+        newObj = createPlot(points, project.activeFloorId);
+        if (!newObj) {
+          toast.error("The plot needs distinct corners and sides that don’t cross. Undo a corner to adjust it.");
+          return;
+        }
+      } else if (tool === "fence") {
         try {
-          newObj = createFence(useEditorStore.getState().selectedFenceStyle, points, project.activeFloorId, closedFence);
+          newObj = createFence(useEditorStore.getState().selectedFenceStyle, points, project.activeFloorId, closedOnCanvas);
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Invalid fence path");
           return;
@@ -384,8 +409,8 @@ export function DrawingCanvas() {
           );
         useEditorStore.getState().setSelectedIds([newObj.id]);
         useEditorStore.getState().setSnapVisuals([], null, []);
-        if (isExteriorTool(tool) || tool === "fence") {
-          useEditorStore.setState({ ignoreNextSelectionClick: true });
+        if (isExteriorTool(tool) || tool === "fence" || tool === "plot") {
+          useEditorStore.setState({ ignoreNextSelectionClick: tool !== "plot" || closedOnCanvas });
           useEditorStore.getState().setActiveTool("select");
           useEditorStore.getState().setRightSidebarOpen(true);
           useEditorStore.getState().setRightInspectorTab("properties");
@@ -393,7 +418,7 @@ export function DrawingCanvas() {
       }
       setDraft(null);
     },
-    [project.objects, project.activeFloorId, project.floors, readSlabFootprints, wallTopology.loops, visibleRooms, roomOutlines, floorLoops, autoWallLoopFloors]
+    [project.objects, project.activeFloorId, project.floors, readSlabFootprints, wallTopology.loops, visibleRooms, roomOutlines, floorLoops, autoWallLoopFloors, layerMap, setDraft]
   );
 
   // Keyboard listener for cancelling active draft or typing exact numeric length while drawing
@@ -653,6 +678,7 @@ export function DrawingCanvas() {
           preferWallHosting: openingWidthMm !== undefined,
           openingWidthMm,
           extraPoints: activeDraft?.points ?? [],
+          plotCorners,
         });
 
     const wallPoint = project.settings.snapEnabled && project.settings.snapWall && !freePlacement && wallElectrical
@@ -1026,8 +1052,11 @@ export function DrawingCanvas() {
         }
       }
       if (activeDraft && closesLoop(activeDraft.points, targetPt)) {
-        if (isExteriorTool(activeTool)) useEditorStore.setState({ ignoreNextSelectionClick: true });
-        finishPolylineDraft(closedOutlinePoints(activeTool, activeDraft.points), activeTool, activeTool === "fence");
+        finishPolylineDraft(closedOutlinePoints(activeTool, activeDraft.points), activeTool, true);
+        return;
+      }
+      if (activeTool === "plot" && activeDraft && activeDraft.points.length >= MAX_PLOT_CORNERS) {
+        toast.error(`A plot can have up to ${MAX_PLOT_CORNERS} corners. Close the outline or undo a corner.`);
         return;
       }
       setDraft((prev) => {
@@ -1345,7 +1374,7 @@ export function DrawingCanvas() {
 
         <StairOpeningsLayer openings={stairOpenings} scale={effectiveScale} />
 
-        <SnapGuides />
+        <SnapGuides plotCorners={plotCorners} />
 
         {mergePreviewEnds && wallMergePreview && (
           <Layer listening={false}>
@@ -1394,16 +1423,19 @@ export function DrawingCanvas() {
           <Trash2 size={14} /> Delete reference image
         </button>
       )}
-      {project.settings.showRulers && !activeDraft && <CanvasScaleBar zoom={zoom} unit={project.settings.unit} />}
+      {project.settings.showRulers && !activeDraft && activeTool !== "plot" && <CanvasScaleBar zoom={zoom} unit={project.settings.unit} />}
       <CanvasGuidance key={`${project.id}:${project.activeFloorId}`}
         empty={hydrated && visibleObjects.length === 0 && !project.referenceImage?.visible}
-        drawing={Boolean(activeDraft)} selectionHint={roomTarget ? "Drag a handle to resize or enter an area in Properties" : curveHint} />
+        drawing={Boolean(activeDraft) || activeTool === "plot"}
+        selectionHint={roomTarget ? "Drag a handle to resize or enter an area in Properties"
+          : selectedPlot && !selectedPlot.locked && !layerMap.get(selectedPlot.layerId)?.locked
+            ? "Drag a square to scale the plot or edit any side in Properties" : curveHint} />
 
       {activeDraft?.tool === "stairs" && stairPreview && !tempPanActive && (
         <StairPlacementNotice preview={stairPreview} />
       )}
 
-      <CompassOverlay className="absolute right-3 top-3 z-20" />
+      {activeTool !== "plot" && !selectedPlot && <CompassOverlay className="absolute right-3 top-3 z-20" />}
 
       {((isAltPressed && activeTool === "select") || isCtrlPressed) && (
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-blue-200 bg-blue-50/95 px-3 py-1 text-[11px] font-medium text-blue-700 shadow-xs">
@@ -1413,7 +1445,29 @@ export function DrawingCanvas() {
         </div>
       )}
 
-      {activeDraft && activeDraft.points.length > 0 && (
+      {activeTool === "plot" && (
+        <div className="@container absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 border-t border-slate-200 bg-white px-2 py-1 text-2xs font-medium text-slate-700">
+          {!activeDraft?.points.length ? <>
+            <span>{plotCorners.length >= 3 ? "Trace corners" : "Click plot corners in order"}</span>
+            {plotCorners.length >= 3 && <button type="button" className="rounded-md bg-blue-600 px-2 py-1.5 text-white hover:bg-blue-700"
+              onClick={() => finishPolylineDraft(plotCorners, "plot")}>Use reference outline</button>}
+          </> : <>
+            <span className="hidden @[32rem]:inline">{activeDraft.points.length < 3 ? "Add at least three corners" : "Click the first corner or press Enter"}</span>
+            <button type="button" className="flex items-center gap-1 rounded-md border px-2 py-1.5 hover:bg-slate-50"
+              onClick={() => {
+                setDraft({ ...activeDraft, points: activeDraft.points.slice(0, -1), currentPoint: activeDraft.points.at(-2) ?? null });
+                useEditorStore.getState().setSnapVisuals([], null, []);
+              }}><Undo2 size={13} /> Undo corner</button>
+            <button type="button" className="flex items-center gap-1 rounded-md bg-blue-600 px-2 py-1.5 text-white hover:bg-blue-700 disabled:opacity-50"
+              disabled={activeDraft.points.length < 3} onClick={() => finishPolylineDraft(activeDraft.points, "plot")}>
+              <LockKeyhole size={13} /> Lock plot
+            </button>
+          </>}
+          <button type="button" className="px-1 text-slate-500 hover:text-slate-900"
+            onClick={() => { setDraft(null); useEditorStore.getState().setActiveTool("select"); }}>Cancel</button>
+        </div>
+      )}
+      {activeTool !== "plot" && activeDraft && activeDraft.points.length > 0 && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 mx-auto w-fit max-w-[calc(100%_-_1.5rem)] rounded-xl border border-slate-200 bg-white/95 px-3 py-1 text-center text-xs font-medium text-slate-700 shadow-sm">
           {toolDef.interaction === "two-point" && (
             <span>

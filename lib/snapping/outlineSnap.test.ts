@@ -1,5 +1,5 @@
 import { DEFAULT_PROJECT_SETTINGS } from "@/types/project";
-import { closedOutlinePoints, closesLoop, snapDrawingPoint } from "./outlineSnap";
+import { closedOutlinePoints, closesLoop, plotMeasurementCorners, snapDrawingPoint } from "./outlineSnap";
 
 const points = [{ x: 20, y: 30 }, { x: 3000, y: 0 }, { x: 3000, y: 2000 }];
 const options = {
@@ -9,6 +9,26 @@ const options = {
   settings: { ...DEFAULT_PROJECT_SETTINGS, snapEnabled: true, snapEndpoint: true, snapGrid: false },
   effectiveScale: 0.1,
 };
+
+test("measurement tools pick the exact translated plot corners when endpoint snapping is on", () => {
+  const image = {
+    dataUrl: "data:image/png;base64,abc", x: -200, y: 100, widthMm: 12000, aspectRatio: 2, opacity: 0.4, visible: true,
+    plot: {
+      area: { ropani: 0, aana: 1, paisa: 0, daam: 0 },
+      boundary: [{ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.25 }, { x: 0.75, y: 0.75 }],
+    },
+  };
+  const plotCorners = plotMeasurementCorners("aligned-dimension", image);
+  expect(plotCorners[0]).toEqual({ x: 2800, y: 1600 });
+  const rawPoint = { x: 2820, y: 1600 };
+  const input = { ...options, plotCorners, rawPoint };
+  expect(snapDrawingPoint("aligned-dimension", input).endpointHighlight).toEqual(plotCorners[0]);
+  expect(snapDrawingPoint("aligned-dimension", { ...input, effectiveScale: 1 }).point).toEqual(rawPoint);
+  expect(snapDrawingPoint("aligned-dimension", { ...input, settings: { ...options.settings, snapEndpoint: false } }).point)
+    .toEqual(rawPoint);
+  expect(plotMeasurementCorners("aligned-dimension", { ...image, visible: false })).toEqual([]);
+  expect(plotMeasurementCorners("wall", image)).toEqual([]);
+});
 
 test.each(["floor-pen", "terrace-pen", "roof-pen", "fence", "path", "area-measurement", "perimeter-measurement", "wall"] as const)(
   "%s grabs the exact start handle within ten pixels", tool => {

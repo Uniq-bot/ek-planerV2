@@ -5,6 +5,7 @@ import type {
   ElectricalVariant,
   FenceStyle,
   PlanObject,
+  PlotObject,
   Point2D,
   StairDesignValues,
 } from "@/types/objects";
@@ -106,6 +107,7 @@ interface EditorState {
   activeSnapLabels: string[];
   activeSnapKind: SnapKind | null;
   activeTransformHud: TransformHudState | null;
+  plotResizePreview: { source: PlotObject; next: PlotObject } | null;
   contextMenu: ContextMenuState | null;
   activeContextualTip: ContextualTipState | null;
   openingPlacementSwing: DoorSwingDirection;
@@ -259,6 +261,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeSnapLabels: [],
   activeSnapKind: null,
   activeTransformHud: null,
+  plotResizePreview: null,
   contextMenu: null,
   activeContextualTip: null,
   openingPlacementSwing: "left-in",

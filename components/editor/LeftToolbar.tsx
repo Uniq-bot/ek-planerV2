@@ -237,7 +237,7 @@ export function LeftToolbar({ inDrawer = false, catalog, onCatalogChange, onPlac
             <CatalogLink label="Landscape catalog" icon={Trees} expanded={catalog?.id === "landscape"} compact={!open}
               onClick={() => openCatalog({ id: "landscape" })} />
           </div>
-          <ToolCategorySection categoryId="structure" label="Drafting & structure" defaultOpen={false} toolIds={["rectangle", "line", "column", "beam"]} {...catalogProps} />
+          <ToolCategorySection categoryId="structure" label="Drafting & structure" defaultOpen={false} toolIds={["plot", "rectangle", "aligned-dimension", "column", "beam"]} {...catalogProps} />
         </>}
         {panel === "furnish" && <>
           <CatalogLink label="Furniture catalog" icon={Sofa} expanded={catalog?.id === "furniture" && !catalog.furnitureCategory}

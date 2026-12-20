@@ -10,6 +10,7 @@ import {
   type OpeningStyleDefinition,
 } from "@/lib/openings/styles";
 import { formatLength } from "@/lib/measurements/units";
+import type { MeasurementUnit } from "@/types/project";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { cn } from "@/lib/utils";
@@ -70,7 +71,7 @@ function StylePreview({ style }: { style: OpeningStyleDefinition }) {
   );
 }
 
-function dimensionLabel(style: OpeningStyleDefinition, unit: "mm" | "cm" | "m") {
+function dimensionLabel(style: OpeningStyleDefinition, unit: MeasurementUnit) {
   return `${formatLength(style.widthMm, unit)} × ${formatLength(style.heightMm, unit)}`;
 }
 

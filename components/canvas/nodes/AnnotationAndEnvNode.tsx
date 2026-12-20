@@ -150,6 +150,12 @@ export function MeasurementNode({
 
     const tickHalf = 6 / scale;
     const labelText = obj.customLabel || formatWallDimension(distanceBetween(p1, p2), unit);
+    const aligned = obj.type === "aligned-dimension";
+    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    // Keep the label readable regardless of the direction in which the points were clicked.
+    const labelRotation = aligned ? (angle > 90 ? angle - 180 : angle < -90 ? angle + 180 : angle) : 0;
+    const labelWidth = fontSize * Math.max(4.4, labelText.length * 0.68 + 0.9);
+
 
     return (
       <Group>
@@ -186,29 +192,29 @@ export function MeasurementNode({
           stroke={stroke}
           strokeWidth={sw * 1.2}
         />
-        {/* Label */}
-        <Rect
-          x={mid.x - fontSize * 2.2}
-          y={mid.y - fontSize * 0.7}
-          width={fontSize * 4.4}
-          height={fontSize * 1.35}
-          fill="#FFFFFF"
-          opacity={0.92}
-          cornerRadius={3 / scale}
-          stroke={isSelected ? "#2563EB" : "#E2E8F0"}
-          strokeWidth={0.75 / scale}
-        />
-        <Text
-          x={mid.x - fontSize * 2.2}
-          y={mid.y - fontSize * 0.48}
-          width={fontSize * 4.4}
-          align="center"
-          text={labelText}
-          fontSize={fontSize}
-          fontStyle="600"
-          fill={stroke}
-          listening={false}
-        />
+        <Group x={mid.x} y={mid.y} rotation={labelRotation} listening={false}>
+          <Rect
+            x={-labelWidth / 2}
+            y={-fontSize * 0.7}
+            width={labelWidth}
+            height={fontSize * 1.35}
+            fill="#FFFFFF"
+            opacity={0.92}
+            cornerRadius={3 / scale}
+            stroke={isSelected ? "#2563EB" : "#E2E8F0"}
+            strokeWidth={0.75 / scale}
+          />
+          <Text
+            x={-labelWidth / 2}
+            y={-fontSize * 0.48}
+            width={labelWidth}
+            align="center"
+            text={labelText}
+            fontSize={fontSize}
+            fontStyle="600"
+            fill={stroke}
+          />
+        </Group>
       </Group>
     );
   }

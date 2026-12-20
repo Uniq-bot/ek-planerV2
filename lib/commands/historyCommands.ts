@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 import type { OpeningObject, PlanObject, Point2D } from "@/types/objects";
 import { isOpeningObject, isWallObject } from "@/types/objects";
-import type { Layer, PlanReferenceImage, ProjectFloor, RulerGuide } from "@/types/project";
+import type { Layer, MeasurementUnit, PlanReferenceImage, ProjectFloor, RulerGuide } from "@/types/project";
 import type { HistoryCommand } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
@@ -20,15 +20,33 @@ export interface ObjectUpdateEntry {
   after: Partial<PlanObject>;
 }
 
-export function createReferenceImageCommand(after: PlanReferenceImage | undefined, label: string): HistoryCommand {
-  const { id, referenceImage: before } = useProjectStore.getState().project;
-  const apply = (image: PlanReferenceImage | undefined) => {
+export function createReferenceImageCommand(
+  after: PlanReferenceImage | undefined,
+  label: string,
+  unit?: MeasurementUnit,
+  gridSizeMm?: number
+): HistoryCommand {
+  const { id, referenceImage: before, settings } = useProjectStore.getState().project;
+  const refit = after && (before?.widthMm !== after.widthMm || before.aspectRatio !== after.aspectRatio ||
+    before.x !== after.x || before.y !== after.y || before.dataUrl !== after.dataUrl);
+  const apply = (image: PlanReferenceImage | undefined, undo: boolean) => {
     const store = useProjectStore.getState();
     if (store.project.id !== id) return;
-    if (useEditorStore.getState().selectedRegion?.kind === "reference") useEditorStore.getState().clearSelection();
+    const editor = useEditorStore.getState();
+    if (editor.selectedRegion?.kind === "reference") editor.clearSelection();
     store.setReferenceImage(image);
+    // Preserve a different display unit or grid chosen after the import.
+    const current = store.project.settings;
+    const changeUnit = unit && unit !== settings.unit && current.unit === (undo ? unit : settings.unit);
+    const changeGrid = gridSizeMm && gridSizeMm !== settings.gridSizeMm &&
+      current.gridSizeMm === (undo ? gridSizeMm : settings.gridSizeMm);
+    if (changeUnit || changeGrid) store.updateSettings({
+      ...(changeUnit && { unit: undo ? settings.unit : unit }),
+      ...(changeGrid && { gridSizeMm: undo ? settings.gridSizeMm : gridSizeMm }),
+    });
+    if (refit && (image?.visible || !image)) editor.fitToScreen();
   };
-  return { id: nanoid(8), label, execute: () => apply(after), undo: () => apply(before) };
+  return { id: nanoid(8), label, execute: () => apply(after, false), undo: () => apply(before, true) };
 }
 
 export function createMoveReferenceImageCommand(position: Point2D): HistoryCommand | null {

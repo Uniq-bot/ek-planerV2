@@ -6,6 +6,7 @@ export interface Point2D {
 export type ObjectType =
   | "wall"
   | "room"
+  | "plot"
   | "terrace"
   | "roof"
   | "fence"
@@ -246,6 +247,11 @@ export interface ExteriorOutlineObject extends BasePlanObject {
   outline: Point2D[];
 }
 
+/** A closed 2D boundary. All sides share a single proportional resize. */
+export interface PlotObject extends ExteriorOutlineObject {
+  type: "plot";
+}
+
 export const FENCE_STYLES = ["wire-mesh", "ranch", "chain-link", "gabion", "wood-privacy", "picket", "horizontal-slats", "wpc", "security", "pedestrian-gate", "driveway-gate", "glass-railing"] as const;
 export type FenceStyle = typeof FENCE_STYLES[number];
 
@@ -451,6 +457,7 @@ export interface TextObject extends BasePlanObject {
 }
 
 export type PlanObject =
+  | PlotObject
   | FenceObject
   | WallObject
   | RoomObject

@@ -6,6 +6,7 @@ import type {
   MeasurementObject,
   OpeningObject,
   PlanObject,
+  PlotObject,
   Point2D,
   RoomObject,
   StairDesignValues,
@@ -18,6 +19,7 @@ import { DEFAULT_PROJECT_SETTINGS } from "@/types/project";
 import type { ToolId } from "@/types/tools";
 import { distanceBetween, midpoint, polygonAreaMm2, polygonCentroid, radToDeg } from "./math";
 import { getWallEndpoints, wallGeometryFromEndpoints } from "./wall";
+import { plotOutlineFrame } from "./plot";
 import { getLegacyWallMaterial } from "@/lib/wallTextures/assignment";
 import type { OpeningStyleDefinition } from "@/lib/openings/styles";
 
@@ -29,6 +31,7 @@ const LAYER_BY_TYPE: Record<PlanObject["type"], string> = {
   beam: "walls",
   stairs: "walls",
   room: "room-labels",
+  plot: "dimensions",
   terrace: "walls",
   roof: "walls",
   fence: "landscape",
@@ -62,6 +65,15 @@ const LAYER_BY_TYPE: Record<PlanObject["type"], string> = {
 
 export function getDefaultLayerIdForType(type: PlanObject["type"]): string {
   return LAYER_BY_TYPE[type] ?? "walls";
+}
+
+export function createPlot(points: Point2D[], floorId: string): PlotObject | null {
+  const frame = plotOutlineFrame(points);
+  if (!frame) return null;
+  return {
+    id: nanoid(10), type: "plot", name: "Plot", floorId, ...frame,
+    height: 0, elevationMm: 0, layerId: LAYER_BY_TYPE.plot, visible: true, locked: false,
+  };
 }
 
 export function createWallFromEndpoints(

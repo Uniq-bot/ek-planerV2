@@ -1,6 +1,7 @@
-import type { PlanObject, WallMaterialAssignment } from "./objects";
+import type { PlanObject, Point2D, WallMaterialAssignment } from "./objects";
 
-export type MeasurementUnit = "mm" | "cm" | "m";
+export const MEASUREMENT_UNITS = ["mm", "cm", "m", "ft", "in"] as const;
+export type MeasurementUnit = (typeof MEASUREMENT_UNITS)[number];
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
@@ -53,6 +54,27 @@ export interface RulerGuide {
   locked: boolean;
 }
 
+export const MIN_REFERENCE_WIDTH_MM = 100;
+export const MAX_REFERENCE_WIDTH_MM = 100_000;
+export const MAX_PLOT_CORNERS = 256;
+export const PLOT_AREA_UNITS = ["ft²", "m²", "aana"] as const;
+export type PlotAreaUnit = (typeof PLOT_AREA_UNITS)[number];
+
+export interface LandArea {
+  ropani: number;
+  aana: number;
+  paisa: number;
+  daam: number;
+}
+
+export interface ReferencePlot {
+  area: LandArea;
+  /** Display unit for the total. The area itself stays in the original land units. */
+  areaUnit?: PlotAreaUnit;
+  /** Ordered corners as fractions of the image width and height. */
+  boundary: Point2D[];
+}
+
 export interface PlanReferenceImage {
   /** Compressed, embedded image so projects remain portable in JSON exports. */
   dataUrl: string;
@@ -61,6 +83,9 @@ export interface PlanReferenceImage {
   widthMm: number;
   /** Image pixel width divided by pixel height, retained for proportional scaling. */
   aspectRatio: number;
+  plot?: ReferencePlot;
+  /** No known real-world length or area has been supplied yet. */
+  estimated?: boolean;
   opacity: number;
   visible: boolean;
 }

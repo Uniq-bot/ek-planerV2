@@ -1,4 +1,4 @@
-import { type PlanObject, type Point2D, type RoofObject, type RoofStyle, type TerraceObject } from "@/types/objects";
+import type { ExteriorOutlineObject, PlanObject, Point2D, RoofObject, RoofStyle, TerraceObject } from "@/types/objects";
 import type { ProjectFloor } from "@/types/project";
 import { pointInPolygon, rectanglePolygon } from "./floorOpening";
 import { rotatePoint } from "./math";
@@ -13,7 +13,7 @@ export const ROOF_STYLES: { id: RoofStyle; name: string; description: string; fi
   { id: "pergola", name: "Pergola", description: "Open timber slats", finish: "timber", color: "#94714e" },
 ];
 
-export function exteriorLocalOutline(object: RoofObject | TerraceObject): Point2D[] {
+export function exteriorLocalOutline(object: ExteriorOutlineObject): Point2D[] {
   return object.outline.map((point) => ({
     x: point.x * object.width * (object.flippedX ? -1 : 1),
     y: point.y * object.depth * (object.flippedY ? -1 : 1),
@@ -27,7 +27,7 @@ export function roofLocalCutout(object: RoofObject): Point2D[] {
   }));
 }
 
-export function exteriorWorldOutline(object: RoofObject | TerraceObject): Point2D[] {
+export function exteriorWorldOutline(object: ExteriorOutlineObject): Point2D[] {
   return exteriorLocalOutline(object).map((point) => rotatePoint(
     { x: object.x + point.x, y: object.y + point.y }, object.rotation, object
   ));

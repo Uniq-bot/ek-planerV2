@@ -25,6 +25,8 @@ import {
 } from "@/types/objects";
 import { usesAutomaticFloors, type MeasurementUnit } from "@/types/project";
 import { formatLength, mmToUnit, unitToMm } from "@/lib/measurements/units";
+import { formatLandArea, landAreaMm2 } from "@/lib/measurements/referenceScale";
+import { formatPrecisionInput } from "@/lib/geometry/precision";
 import { getWallArcLength } from "@/lib/geometry/wallArc";
 import { computeOpeningWorldPose } from "@/lib/geometry/wall";
 import { getFloorSlabFootprints, resolveExistingStairPlacement, resolveStairPlacement } from "@/lib/floors/stairPlacement";
@@ -43,6 +45,7 @@ import { splitExistingWallAtJunctions } from "@/lib/commands/wallJunctionCommand
 import { Button } from "@/components/ui/button";
 import { BulkWallProperties } from "@/components/panels/BulkWallProperties";
 import { RoomSizePanel } from "./RoomSizePanel";
+import { PlotSizePanel } from "./PlotSizePanel";
 import { WallMaterialPicker } from "@/components/panels/WallMaterialPicker";
 import { ExteriorProperties } from "./ExteriorProperties";
 import { SwitchLinks } from "./SwitchLinks";
@@ -192,9 +195,7 @@ function DimensionField({
   stepInput?: number;
   onCommitMm: (mm: number) => void;
 }) {
-  const displayVal = Number(
-    mmToUnit(valueMm, unit).toFixed(unit === "m" ? 7 : unit === "cm" ? 5 : 4)
-  );
+  const displayVal = Number(formatPrecisionInput(valueMm, unit));
   return (
     <CommittedNumberField
       label={label}
@@ -389,6 +390,8 @@ function CanvasSettingsPanel() {
               <SelectItem value="m">Meters (m)</SelectItem>
               <SelectItem value="cm">Centimeters (cm)</SelectItem>
               <SelectItem value="mm">Millimeters (mm)</SelectItem>
+              <SelectItem value="ft">Feet (ft)</SelectItem>
+              <SelectItem value="in">Inches (in)</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -556,11 +559,21 @@ export function PropertiesPanel() {
 
   if (selectedObjects.length === 0) {
     if (region?.kind === "reference" && project.referenceImage?.visible) {
-      const { widthMm, aspectRatio } = project.referenceImage;
+      const { widthMm, aspectRatio, plot } = project.referenceImage;
+      const areaMm2 = plot && landAreaMm2(plot.area);
       const { unit } = project.settings;
       return <div className="space-y-2 p-4">
         <h3 className="text-sm font-semibold text-slate-900">Plan reference image</h3>
+        {project.referenceImage.estimated && <p className="text-xs text-amber-800">
+          Estimated size. Set a known distance or land area in File → Scale and Adjust Reference Image.
+        </p>}
         <p className="text-xs tabular-nums text-slate-700">{formatLength(widthMm, unit)} × {formatLength(widthMm / aspectRatio, unit)}</p>
+        {plot && areaMm2 && <div className="space-y-1 rounded-md bg-blue-50 p-2 text-xs tabular-nums text-blue-900">
+          <h4 className="font-semibold">Total plot area</h4>
+          {(!plot.areaUnit || plot.areaUnit === "aana") && <p>{Object.entries(plot.area).filter(([, value]) => value > 0)
+            .map(([name, value]) => `${value} ${name}`).join(" · ")}</p>}
+          <p>{formatLandArea(areaMm2, unit, plot.areaUnit)}</p>
+        </div>}
         <p className="text-xs leading-5 text-slate-500">Drag the image to move it. Press Delete or Backspace to remove it. Hold Shift and drag to select objects over the image.</p>
       </div>;
     }
@@ -778,6 +791,10 @@ export function PropertiesPanel() {
           </Button>
         </div>
       </div>
+
+      {obj.type === "plot" && <PlotSizePanel key={`${obj.id}:${unit}`} plot={obj} unit={unit}
+        initialAreaUnit={project.referenceImage?.plot && (project.referenceImage.plot.areaUnit ?? "aana")}
+        disabled={obj.locked || project.layers.some(layer => layer.id === obj.layerId && layer.locked)} />}
 
       {/* Common Name & Layer */}
       <div className="space-y-2.5">
@@ -1261,7 +1278,8 @@ export function PropertiesPanel() {
         isMeasurementObject(obj) ||
         isElectricalObject(obj) ||
         isTextObject(obj) ||
-        (!isWallObject(obj) &&
+        (obj.type !== "plot" &&
+          !isWallObject(obj) &&
           !isOpeningObject(obj) &&
           !isFurnitureObject(obj) &&
           !isRoomObject(obj))) && (

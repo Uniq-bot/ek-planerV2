@@ -294,6 +294,15 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
     toolId: "linear-dimension",
   },
   {
+    id: "tool-dimension",
+    action: "Dimension tool",
+    description: "Place a dimension along the line between two points",
+    category: "Tools",
+    defaultBinding: "i",
+    customizable: true,
+    toolId: "aligned-dimension",
+  },
+  {
     id: "tool-pan",
     action: "Pan tool",
     description: "Pan around the 2D workspace",

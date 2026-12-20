@@ -17,6 +17,8 @@ import { fitFloorToWalls, floorBoxPoints } from "@/lib/geometry/floorFit";
 import { closesLoop } from "@/lib/snapping/outlineSnap";
 import type { DetectedWallLoop } from "@/lib/geometry/wallJoins";
 import { formatArea, formatLength } from "@/lib/measurements/units";
+import { formatPlotArea } from "@/lib/measurements/referenceScale";
+import { useEditorStore } from "@/store/editorStore";
 import { FurnitureNode } from "./nodes/FurnitureNode";
 
 export interface DrawingDraftState {
@@ -313,7 +315,8 @@ export function DrawingPreviewLayer({
   const floor = box || draft.tool === "floor-pen";
   const start = draft.points[0];
   const closing = !box && closesLoop(draft.points, cur);
-  const filled = floor || draft.tool === "roof-pen" || draft.tool === "terrace-pen" || draft.tool === "area-measurement";
+  const plot = draft.tool === "plot";
+  const filled = plot || floor || draft.tool === "roof-pen" || draft.tool === "terrace-pen" || draft.tool === "area-measurement";
   const repeated = distanceBetween(draft.points[draft.points.length - 1], cur) < 0.01;
   const outline = box ? floorBoxPoints(start, cur)
     : repeated || (closing && filled) ? draft.points : [...draft.points, cur];
@@ -325,9 +328,11 @@ export function DrawingPreviewLayer({
   const measure = box && !clipped
     ? `${formatLength(Math.abs(cur.x - start.x), settings.unit)} × ${formatLength(Math.abs(cur.y - start.y), settings.unit)}`
     : filled && points.length >= 3
-      ? formatArea(polygonAreaMm2(points))
+      ? plot ? formatPlotArea(polygonAreaMm2(points), settings.unit) : formatArea(polygonAreaMm2(points))
       : formatLength(polylineLengthMm(points, false), settings.unit);
-  const label = [closing && "Close loop", measure, clipped && "Fitted to walls"].filter(Boolean).join(" · ");
+  const segmentStart = repeated ? draft.points.at(-2) : draft.points.at(-1);
+  const side = plot && segmentStart && points.length >= 3 && formatLength(distanceBetween(segmentStart, cur), settings.unit);
+  const label = [closing && (plot ? "Lock plot" : "Close loop"), side, measure, clipped && "Fitted to walls"].filter(Boolean).join(" · ");
   const badgeWidth = (label.length * 0.62 + 1.4) * fontSize;
 
   return (
@@ -335,7 +340,7 @@ export function DrawingPreviewLayer({
       <Line
         points={points.flatMap(p => [p.x, p.y])}
         closed={filled && points.length >= 3}
-        fill={filled && fitted ? (green ? "#CCFBF1" : floor ? "#E7E5E4" : "#BAE6FD") : undefined}
+        fill={plot ? "#2563eb22" : filled && fitted ? (green ? "#CCFBF1" : floor ? "#E7E5E4" : "#BAE6FD") : undefined}
         opacity={filled ? 0.58 : 1}
         stroke={stroke}
         strokeWidth={sw}
@@ -352,10 +357,21 @@ export function DrawingPreviewLayer({
           stroke="#059669" strokeWidth={sw}
         />
       )}
-      <Group x={cur.x + 12 / scale} y={cur.y - fontSize * 2}>
-        <Rect width={badgeWidth} height={fontSize * 1.7} fill={green ? "#065F46" : "#1E293B"} cornerRadius={4 / scale} />
-        <Text text={label} y={fontSize * 0.35} width={badgeWidth} align="center" fontSize={fontSize} fontStyle="600" fill="#FFFFFF" />
-      </Group>
+      {(!plot || segmentStart) && <OutlineBadge point={cur} scale={scale} width={badgeWidth} fontSize={fontSize} green={green} label={label} />}
     </Layer>
   );
+}
+
+function OutlineBadge({ point, scale, width, fontSize, green, label }: {
+  point: Point2D; scale: number; width: number; fontSize: number; green: boolean; label: string;
+}) {
+  const pan = useEditorStore(s => s.pan);
+  const viewport = useEditorStore(s => s.viewportSize);
+  const left = point.x * scale + pan.x + width * scale + 16 > viewport.width;
+  const below = point.y * scale + pan.y < fontSize * scale * 2 + 4;
+  return <Group x={point.x + (left ? -width - 12 / scale : 12 / scale)}
+    y={point.y + (below ? 10 / scale : -fontSize * 2)}>
+    <Rect width={width} height={fontSize * 1.7} fill={green ? "#065F46" : "#1E293B"} cornerRadius={4 / scale} />
+    <Text text={label} y={fontSize * 0.35} width={width} align="center" fontSize={fontSize} fontStyle="600" fill="#FFFFFF" />
+  </Group>;
 }

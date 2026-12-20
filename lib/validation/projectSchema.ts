@@ -1,12 +1,18 @@
 import { z } from "zod";
 import { ELECTRICAL_VARIANTS, FENCE_STYLES } from "@/types/objects";
 import { isPolygonContained, isSimplePolygon } from "@/lib/geometry/floorOpening";
+import { plotReferenceWidthMm } from "@/lib/measurements/referenceScale";
 import {
   DEFAULT_CEILING_THICKNESS_MM,
   DEFAULT_FLOOR_TO_FLOOR_HEIGHT_MM,
   DEFAULT_FLOOR_SLAB_THICKNESS_MM,
   DEFAULT_PROJECT_SETTINGS,
   DEFAULT_SLAB_INSET_MM,
+  MAX_PLOT_CORNERS,
+  MAX_REFERENCE_WIDTH_MM,
+  MEASUREMENT_UNITS,
+  MIN_REFERENCE_WIDTH_MM,
+  PLOT_AREA_UNITS,
 } from "@/types/project";
 
 const WallMaterialAssignmentSchema = z.object({
@@ -68,10 +74,28 @@ const PlanReferenceImageSchema = z.object({
   dataUrl: z.string().max(12_000_000).regex(/^data:image\/(?:jpeg|png|webp);base64,/),
   x: z.number(),
   y: z.number(),
-  widthMm: z.number().min(100).max(100_000),
+  widthMm: z.number().min(MIN_REFERENCE_WIDTH_MM).max(MAX_REFERENCE_WIDTH_MM),
   aspectRatio: z.number().min(0.01).max(100),
+  estimated: z.boolean().optional(),
+  plot: z.object({
+    area: z.object({
+      ropani: z.number().nonnegative(),
+      aana: z.number().nonnegative(),
+      paisa: z.number().nonnegative(),
+      daam: z.number().nonnegative(),
+    }),
+    areaUnit: z.enum(PLOT_AREA_UNITS).optional(),
+    boundary: z.array(z.object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+    })).min(3).max(MAX_PLOT_CORNERS),
+  }).optional(),
   opacity: z.number().min(0).max(1),
   visible: z.boolean(),
+}).refine(({ plot, aspectRatio, widthMm }) => {
+  if (!plot) return true;
+  const expected = plotReferenceWidthMm(plot, aspectRatio);
+  return expected !== null && Math.abs(expected - widthMm) < 0.0001;
 });
 
 const ProjectSettingsSchema = z.object({
@@ -83,7 +107,7 @@ const ProjectSettingsSchema = z.object({
     time: z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/),
     northRotationDeg: z.number().min(-180).max(180),
   }).optional(),
-  unit: z.enum(["mm", "cm", "m"]),
+  unit: z.enum(MEASUREMENT_UNITS),
   gridSizeMm: z.number().positive(),
   showGrid: z.boolean(),
   showRulers: z.boolean(),
@@ -165,6 +189,15 @@ const RoomSchema = z.object({
   floorTextureId: z.string().optional(),
   fillColor: z.string(),
   showArea: z.boolean(),
+});
+
+const PlotSchema = z.object({
+  ...BaseObjectFields,
+  type: z.literal("plot"),
+  width: z.number().min(1),
+  depth: z.number().min(1),
+  outline: z.array(Point2DSchema).min(3).max(MAX_PLOT_CORNERS)
+    .refine(isSimplePolygon, "Plot must be a simple polygon"),
 });
 
 const ExteriorFields = {
@@ -376,6 +409,7 @@ const TextSchema = z.object({
 });
 
 export const PlanObjectSchema = z.union([
+  PlotSchema,
   FenceSchema,
   WallSchema,
   RoomSchema,

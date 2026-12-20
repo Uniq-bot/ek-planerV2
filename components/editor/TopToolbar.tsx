@@ -42,8 +42,8 @@ import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useHistoryStore } from "@/store/historyStore";
-import { createDeleteFloorCommand, createReferenceImageCommand } from "@/lib/commands/historyCommands";
-import { actionDeleteReferenceImage } from "@/lib/interactions/editorActions";
+import { createDeleteFloorCommand } from "@/lib/commands/historyCommands";
+import { ReferenceImageDialog, type ReferenceDraft } from "./ReferenceImageDialog";
 import { planFloorDeletion } from "@/lib/floors/floorDeletion";
 import type { ProjectData } from "@/types/project";
 import type { ProjectFloor } from "@/types/project";
@@ -138,11 +138,7 @@ export function TopToolbar({
   const [deleteFloorId, setDeleteFloorId] = useState<string | null>(null);
   const [houseOpen, setHouseOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState<"navy" | "courtyard" | null>(null);
-  const [referenceOpen, setReferenceOpen] = useState(false);
-  const [referenceWidthDraft, setReferenceWidthDraft] = useState(8);
-  const [referenceXDraft, setReferenceXDraft] = useState(0);
-  const [referenceYDraft, setReferenceYDraft] = useState(0);
-  const [referenceOpacityDraft, setReferenceOpacityDraft] = useState(0.4);
+  const [referenceDraft, setReferenceDraft] = useState<ReferenceDraft | null>(null);
   const [floorSettingsDraft, setFloorSettingsDraft] = useState<ProjectFloor | null>(null);
   const [creationBaseFloorId, setCreationBaseFloorId] = useState("");
   const [creationMode, setCreationMode] = useState<FloorCreationMode>("duplicate");
@@ -153,7 +149,6 @@ export function TopToolbar({
   const renameProject = useProjectStore((s) => s.renameProject);
   const newBlankProject = useProjectStore((s) => s.newBlankProject);
   const setProject = useProjectStore((s) => s.setProject);
-  const executeCommand = useHistoryStore((s) => s.executeCommand);
   const updateSettings = useProjectStore((s) => s.updateSettings);
   const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
   const addFloor = useProjectStore((s) => s.addFloor);
@@ -290,15 +285,6 @@ export function TopToolbar({
     else toast.warning(`Opened ${next.name}, but browser storage could not save it.`);
   };
 
-  const openReferenceSettings = () => {
-    const reference = project.referenceImage;
-    setReferenceWidthDraft(Number(mmToUnit(reference?.widthMm ?? 8000, project.settings.unit).toFixed(2)));
-    setReferenceXDraft(Number(mmToUnit(reference?.x ?? 0, project.settings.unit).toFixed(2)));
-    setReferenceYDraft(Number(mmToUnit(reference?.y ?? 0, project.settings.unit).toFixed(2)));
-    setReferenceOpacityDraft(reference?.opacity ?? 0.4);
-    setReferenceOpen(true);
-  };
-
   const chooseJsonImport = () => {
     if (account) {
       jsonFileInputRef.current?.click();
@@ -325,7 +311,7 @@ export function TopToolbar({
         reader.onerror = () => reject(new Error("Image read failed"));
         reader.readAsDataURL(file);
       });
-      const compressedImage = await new Promise<{ dataUrl: string; aspectRatio: number }>((resolve, reject) => {
+      const compressedImage = await new Promise<Pick<ReferenceDraft, "dataUrl" | "aspectRatio">>((resolve, reject) => {
         const source = new window.Image();
         source.onload = () => {
           const factor = Math.min(1, 2000 / Math.max(source.naturalWidth, source.naturalHeight));
@@ -337,53 +323,22 @@ export function TopToolbar({
           context.fillStyle = "#FFFFFF";
           context.fillRect(0, 0, canvas.width, canvas.height);
           context.drawImage(source, 0, 0, canvas.width, canvas.height);
-          resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.82), aspectRatio: source.naturalWidth / source.naturalHeight });
+          resolve({
+            dataUrl: canvas.toDataURL("image/jpeg", 0.82),
+            aspectRatio: source.naturalWidth / source.naturalHeight,
+          });
         };
         source.onerror = () => reject(new Error("Could not decode the image"));
         source.src = sourceUrl;
       });
-      const referenceImage = {
-        dataUrl: compressedImage.dataUrl,
-        x: 0,
-        y: 0,
-        widthMm: 8000,
-        aspectRatio: compressedImage.aspectRatio,
-        opacity: 0.4,
-        visible: true,
-      };
-      executeCommand(createReferenceImageCommand(referenceImage, "Import reference image"));
-      setReferenceWidthDraft(Number(mmToUnit(referenceImage.widthMm, project.settings.unit).toFixed(2)));
-      setReferenceXDraft(0);
-      setReferenceYDraft(0);
-      setReferenceOpacityDraft(referenceImage.opacity);
-      setReferenceOpen(true);
-      setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
-      toast.success("Reference image added. Set its width to a known plan measurement to scale it.");
+      if (compressedImage.aspectRatio < 0.01 || compressedImage.aspectRatio > 100) {
+        toast.error("Choose an image with an aspect ratio between 1:100 and 100:1");
+        return;
+      }
+      setReferenceDraft({ ...compressedImage, x: 0, y: 0, opacity: 0.4, visible: true });
     } catch {
       toast.error("Could not import this image");
     }
-  };
-
-  const saveReferenceSettings = () => {
-    const image = project.referenceImage;
-    const widthMm = unitToMm(referenceWidthDraft, project.settings.unit);
-    if (!image || !Number.isFinite(widthMm) || widthMm < 100 || widthMm > 100_000) {
-      toast.error("Enter a reference width between 0.1 m and 100 m");
-      return;
-    }
-    if (![referenceXDraft, referenceYDraft, referenceOpacityDraft].every(Number.isFinite)) {
-      toast.error("Check the reference position and opacity");
-      return;
-    }
-    const x = unitToMm(referenceXDraft, project.settings.unit);
-    const y = unitToMm(referenceYDraft, project.settings.unit);
-    const opacity = Math.max(0, Math.min(1, referenceOpacityDraft));
-    if (widthMm !== image.widthMm || x !== image.x || y !== image.y || opacity !== image.opacity) {
-      executeCommand(createReferenceImageCommand({ ...image, widthMm, x, y, opacity }, "Adjust reference image"));
-    }
-    const editor = useEditorStore.getState();
-    if (image.visible && editor.activeTool === "select") editor.selectRegion({ kind: "reference" });
-    setReferenceOpen(false);
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -483,7 +438,7 @@ export function TopToolbar({
                   {project.referenceImage ? "Replace Plan Reference Image..." : "Import Plan Reference Image..."}
                 </DropdownMenuItem>
                 {project.referenceImage && (
-                  <DropdownMenuItem onClick={openReferenceSettings}>
+                  <DropdownMenuItem onClick={() => setReferenceDraft(project.referenceImage ?? null)}>
                     <Ruler className="h-3.5 w-3.5" />
                     Scale and Adjust Reference Image...
                   </DropdownMenuItem>
@@ -1116,65 +1071,13 @@ export function TopToolbar({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={referenceOpen} onOpenChange={setReferenceOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Plan reference image</DialogTitle>
-            <DialogDescription>
-              Enter a known width to scale the image. Use Select to drag it into place, or enter the coordinates of its top-left corner.
-              Hold Shift while dragging to select objects over the image.
-            </DialogDescription>
-          </DialogHeader>
-          {project.referenceImage && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3">
-                <label className="space-y-1 text-xs text-slate-600">
-                  <span>Known width ({project.settings.unit})</span>
-                  <Input type="number" min="0.1" step="0.1" value={referenceWidthDraft} onChange={(event) => setReferenceWidthDraft(Number(event.target.value))} />
-                </label>
-                <label className="space-y-1 text-xs text-slate-600">
-                  <span>Origin X ({project.settings.unit})</span>
-                  <Input type="number" step="0.1" value={referenceXDraft} onChange={(event) => setReferenceXDraft(Number(event.target.value))} />
-                </label>
-                <label className="space-y-1 text-xs text-slate-600">
-                  <span>Origin Y ({project.settings.unit})</span>
-                  <Input type="number" step="0.1" value={referenceYDraft} onChange={(event) => setReferenceYDraft(Number(event.target.value))} />
-                </label>
-              </div>
-              <label className="block space-y-2 text-xs text-slate-600">
-                <span className="flex justify-between"><span>Opacity</span><span>{Math.round(referenceOpacityDraft * 100)}%</span></span>
-                <input type="range" min="0.1" max="1" step="0.05" value={referenceOpacityDraft} onChange={(event) => setReferenceOpacityDraft(Number(event.target.value))} className="w-full accent-blue-600" />
-              </label>
-              <label className="flex items-center gap-2 text-xs text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={project.referenceImage.visible}
-                  onChange={(event) => executeCommand(createReferenceImageCommand(
-                    { ...project.referenceImage!, visible: event.target.checked }, "Change reference visibility"
-                  ))}
-                  className="accent-blue-600"
-                />
-                Show reference while drafting
-              </label>
-              <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                  onClick={() => {
-                    actionDeleteReferenceImage();
-                    setReferenceOpen(false);
-                  }}
-                >Remove reference</Button>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setReferenceOpen(false)}>Cancel</Button>
-                  <Button size="sm" onClick={saveReferenceSettings}>Apply</Button>
-                </div>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {referenceDraft && (
+        <ReferenceImageDialog
+          image={referenceDraft}
+          projectUnit={project.settings.unit}
+          onClose={() => setReferenceDraft(null)}
+        />
+      )}
     </header>
   );
 }

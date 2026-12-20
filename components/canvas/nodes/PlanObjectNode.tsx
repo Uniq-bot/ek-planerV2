@@ -40,6 +40,7 @@ import { OpeningNode } from "./OpeningNode";
 import { FurnitureNode } from "./FurnitureNode";
 import { ExteriorNode } from "./ExteriorNode";
 import { FenceNode } from "./FenceNode";
+import { PlotNode } from "./PlotNode";
 import { StructureNode } from "./StructureNode";
 import {
   ElectricalNode,
@@ -116,7 +117,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       editor.toggleSelectionId(obj.id);
     } else {
       editor.setSelectedIds([obj.id]);
-      if (obj.type === "room" && !obj.manualFloor) editor.setRightInspectorTab("properties");
+      if (obj.type === "plot" || (obj.type === "room" && !obj.manualFloor)) editor.setRightInspectorTab("properties");
     }
   };
 
@@ -507,6 +508,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       )}
       {isExteriorObject(obj) && <ExteriorNode obj={obj} scale={scale} isSelected={isSelected} />}
       {obj.type === "fence" && <FenceNode object={obj} scale={scale} selected={isSelected} />}
+      {obj.type === "plot" && <PlotNode plot={obj} scale={scale} unit={settings.unit} selected={isSelected} />}
       {isRoomObject(obj) && (
         <RoomNode obj={obj} scale={scale} isSelected={isSelected} outline={roomOutline} />
       )}

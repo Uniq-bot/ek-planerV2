@@ -2,7 +2,8 @@ import type { FloorOpeningObject, RoomObject, StructureObject, WallObject } from
 
 jest.mock("nanoid", () => ({ nanoid: () => "test-command-id" }));
 
-import { createAddObjectsCommand, createDeleteObjectsCommand, createMoveReferenceImageCommand, createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
+import { createAddObjectsCommand, createDeleteObjectsCommand, createMoveReferenceImageCommand, createReferenceImageCommand, createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
+import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { useHistoryStore } from "@/store/historyStore";
 import { useEditorStore } from "@/store/editorStore";
 import { actionDeleteObjects, actionDeleteSelection } from "@/lib/interactions/editorActions";
@@ -53,6 +54,59 @@ describe("height history commands", () => {
     useEditorStore.getState().setSelectedIds([]);
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  test.each(["ft", "in", "cm"] as const)("importing a scaled reference fits the workspace and saves %s with one undo", (unit) => {
+    const before = useProjectStore.getState().project;
+    const image = {
+      dataUrl: "data:image/png;base64,abc", x: -2000, y: -1000, widthMm: 15240, aspectRatio: 2, opacity: 0.4, visible: true,
+    };
+    const history = useHistoryStore.getState();
+    useEditorStore.getState().setViewportSize(900, 600);
+    history.executeCommand(createReferenceImageCommand(image, "Import reference image", unit));
+    const imported = useProjectStore.getState().project;
+    expect(imported.objects).toBe(before.objects);
+    expect(imported.settings).toEqual({ ...before.settings, unit });
+    expect(ProjectDataSchema.parse(imported).referenceImage).toEqual(image);
+    expect(useEditorStore.getState().zoom).toBeCloseTo((900 - 144) / (image.widthMm * 0.1));
+    history.undo();
+    expect(useProjectStore.getState().project.referenceImage).toBeUndefined();
+    expect(useProjectStore.getState().project.settings).toEqual(before.settings);
+    history.redo();
+    expect(useProjectStore.getState().project.referenceImage).toEqual(image);
+    expect(useProjectStore.getState().project.settings.unit).toBe(unit);
+    useProjectStore.getState().updateSettings({ unit: "mm" });
+    history.undo();
+    expect(useProjectStore.getState().project.settings.unit).toBe("mm");
+  });
+
+  test.each([undefined, "ft²", "m²"] as const)("plot calibration with area unit %s and grid survive validation, undo and redo", (areaUnit) => {
+    const before = useProjectStore.getState().project;
+    const plot = {
+      area: { ropani: 0, aana: 4, paisa: 0, daam: 0 },
+      areaUnit,
+      boundary: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
+    };
+    const image = {
+      dataUrl: "data:image/png;base64,abc", x: 0, y: 0, widthMm: 37 * 304.8, aspectRatio: 1, opacity: 0.4, visible: true, plot,
+    };
+    const history = useHistoryStore.getState();
+    history.executeCommand(createReferenceImageCommand(image, "Scale from land area", "in", 304.8));
+    const saved = JSON.parse(JSON.stringify(useProjectStore.getState().project));
+    expect(ProjectDataSchema.parse(saved).referenceImage).toEqual(image);
+    expect(saved.settings).toEqual({ ...before.settings, unit: "in", gridSizeMm: 304.8 });
+    expect(ProjectDataSchema.safeParse({ ...saved, referenceImage: { ...image, widthMm: 10000 } }).success).toBe(false);
+    saved.referenceImage.plot.boundary[0].x = -1;
+    expect(ProjectDataSchema.safeParse(saved).success).toBe(false);
+    history.undo();
+    expect(useProjectStore.getState().project.settings).toEqual(before.settings);
+    expect(useProjectStore.getState().project.referenceImage).toBeUndefined();
+    history.redo();
+    expect(useProjectStore.getState().project.referenceImage).toEqual(image);
+    expect(useProjectStore.getState().project.settings.gridSizeMm).toBe(304.8);
+    useProjectStore.getState().updateSettings({ gridSizeMm: 100 });
+    history.undo();
+    expect(useProjectStore.getState().project.settings.gridSizeMm).toBe(100);
   });
 
   test("deleting the selected reference preserves plan objects and is reversible", () => {

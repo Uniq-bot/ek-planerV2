@@ -91,7 +91,7 @@ export function getObjectCorners(obj: PlanObject): Point2D[] {
   if (obj.type === "fence") {
     return obj.path.map(pt => rotatePoint({ x: obj.x + pt.x * obj.width * (obj.flippedX ? -1 : 1), y: obj.y + pt.y * obj.depth * (obj.flippedY ? -1 : 1) }, obj.rotation, obj));
   }
-  if ((obj.type === "roof" || obj.type === "terrace") && obj.outline.length) {
+  if ("outline" in obj && obj.outline.length) {
     return obj.outline.map(pt => rotatePoint({ x: obj.x + pt.x * obj.width * (obj.flippedX ? -1 : 1), y: obj.y + pt.y * obj.depth * (obj.flippedY ? -1 : 1) }, obj.rotation, obj));
   }
   if ("points" in obj && Array.isArray(obj.points) && obj.points.length) {

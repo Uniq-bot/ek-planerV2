@@ -6,7 +6,7 @@ export function CanvasScaleBar({ zoom, unit }: { zoom: number; unit: Measurement
   const scale = getEffectiveScale(zoom);
   const { majorStepMm } = getRulerStepMm(scale, unit);
   const label = unit === "mm" ? `${formatRulerLabel(majorStepMm, unit)} mm`
-    : formatRulerLabel(majorStepMm, unit).replace(/(cm|m)$/, " $1");
+    : formatRulerLabel(majorStepMm, unit).replace(/(cm|m|ft|in)$/, " $1");
   return <div aria-label={`Plan scale: ${label}`}
     className="pointer-events-none absolute bottom-3 left-3 rounded bg-white/90 px-2.5 py-1.5 font-mono text-[9px] leading-tight text-slate-700 shadow-sm">
     <div className="flex h-1.5 overflow-hidden rounded-[1px] border border-slate-600" style={{ width: majorStepMm * scale }}>

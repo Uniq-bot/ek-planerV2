@@ -2,16 +2,18 @@ import type { Point2D, WallObject } from "@/types/objects";
 import type { MeasurementUnit } from "@/types/project";
 import { degToRad } from "@/lib/geometry/math";
 import { getWallArcMidpoint } from "@/lib/geometry/wallArc";
+import { mmToUnit } from "./units";
 
 const scalarFormatters: Record<MeasurementUnit, Intl.NumberFormat> = {
   mm: new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }),
   cm: new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }),
   m: new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }),
+  ft: new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }),
+  in: new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }),
 };
 
 export function formatWallDimension(mm: number, unit: MeasurementUnit): string {
-  // Round in one consistent unit first so all displays retain the nearest millimetre.
-  const length = Math.round(mm) / (unit === "mm" ? 1 : unit === "cm" ? 10 : 1000);
+  const length = mmToUnit(unit === "ft" || unit === "in" ? mm : Math.round(mm), unit);
   return `${scalarFormatters[unit].format(length || 0)} ${unit}`;
 }
 

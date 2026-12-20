@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent 
 import Image from "next/image";
 import { Armchair, Bath, BedDouble, CookingPot, Download, Lamp, LoaderCircle, Plus, RotateCw, Search, Sofa, Table2, Boxes, Trees } from "lucide-react";
 import type { FurnitureCategory } from "@/types/objects";
+import type { MeasurementUnit } from "@/types/project";
 import { downloadFurnitureModel, getCachedFurnitureModelPaths, type ModelProgress } from "@/lib/furniture/modelCache";
 import type { FurnitureAsset } from "@/lib/3d/assets/furnitureAssetTypes";
 import { formatLength } from "@/lib/measurements/units";
@@ -40,7 +41,7 @@ const CATEGORY_ICONS: Partial<Record<FurnitureCategory, typeof Sofa>> = {
 
 function formatDimensions(
   dimensions: { width: number; depth: number; height: number },
-  unit: "mm" | "cm" | "m"
+  unit: MeasurementUnit
 ): string {
   const values = [dimensions.width, dimensions.depth, dimensions.height]
     .map((dimension) => formatLength(dimension, unit, { includeUnit: false, compact: true }));

@@ -1,13 +1,11 @@
 "use client";
 
 import { Grid3x3, Magnet, Ruler } from "lucide-react";
-import type { MeasurementUnit } from "@/types/project";
+import { MEASUREMENT_UNITS, type MeasurementUnit } from "@/types/project";
 import { formatLength } from "@/lib/measurements/units";
 import { useEditorStore } from "@/store/editorStore";
 import { useProjectStore } from "@/store/projectStore";
 import { cn } from "@/lib/utils";
-
-const UNITS: MeasurementUnit[] = ["mm", "cm", "m"];
 
 export function BottomStatusBar() {
   const zoom = useEditorStore((s) => s.zoom);
@@ -38,10 +36,11 @@ export function BottomStatusBar() {
       {/* Right: Unit switcher, Snap status, Grid status, Rulers, Zoom % */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         <div className="flex items-center rounded border border-slate-200 bg-slate-50 p-0.5">
-          {UNITS.map((unit) => (
+          {MEASUREMENT_UNITS.map((unit) => (
             <button
               key={unit}
               type="button"
+              aria-pressed={settings.unit === unit}
               onClick={() => updateSettings({ unit })}
               className={cn(
                 "rounded-xs px-1.5 py-0.2 font-mono text-2xs transition-colors cursor-pointer",
