@@ -107,6 +107,7 @@ export interface ProjectSettings {
   showRulers: boolean;
   showGuides: boolean;
   showWallDimensions: boolean;
+  showFloorTextures?: boolean;
   showRoomNames?: boolean;
   showRoomAreas?: boolean;
   snapEnabled: boolean;
@@ -184,7 +185,8 @@ export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   showGrid: true,
   showRulers: true,
   showGuides: true,
-  showWallDimensions: true,
+  showWallDimensions: false,
+  showFloorTextures: false,
   showRoomNames: false,
   showRoomAreas: false,
   snapEnabled: true,

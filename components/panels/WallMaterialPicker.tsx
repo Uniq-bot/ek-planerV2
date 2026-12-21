@@ -6,7 +6,7 @@ import { nanoid } from "nanoid";
 import { Check, Paintbrush2, Search } from "lucide-react";
 import type { WallMaterialAssignment, WallMaterialType } from "@/types/objects";
 import { WALL_TEXTURES } from "@/lib/wallTextures/catalog";
-import { makeWallMaterialAssignment } from "@/lib/wallTextures/assignment";
+import { DEFAULT_WALL_COLOR, makeWallMaterialAssignment } from "@/lib/wallTextures/assignment";
 import { Input } from "@/components/ui/input";
 
 const CATEGORY_FILTERS: Array<{ id: "all" | WallMaterialType; label: string }> = [
@@ -103,7 +103,7 @@ export function WallMaterialPicker({
             <div
               aria-label="No texture preview"
               className="h-12 w-14 shrink-0 rounded-md border border-slate-200"
-              style={{ backgroundColor: assignment.colorTint ?? "#D6D3D1" }}
+              style={{ backgroundColor: assignment.colorTint ?? (assignment.materialType === "concrete" ? DEFAULT_WALL_COLOR : "#D6D3D1") }}
             />
           )}
           <div className="min-w-0">

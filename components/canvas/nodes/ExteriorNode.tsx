@@ -41,8 +41,8 @@ export function ExteriorNode({ obj, scale, isSelected }: { obj: RoofObject | Ter
           text={String(index + 1)} fontSize={11 / scale} fill="#2563eb" listening={false} />}
       </Group>;
     })}
-    {(isSelected || obj.type === "terrace") && obj.width * scale >= 70 && <Text x={-obj.width / 2} y={-7 / scale} width={obj.width} align="center"
+    {isSelected && obj.width * scale >= 70 && obj.depth * scale >= 20 && <Text x={-obj.width / 2} y={-7 / scale} width={obj.width} align="center"
       text={`${obj.name} · ${formatArea(polygonAreaMm2(points))}`} wrap="none" ellipsis
-      fontSize={11 / scale} fontStyle="600" fill={isSelected ? "#1d4ed8" : "#57534e"} listening={false} />}
+      fontSize={11 / scale} fontStyle="600" fill="#1d4ed8" listening={false} />}
   </Group>;
 }

@@ -10,12 +10,13 @@ import type {
 } from "@/lib/geometry/wallJoins";
 import { getWallArcLength } from "@/lib/geometry/wallArc";
 import { formatLength } from "@/lib/measurements/units";
+import { DEFAULT_WALL_COLOR } from "@/lib/wallTextures/assignment";
 
 const MATERIAL_STYLES: Record<
   WallMaterial,
   { fill: string; stroke: string }
 > = {
-  concrete: { fill: "#CFC9BF", stroke: "#334155" },
+  concrete: { fill: DEFAULT_WALL_COLOR, stroke: "#334155" },
   brick: { fill: "#FECACA", stroke: "#7F1D1D" },
   drywall: { fill: "#F1F5F9", stroke: "#334155" },
   wood: { fill: "#FDE68A", stroke: "#78350F" },
@@ -56,7 +57,7 @@ export function WallNode({
   const fontSize = 11 / Math.max(scale, 0.01);
   const fillColor = isSelected
     ? "#BFDBFE"
-    : obj.color ?? obj.wallMaterial?.colorTint ?? style.fill;
+    : obj.wallMaterial?.colorTint ?? obj.color ?? style.fill;
 
   const segments: WallSubSegmentGeometry[] =
     renderGeometry && renderGeometry.subSegments.length > 0

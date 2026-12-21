@@ -22,30 +22,8 @@ import { useProjectStore } from "./projectStore";
 import { DEFAULT_FURNITURE_ASSET_ID, getFurnitureAssetById } from "@/lib/furniture/library";
 import { getElectricalCatalogItem } from "@/lib/electrical/catalog";
 
-export type InspectorTab = "layers" | "properties" | "areas" | "history";
+export type InspectorTab = "layers" | "properties" | "areas";
 type CanvasRegion = { kind: "reference" } | { kind: "enclosure"; loopId: string };
-
-export interface TransformHudState {
-  mode: "move" | "resize" | "rotate";
-  x?: number;
-  y?: number;
-  width?: number;
-  depth?: number;
-  rotation?: number;
-}
-
-export interface ContextMenuState {
-  screenX: number;
-  screenY: number;
-  worldPt: Point2D;
-  targetObjectId: string | null;
-}
-
-export interface ContextualTipState {
-  id: string;
-  message: string;
-  shortcut?: string;
-}
 
 export interface StairPlacementConfig extends StairDesignValues {
   configuredPlacement: boolean;
@@ -80,12 +58,10 @@ interface EditorState {
   selectedIdsByFloor: Record<string, string[]>;
   enteredGroupId: string | null;
   selectedGuideId: string | null;
-  editingTextId: string | null;
   zoom: number;
   pan: Point2D;
   viewportSize: { width: number; height: number };
   cursorWorldMm: Point2D | null;
-  cursorScreen: Point2D | null;
   isSpacePressed: boolean;
   isCtrlPressed: boolean;
   isShiftPressed: boolean;
@@ -98,21 +74,14 @@ interface EditorState {
   setToolPanel: (panel: "build" | "furnish" | "annotate") => void;
   rightSidebarOpen: boolean;
   rightInspectorTab: InspectorTab;
-  shortcutsDialogOpen: boolean;
   toolSearchOpen: boolean;
-  settingsDialogOpen: boolean;
-  onboardingOpen: boolean;
   activeSnapGuides: SnapGuide[];
   activeEndpointSnap: Point2D | null;
   activeSnapLabels: string[];
   activeSnapKind: SnapKind | null;
-  activeTransformHud: TransformHudState | null;
   plotResizePreview: { source: PlotObject; next: PlotObject } | null;
-  contextMenu: ContextMenuState | null;
-  activeContextualTip: ContextualTipState | null;
   openingPlacementSwing: DoorSwingDirection;
   openingPlacementRotationOffset: number;
-  pendingGuideDrag: { orientation: "horizontal" | "vertical"; positionMm: number } | null;
   clipboardObjects: PlanObject[];
   stageRef: Konva.Stage | null;
 
@@ -129,7 +98,6 @@ interface EditorState {
   clearSelection: () => void;
   setEnteredGroupId: (groupId: string | null) => void;
   setSelectedGuideId: (guideId: string | null) => void;
-  setEditingTextId: (id: string | null) => void;
   setClipboardObjects: (objects: PlanObject[]) => void;
   setZoomAndPan: (zoom: number, pan: Point2D) => void;
   zoomByFactor: (factor: number, anchorScreen?: Point2D) => void;
@@ -138,7 +106,7 @@ interface EditorState {
   setViewportSize: (width: number, height: number) => void;
   fitToScreen: () => void;
   zoomToSelected: () => void;
-  setCursorWorldMm: (pt: Point2D | null, screenPt?: Point2D | null) => void;
+  setCursorWorldMm: (pt: Point2D | null) => void;
   setSpacePressed: (pressed: boolean) => void;
   setCtrlPressed: (pressed: boolean) => void;
   setShiftPressed: (pressed: boolean) => void;
@@ -147,24 +115,15 @@ interface EditorState {
   setLeftSidebarOpen: (open: boolean) => void;
   setRightSidebarOpen: (open: boolean) => void;
   setRightInspectorTab: (tab: InspectorTab) => void;
-  setShortcutsDialogOpen: (open: boolean) => void;
   setToolSearchOpen: (open: boolean) => void;
-  setSettingsDialogOpen: (open: boolean) => void;
-  setOnboardingOpen: (open: boolean) => void;
   setSnapVisuals: (
     guides: SnapGuide[],
     endpoint: Point2D | null,
     labels: string[],
     primaryKind?: SnapKind | null
   ) => void;
-  setActiveTransformHud: (hud: TransformHudState | null) => void;
-  setContextMenu: (menu: ContextMenuState | null) => void;
-  setActiveContextualTip: (tip: ContextualTipState | null) => void;
   cycleOpeningPlacementSwing: (step?: 1 | -1) => void;
   rotateOpeningPlacementOffset: (deltaDeg?: number) => void;
-  setPendingGuideDrag: (
-    guide: { orientation: "horizontal" | "vertical"; positionMm: number } | null
-  ) => void;
   setStageRef: (stage: Konva.Stage | null) => void;
 }
 
@@ -235,12 +194,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   selectedIdsByFloor: {},
   enteredGroupId: null,
   selectedGuideId: null,
-  editingTextId: null,
   zoom: 0.8,
   pan: { x: 180, y: 120 },
   viewportSize: { width: 1000, height: 700 },
   cursorWorldMm: null,
-  cursorScreen: null,
   isSpacePressed: false,
   isCtrlPressed: false,
   isShiftPressed: false,
@@ -252,21 +209,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setToolPanel: (toolPanel) => { get().setActiveTool("select"); set({ toolPanel }); },
   rightSidebarOpen: true,
   rightInspectorTab: "properties",
-  shortcutsDialogOpen: false,
   toolSearchOpen: false,
-  settingsDialogOpen: false,
-  onboardingOpen: false,
   activeSnapGuides: [],
   activeEndpointSnap: null,
   activeSnapLabels: [],
   activeSnapKind: null,
-  activeTransformHud: null,
   plotResizePreview: null,
-  contextMenu: null,
-  activeContextualTip: null,
   openingPlacementSwing: "left-in",
   openingPlacementRotationOffset: 0,
-  pendingGuideDrag: null,
   clipboardObjects: [],
   stageRef: null,
 
@@ -349,7 +299,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedRegion: null,
         enteredGroupId: null,
         selectedGuideId: null,
-        editingTextId: null,
       };
     }),
 
@@ -363,7 +312,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: [] },
         enteredGroupId: null,
         selectedGuideId: null,
-        editingTextId: null,
       };
     }),
 
@@ -380,7 +328,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ...(guideId ? { selectedIdsByFloor: { ...state.selectedIdsByFloor, [selectionKey]: [] } } : {}),
       };
     }),
-  setEditingTextId: (id) => set({ editingTextId: id }),
 
   setClipboardObjects: (objects) => set({ clipboardObjects: objects }),
 
@@ -476,11 +423,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ zoom: next.zoom, pan: next.pan });
   },
 
-  setCursorWorldMm: (pt, screenPt) =>
-    set((state) => ({
-      cursorWorldMm: pt,
-      cursorScreen: screenPt !== undefined ? screenPt : pt === null ? null : state.cursorScreen,
-    })),
+  setCursorWorldMm: (cursorWorldMm) => set({ cursorWorldMm }),
   setSpacePressed: (pressed) => set({ isSpacePressed: pressed }),
   setCtrlPressed: (pressed) => set({ isCtrlPressed: pressed }),
   setShiftPressed: (pressed) => set({ isShiftPressed: pressed }),
@@ -490,10 +433,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
   setRightSidebarOpen: (open) => set({ rightSidebarOpen: open }),
   setRightInspectorTab: (tab) => set({ rightInspectorTab: tab }),
-  setShortcutsDialogOpen: (open) => set({ shortcutsDialogOpen: open }),
   setToolSearchOpen: (open) => set({ toolSearchOpen: open }),
-  setSettingsDialogOpen: (open) => set({ settingsDialogOpen: open }),
-  setOnboardingOpen: (open) => set({ onboardingOpen: open }),
   setSnapVisuals: (guides, endpoint, labels, primaryKind = null) =>
     set({
       activeSnapGuides: guides,
@@ -501,9 +441,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeSnapLabels: labels,
       activeSnapKind: primaryKind ?? (labels[0] as SnapKind | undefined) ?? null,
     }),
-  setActiveTransformHud: (hud) => set({ activeTransformHud: hud }),
-  setContextMenu: (menu) => set({ contextMenu: menu }),
-  setActiveContextualTip: (tip) => set({ activeContextualTip: tip }),
   cycleOpeningPlacementSwing: (step = 1) =>
     set((state) => {
       const idx = SWING_CYCLE.indexOf(state.openingPlacementSwing);
@@ -515,6 +452,5 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       openingPlacementRotationOffset:
         (state.openingPlacementRotationOffset + deltaDeg) % 360,
     })),
-  setPendingGuideDrag: (guide) => set({ pendingGuideDrag: guide }),
   setStageRef: (stage) => set({ stageRef: stage }),
 }));

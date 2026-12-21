@@ -11,6 +11,7 @@ import {
   Ruler,
   Search,
 } from "lucide-react";
+import { openShortcutGuide } from "@/lib/keyboard/guides";
 import { toast } from "sonner";
 import { ALL_TOOLS, TOOL_CATEGORIES, type ToolDefinition } from "@/types/tools";
 import { TOOL_ICONS } from "@/lib/tools/toolIcons";
@@ -65,9 +66,6 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
   const activeTool = useEditorStore((s) => s.activeTool);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const fitToScreen = useEditorStore((s) => s.fitToScreen);
-  const setShortcutsDialogOpen = useEditorStore(
-    (s) => s.setShortcutsDialogOpen
-  );
   const stageRef = useEditorStore((s) => s.stageRef);
 
   const project = useProjectStore((s) => s.project);
@@ -163,12 +161,12 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
       {
         kind: "action",
         id: "act-help",
-        name: "Keyboard Shortcuts",
+        name: "Guides and keyboard shortcuts",
         categoryLabel: "Help",
-        description: "Open the full keyboard shortcuts reference",
+        description: "Search all editor actions and shortcuts in a new tab",
         shortcut: "?",
         icon: HelpCircle,
-        run: () => setShortcutsDialogOpen(true),
+        run: openShortcutGuide,
       },
     ],
     [
@@ -176,7 +174,6 @@ function ToolSearchContent({ onClose }: { onClose: () => void }) {
       checkFileAccess,
       fitToScreen,
       project,
-      setShortcutsDialogOpen,
       stageRef,
       updateSettings,
     ]

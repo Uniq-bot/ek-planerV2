@@ -1,5 +1,8 @@
 import type { WallMaterial, WallMaterialAssignment, WallMaterialType } from "@/types/objects";
 
+// Untinted concrete is the default for both new walls and older saved plans.
+export const DEFAULT_WALL_COLOR = "#FFFFFF";
+
 export function getLegacyWallMaterial(type: WallMaterialType): WallMaterial {
   switch (type) {
     case "brick":

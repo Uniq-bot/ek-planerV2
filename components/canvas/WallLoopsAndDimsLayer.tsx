@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { Circle, Group, Layer, Line, Path, Rect, Text, TextPath } from "react-konva";
+import { Circle, Group, Line, Path, Rect, Text, TextPath } from "react-konva";
 import type { Point2D, RoomObject, WallObject } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import { midpoint, radToDeg } from "@/lib/geometry/math";
@@ -63,17 +63,17 @@ export const AutoLoopsFloorLayer = memo(function AutoLoopsFloorLayer({
   if (unmatchedLoops.length === 0) return null;
 
   return (
-    <Layer listening={false}>
+    <>
       {unmatchedLoops.map((loop) => (
         <Line
           key={`floor-${loop.id}`}
           points={loop.innerPolygon.flatMap((p) => [p.x, p.y])}
           closed
-          fill="#D9B684"
+          fill="#ECE8DF"
           opacity={0.65}
         />
       ))}
-    </Layer>
+    </>
   );
 });
 
@@ -191,7 +191,9 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
   const strokeW = 0.85 / scale;
   const showWallGuides = settings.showWallDimensions && dimensionsLayerVisible;
 
-  const unmatchedLoops = roomsLayerVisible
+  const showLabels = roomsLayerVisible && (settings.showRoomNames || settings.showRoomAreas);
+  if (!showWallGuides && !showLabels) return null;
+  const unmatchedLoops = showLabels
     ? loops.filter(
         (loop) =>
           !rooms.some((r) =>
@@ -200,7 +202,7 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
       )
     : [];
 
-  const curvedWalls = walls.filter((wall) => wall.arcSagittaMm);
+  const curvedWalls = showWallGuides ? walls.filter((wall) => wall.arcSagittaMm) : [];
   const curvedWallIds = new Set(curvedWalls.map(({ id }) => id));
   const dimSegments: DimSegment[] = [];
   const annotatedSubKeys = new Set<string>();
@@ -359,7 +361,7 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
   };
 
   return (
-    <Layer listening={false}>
+    <>
       {guides.map(({ guide, text, widthMm, followsPath }) => {
         const [first, last] = guide.marks;
         return <Group key={guide.key}>
@@ -450,7 +452,7 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
         );
         const pillH = areaFontSize * 1.6;
 
-        if (loop.minSpanMm * scale < 55) return null;
+        if (loop.minSpanMm * scale < (settings.showRoomAreas ? pillW * scale + 10 : 55)) return null;
 
         if (isCompactPocket) {
           if (!settings.showRoomAreas) return null;
@@ -520,6 +522,6 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
           </Group>
         );
       })}
-    </Layer>
+    </>
   );
 });

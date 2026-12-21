@@ -4,7 +4,7 @@ import { mmRound } from "@/lib/geometry/precision";
 
 import { useEffect, useMemo, useRef } from "react";
 import type Konva from "konva";
-import { Circle, Layer, Rect, Transformer } from "react-konva";
+import { Circle, Rect, Transformer } from "react-konva";
 import { toast } from "sonner";
 import {
   isExteriorObject,
@@ -534,7 +534,7 @@ export function SelectionLayer({
   };
 
   return (
-    <Layer>
+    <>
       <Transformer
         name="planner-selection-transformer"
         ref={trRef}
@@ -682,6 +682,6 @@ export function SelectionLayer({
           listening={false}
         />
       )}
-    </Layer>
+    </>
   );
 }

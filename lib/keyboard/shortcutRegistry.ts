@@ -77,7 +77,7 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   {
     id: "delete",
     action: "Delete",
-    description: "Delete selected objects or selected guide",
+    description: "Delete unlocked selected objects or the selected reference image",
     category: "Edit",
     defaultBinding: "delete, backspace",
     customizable: true,
@@ -130,7 +130,7 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   {
     id: "command-palette",
     action: "Search commands",
-    description: "Open Figma-style command palette",
+    description: "Find a tool or command by name, category or shortcut",
     category: "View",
     defaultBinding: "mod+k",
     customizable: true,
@@ -138,8 +138,8 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   },
   {
     id: "keyboard-help",
-    action: "Keyboard help",
-    description: "Open searchable keyboard shortcuts reference",
+    action: "Open Guides",
+    description: "Open keyboard shortcuts and guides in a new tab",
     category: "View",
     defaultBinding: "?",
     customizable: true,
@@ -215,7 +215,7 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   {
     id: "tool-room",
     action: "Room tool",
-    description: "Draw an enclosed room with walls and area label",
+    description: "Click opposite corners to draw a room with four walls",
     category: "Tools",
     defaultBinding: "r",
     customizable: true,
@@ -287,7 +287,7 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   {
     id: "tool-measurement",
     action: "Measurement tool",
-    description: "Measure linear or aligned dimensions",
+    description: "Click two points to add a dimension with a horizontal label",
     category: "Tools",
     defaultBinding: "m",
     customizable: true,
@@ -538,7 +538,7 @@ export function eventToCanonicalChord(
     ctrl: extraCtrl,
     meta: extraMeta,
     alt: e.altKey,
-    shift: e.shiftKey,
+    shift: e.shiftKey && normalizedKey !== "+",
     key: normalizedKey,
   });
 }

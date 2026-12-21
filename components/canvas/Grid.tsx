@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { Circle, Layer, Shape } from "react-konva";
+import { Circle, Group, Shape } from "react-konva";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import type { Point2D } from "@/types/objects";
 
@@ -32,14 +32,14 @@ export const Grid = memo(function Grid({
   const top = -pan.y / scale;
   const right = (viewportWidth - pan.x) / scale;
   const bottom = (viewportHeight - pan.y) / scale;
-  const originStroke = 1.25 / scale;
+  const originStroke = 1 / scale;
 
   return (
-    <Layer listening={false}>
+    <Group listening={false}>
       {/* Batch grid lines by stroke instead of updating a node for every line on pan. */}
       <Shape sceneFunc={(ctx) => {
         const lineKind = (index: number) => index === 0 ? 2 : index % 5 === 0 ? 1 : 0;
-        ["#ECEEF2", "#DDE1E8", "#93C5FD"].forEach((color, kind) => {
+        ["#E8EBEF", "#D9DFE6", "#B6C7DC"].forEach((color, kind) => {
           ctx.beginPath();
           ctx.setAttr("strokeStyle", color);
           ctx.setAttr("lineWidth", kind === 2 ? originStroke : 1 / scale);
@@ -60,11 +60,11 @@ export const Grid = memo(function Grid({
       <Circle
         x={0}
         y={0}
-        radius={5 / scale}
-        stroke="#2563EB"
-        strokeWidth={1.25 / scale}
+        radius={3 / scale}
+        stroke="#94A3B8"
+        strokeWidth={1 / scale}
         fill="#EFF6FF"
       />
-    </Layer>
+    </Group>
   );
 });

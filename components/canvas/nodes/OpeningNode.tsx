@@ -3,7 +3,7 @@
 import { Arc, Circle, Group, Line, Rect } from "react-konva";
 import { openingArcPlan } from "@/lib/geometry/openingArcPlan";
 import type { OpeningObject, WallObject, Point2D } from "@/types/objects";
-import { getOpeningStyleById } from "@/lib/openings/styles";
+import { getOpeningStyleById, windowFrameColor } from "@/lib/openings/styles";
 
 interface OpeningNodeProps {
   obj: OpeningObject;
@@ -22,10 +22,12 @@ export function OpeningNode({
 }: OpeningNodeProps) {
   const halfW = obj.width / 2;
   const halfD = obj.depth / 2;
-  const strokeMain = isSelected ? "#2563EB" : "#1E293B";
+  const style = getOpeningStyleById(obj.styleId);
+  const strokeMain = obj.type === "window"
+    ? windowFrameColor(obj.frameColor, style)
+    : isSelected ? "#2563EB" : "#1E293B";
   const strokeW = 1.4 / scale;
   const thinW = 1 / scale;
-  const style = getOpeningStyleById(obj.styleId);
 
   const curved = hostWall?.arcSagittaMm ? hostWall : undefined;
   const maskArc = curved && openingArcPlan(obj, curved, 4 / scale);
@@ -49,13 +51,13 @@ export function OpeningNode({
         ) : (
           <Rect x={-halfW} y={-halfD} width={obj.width} height={obj.depth} fill="#E0F2FE" stroke={strokeMain} strokeWidth={strokeW} />
         )}
-        {!frameArc && Array.from({ length: Math.max(0, (style?.gridColumns ?? 2) - 1) }, (_, index) => {
+        {!frameArc && style?.visual !== "round" && Array.from({ length: Math.max(0, (style?.gridColumns ?? 2) - 1) }, (_, index) => {
           const x = -halfW + obj.width * ((index + 1) / (style?.gridColumns ?? 2));
-          return <Line key={`v-${index}`} points={[x, -halfD, x, halfD]} stroke={isSelected ? "#2563EB" : "#0284C7"} strokeWidth={thinW} />;
+          return <Line key={`v-${index}`} points={[x, -halfD, x, halfD]} stroke={strokeMain} strokeWidth={thinW} />;
         })}
-        {!frameArc && Array.from({ length: Math.max(0, (style?.gridRows ?? 2) - 1) }, (_, index) => {
+        {!frameArc && style?.visual !== "round" && obj.depth * scale >= 8 && Array.from({ length: Math.max(0, (style?.gridRows ?? 2) - 1) }, (_, index) => {
           const y = -halfD + obj.depth * ((index + 1) / (style?.gridRows ?? 2));
-          return <Line key={`h-${index}`} points={[-halfW, y, halfW, y]} stroke={isSelected ? "#2563EB" : "#0284C7"} strokeWidth={thinW} />;
+          return <Line key={`h-${index}`} points={[-halfW, y, halfW, y]} stroke={strokeMain} strokeWidth={thinW} />;
         })}
       </Group>
     );
@@ -156,7 +158,7 @@ export function OpeningNode({
       {/* Jambs */}
       <Line points={jambStart} stroke={strokeMain} strokeWidth={strokeW} />
       <Line points={jambEnd} stroke={strokeMain} strokeWidth={strokeW} />
-      {style?.visual.startsWith("panels-") && Array.from({ length: Number(style.visual.slice(-1)) / 2 }, (_, index) => {
+      {obj.depth * scale >= 15 && style?.visual.startsWith("panels-") && Array.from({ length: Number(style.visual.slice(-1)) / 2 }, (_, index) => {
         const count = Number(style.visual.slice(-1)) / 2;
         const panelHeight = obj.depth * 0.65 / count;
         const panelY = -obj.depth / 2 + obj.depth * 0.15 + panelHeight * (index + 0.5);

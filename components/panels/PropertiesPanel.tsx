@@ -1,5 +1,7 @@
 "use client";
 
+import { WindowFrameColor } from "@/components/panels/WindowFrameColor";
+
 import { useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { toast } from "sonner";
@@ -406,16 +408,16 @@ function CanvasSettingsPanel() {
         />
 
         <div className="flex min-h-7 items-center justify-between gap-2 pt-1">
-          <Label>Show Grid</Label>
-          <Switch
+          <Label htmlFor="show-grid">Show Grid</Label>
+          <Switch id="show-grid"
             checked={settings.showGrid}
             onCheckedChange={(v) => updateSettings({ showGrid: v })}
           />
         </div>
 
         <div className="flex min-h-7 items-center justify-between gap-2">
-          <Label>Show Rulers</Label>
-          <Switch
+          <Label htmlFor="show-rulers">Show Rulers</Label>
+          <Switch id="show-rulers"
             checked={settings.showRulers}
             onCheckedChange={(v) => updateSettings({ showRulers: v })}
           />
@@ -438,8 +440,16 @@ function CanvasSettingsPanel() {
         </div>
 
         <div className="flex min-h-7 items-center justify-between gap-2">
-          <Label>Wall Lengths</Label>
-          <Switch
+          <Label htmlFor="show-floor-textures">2D floor textures</Label>
+          <Switch id="show-floor-textures"
+            checked={settings.showFloorTextures === true}
+            onCheckedChange={(showFloorTextures) => updateSettings({ showFloorTextures })}
+          />
+        </div>
+
+        <div className="flex min-h-7 items-center justify-between gap-2">
+          <Label htmlFor="show-wall-lengths">Wall Lengths</Label>
+          <Switch id="show-wall-lengths"
             checked={settings.showWallDimensions}
             onCheckedChange={(v) => updateSettings({ showWallDimensions: v })}
           />
@@ -962,6 +972,7 @@ export function PropertiesPanel() {
               </SelectContent>
             </Select>
           </div>
+          {obj.type === "window" && <WindowFrameColor opening={obj} />}
           <div className="grid grid-cols-2 gap-2">
             <DimensionField
               label="Width"

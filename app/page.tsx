@@ -16,6 +16,7 @@ const navigation = [
   { label: "Sample project", href: "#sample" },
   { label: "Planning tools", href: "#tools" },
   { label: "Questions", href: "#questions" },
+  { label: "Guides", href: "/guides" },
 ];
 
 const tools = [

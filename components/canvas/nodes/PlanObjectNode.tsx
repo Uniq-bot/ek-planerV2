@@ -47,6 +47,7 @@ import {
   LandscapeNode,
   MeasurementNode,
   RoomNode,
+  TextNode,
 } from "./AnnotationAndEnvNode";
 
 interface PlanObjectNodeProps {
@@ -510,7 +511,8 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       {obj.type === "fence" && <FenceNode object={obj} scale={scale} selected={isSelected} />}
       {obj.type === "plot" && <PlotNode plot={obj} scale={scale} unit={settings.unit} selected={isSelected} />}
       {isRoomObject(obj) && (
-        <RoomNode obj={obj} scale={scale} isSelected={isSelected} outline={roomOutline} />
+        <RoomNode obj={obj} scale={scale} isSelected={isSelected} outline={roomOutline}
+          showTexture={settings.showFloorTextures === true || isSelected} />
       )}
       {isStructureObject(obj) && (
         <StructureNode obj={obj} scale={scale} isSelected={isSelected} />
@@ -527,6 +529,7 @@ export const PlanObjectNode = memo(function PlanObjectNode({
       {isFurnitureObject(obj) && (
         <FurnitureNode obj={obj} scale={scale} isSelected={isSelected} />
       )}
+      {obj.type === "text" && <TextNode obj={obj} scale={scale} isSelected={isSelected} />}
       {isMeasurementObject(obj) && (
         <MeasurementNode
           obj={obj}

@@ -185,6 +185,8 @@ export const doorStyles: OpeningStyleDefinition[] = [
     modelSourceUrl: "https://sketchfab.com/3d-models/white-double-windowed-door-2d842a0f609245fb9bbe922669891ba4",
     modelLicense: "CC BY 4.0",
   },
+  { id: "door-glazed-black-double", name: "Black Glazed Double Door", category: "Glass", objectType: "door", widthMm: 1500, heightMm: 2190, sillMm: 0, visual: "glazed-double", frameColor: "#292C29" },
+  { id: "door-sectional-garage", name: "Sectional Garage Door", category: "Sliding", objectType: "door", widthMm: 4600, heightMm: 2250, sillMm: 0, visual: "sectional-garage", frameColor: "#30393D" },
 ];
 
 export function getDefaultOpeningStyle(type: OpeningObject["type"]): OpeningStyleDefinition | undefined {
@@ -214,8 +216,6 @@ const baseWindowStyles: OpeningStyleDefinition[] = [
   { id: "window-arched", name: "Arched Window", category: "Arched", objectType: "window", widthMm: 1200, heightMm: 1800, sillMm: 900, visual: "arched-window", cutShape: "arch" },
   { id: "window-triangular", name: "Triangular Window", category: "Triangular", objectType: "window", widthMm: 1600, heightMm: 1000, sillMm: 1800, visual: "arched-window", cutShape: "triangle" },
   { id: "window-bay", name: "Bay Window", category: "Various", objectType: "window", widthMm: 1800, heightMm: 1500, sillMm: 900, visual: "mullions", gridColumns: 3 },
-  { id: "door-glazed-black-double", name: "Black Glazed Double Door", category: "Glass", objectType: "door", widthMm: 1500, heightMm: 2190, sillMm: 0, visual: "glazed-double", frameColor: "#292C29" },
-  { id: "door-sectional-garage", name: "Sectional Garage Door", category: "Sliding", objectType: "door", widthMm: 4600, heightMm: 2250, sillMm: 0, visual: "sectional-garage", frameColor: "#30393D" },
 ];
 
 interface WindowVariant {
@@ -324,7 +324,12 @@ export const windowStyles: OpeningStyleDefinition[] = [
   ]),
 ];
 
+const stylesById = new Map([...doorStyles, ...windowStyles].map((style) => [style.id, style]));
+
 export function getOpeningStyleById(id: string | undefined): OpeningStyleDefinition | undefined {
-  if (!id) return undefined;
-  return [...doorStyles, ...windowStyles].find((style) => style.id === id);
+  return id ? stylesById.get(id) : undefined;
+}
+
+export function windowFrameColor(frameColor?: string, style?: OpeningStyleDefinition) {
+  return frameColor ?? style?.frameColor ?? "#000000";
 }

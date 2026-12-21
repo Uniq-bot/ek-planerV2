@@ -54,9 +54,9 @@
   }
 }
 
-@media (width >= 96rem) {
+@media (width >= 84rem) {
   .editor-topbar {
-    grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
     grid-template-areas: "project view account";
     gap: 1rem;
     padding-inline: 1.25rem;

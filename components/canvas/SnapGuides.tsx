@@ -1,6 +1,6 @@
 "use client";
 
-import { Circle, Layer, Line, Rect } from "react-konva";
+import { Circle, Line, Rect } from "react-konva";
 import { useEditorStore } from "@/store/editorStore";
 import { getEffectiveScale } from "@/lib/geometry/viewport";
 import type { Point2D } from "@/types/objects";
@@ -18,7 +18,7 @@ export function SnapGuides({ plotCorners }: { plotCorners: Point2D[] }) {
   const markerSize = 8 / scale;
 
   return (
-    <Layer listening={false}>
+    <>
       {plotCorners.length > 0 && <Line points={plotCorners.flatMap(({ x, y }) => [x, y])}
         closed stroke="#2563EB" strokeWidth={strokeWidth} dash={dash} />}
       {plotCorners.map((point, index) => (
@@ -48,6 +48,6 @@ export function SnapGuides({ plotCorners }: { plotCorners: Point2D[] }) {
           fill="#D1FAE5"
         />
       )}
-    </Layer>
+    </>
   );
 }

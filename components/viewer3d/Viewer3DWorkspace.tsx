@@ -1,5 +1,8 @@
 "use client";
 
+import { openShortcutGuide } from "@/lib/keyboard/guides";
+import { WindowFrameColor } from "@/components/panels/WindowFrameColor";
+
 import { mmRound } from "@/lib/geometry/precision";
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -452,7 +455,7 @@ function ObjectTransformPanel({
           <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close object editor">×</button>
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="3D transform mode">
+      <div className="mt-3 grid grid-flow-col auto-cols-fr gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="3D transform mode">
         {modeButtons.map((button) => (
           <button
             key={button.mode}
@@ -482,6 +485,7 @@ function ObjectTransformPanel({
           {!isOpening && numericField("depth", "Z", "m")}
         </div>
       </div>
+      {object.type === "window" && <WindowFrameColor opening={object} />}
       {!isOpening && <div className="mt-3 grid grid-cols-[1fr_2fr] items-end gap-2">
         <div className="pb-2 text-2xs font-semibold uppercase tracking-wide text-slate-400">Rotation</div>
         {numericField("rotation", "Y", "°")}
@@ -1278,6 +1282,11 @@ export function Viewer3DWorkspace() {
 
       const key = event.key.toLowerCase();
       const commandKey = event.ctrlKey || event.metaKey;
+      if (key === "?" && !commandKey && !event.altKey && !event.repeat) {
+        event.preventDefault();
+        openShortcutGuide();
+        return;
+      }
       if (commandKey && !event.altKey) {
         if (key === "z") {
           event.preventDefault();

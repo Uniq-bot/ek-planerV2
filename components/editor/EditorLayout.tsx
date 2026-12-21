@@ -23,7 +23,6 @@ const LeftToolbar = dynamic(() => import("./LeftToolbar").then((mod) => mod.Left
 const RightInspector = dynamic(() => import("./RightInspector").then((mod) => mod.RightInspector));
 const MobileEditorPanels = dynamic(() => import("./MobileEditorPanels").then((mod) => mod.MobileEditorPanels));
 const CatalogSidebar = dynamic(() => import("./CatalogSidebar").then((mod) => mod.CatalogSidebar));
-const KeyboardShortcutsDialog = dynamic(() => import("@/components/panels/KeyboardShortcutsDialog").then((mod) => mod.KeyboardShortcutsDialog));
 const ToolSearchDialog = dynamic(() => import("@/components/panels/ToolSearchDialog").then((mod) => mod.ToolSearchDialog));
 const BottomStatusBar = dynamic(() => import("./BottomStatusBar").then((mod) => mod.BottomStatusBar));
 
@@ -102,6 +101,7 @@ function EditorWorkspace() {
     (s) => s.initializePreferences
   );
 
+  const toolSearchOpen = useEditorStore((s) => s.toolSearchOpen);
   const showRulers = useProjectStore((s) => s.project.settings.showRulers);
   const unit = useProjectStore((s) => s.project.settings.unit);
   const updateSettings = useProjectStore((s) => s.updateSettings);
@@ -192,8 +192,7 @@ function EditorWorkspace() {
       {workspaceMode === "2d" && (
         <>
           <BottomStatusBar />
-          <KeyboardShortcutsDialog />
-          <ToolSearchDialog />
+          {toolSearchOpen && <ToolSearchDialog />}
         </>
       )}
     </div>

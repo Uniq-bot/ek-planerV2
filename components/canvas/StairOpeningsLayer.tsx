@@ -1,6 +1,6 @@
 "use client";
 
-import { Group, Layer, Line, Text } from "react-konva";
+import { Group, Line, Text } from "react-konva";
 import type { FloorOpeningObject } from "@/types/objects";
 
 export function StairOpeningsLayer({ openings, scale }: {
@@ -8,7 +8,7 @@ export function StairOpeningsLayer({ openings, scale }: {
   scale: number;
 }) {
   const safeScale = Math.max(scale, 0.001);
-  return <Layer listening={false}>
+  return <>
     {openings.map((opening) => {
       const points = opening.shape === "polygon" && opening.polygonPoints?.length
         ? opening.polygonPoints
@@ -28,5 +28,5 @@ export function StairOpeningsLayer({ openings, scale }: {
           fontSize={11 / safeScale} fontStyle="bold" fill="#1D4ED8" />
       </Group>;
     })}
-  </Layer>;
+  </>;
 }

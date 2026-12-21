@@ -3,7 +3,6 @@
 import {
   ArrowRight,
   Hand,
-  Box,
   Hammer,
   Layers,
   Sofa,
@@ -132,7 +131,7 @@ export function LeftToolbar({ inDrawer = false, catalog, onCatalogChange, onPlac
                     <kbd className="text-2xs opacity-75 font-mono">{panKey}</kbd>
                   </button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">Pan canvas ({panKey} or Space + Drag)</TooltipContent>
+                <TooltipContent side="bottom">Pan canvas (right-drag, Space + drag or {panKey})</TooltipContent>
               </Tooltip>
             </div>
 
@@ -260,12 +259,6 @@ export function LeftToolbar({ inDrawer = false, catalog, onCatalogChange, onPlac
           <ToolCategorySection categoryId="measurements" {...catalogProps} />
         </>}
       </div>
-      {!inDrawer && <div className="shrink-0 border-t border-slate-100 p-3">
-        <button type="button" aria-label="View in 3D" onClick={() => useEditorStore.getState().setWorkspaceMode("3d")}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-50 py-2.5 text-xs font-semibold text-blue-800 hover:bg-blue-100">
-          <Box className="h-4 w-4" />{open && "View in 3D"}
-        </button>
-      </div>}
     </aside>
   );
 }

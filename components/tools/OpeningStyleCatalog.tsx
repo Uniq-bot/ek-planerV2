@@ -7,6 +7,7 @@ import {
   WINDOW_STYLE_CATEGORIES,
   doorStyles,
   windowStyles,
+  windowFrameColor,
   type OpeningStyleDefinition,
 } from "@/lib/openings/styles";
 import { formatLength } from "@/lib/measurements/units";
@@ -18,7 +19,7 @@ import { DoorStyleModelPreview } from "@/components/viewer3d/DoorModelAsset";
 
 function StylePreview({ style }: { style: OpeningStyleDefinition }) {
   const isWindow = style.objectType === "window";
-  const stroke = "#475569";
+  const stroke = isWindow ? windowFrameColor(undefined, style) : "#475569";
   const glass = "#CBE7F2";
   const x = 23;
   const y = 6;

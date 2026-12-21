@@ -47,6 +47,7 @@ interface CompiledBinding {
 
 export class ShortcutManager {
   private options: ShortcutManagerOptions;
+  private compiled?: { custom: Record<string, string>; bindings: CompiledBinding[] };
   private pendingSequence: string[] = [];
   private sequenceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -68,6 +69,7 @@ export class ShortcutManager {
 
   private getCompiledBindings(): CompiledBinding[] {
     const custom = this.options.getCustomShortcuts();
+    if (this.compiled?.custom === custom) return this.compiled.bindings;
     const compiled: CompiledBinding[] = [];
 
     for (const def of SHORTCUT_REGISTRY) {
@@ -81,6 +83,7 @@ export class ShortcutManager {
         });
       }
     }
+    this.compiled = { custom, bindings: compiled };
     return compiled;
   }
 

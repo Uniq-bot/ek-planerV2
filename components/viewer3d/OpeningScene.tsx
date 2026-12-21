@@ -6,7 +6,7 @@ import type { Group, MeshBasicMaterial } from "three";
 import { DoubleSide, Shape, SRGBColorSpace, TextureLoader } from "three";
 import { doorLayout, slidingDoorPanels } from "@/lib/3d/doorLayout";
 import { wallWithEmbeddedSlabEdges } from "@/lib/3d/wallMesh";
-import { getDefaultOpeningStyle, getOpeningStyleById } from "@/lib/openings/styles";
+import { getDefaultOpeningStyle, getOpeningStyleById, windowFrameColor } from "@/lib/openings/styles";
 import { raycastCutaway } from "@/lib/3d/selection";
 import { isWallHiddenByCutaway } from "@/lib/3d/wallVisibility";
 import type { SceneWall } from "@/lib/3d/sceneModel";
@@ -41,14 +41,14 @@ function OpeningTrim({
   height,
   depth,
   cutShape,
-  color = "#8B6847",
+  color,
   frameWidth = FRAME_WIDTH,
 }: {
   width: number;
   height: number;
   depth: number;
   cutShape?: "round" | "arch" | "triangle";
-  color?: string;
+  color: string;
   frameWidth?: number;
 }) {
   if (cutShape === "round") {
@@ -132,7 +132,9 @@ function OpeningFrame({
   const wallDepth = opening.wallDepthMm / 1000 + 0.025;
   const centerS = opening.offsetFromWallCenterMm / 1000;
   const style = getOpeningStyleById(opening.styleId) ?? getDefaultOpeningStyle(opening.type);
-  const frameColor = opening.frameColor ?? style?.frameColor;
+  const frameColor = opening.type === "window"
+    ? windowFrameColor(opening.frameColor, style)
+    : opening.frameColor ?? style?.frameColor ?? "#8B6847";
   const visual = style?.visual ?? (opening.type === "window" ? "mullions" : "flush");
   const twoLeaves = visual === "double-leaf" || visual === "glazed-double";
   const hasDoorModel = opening.type !== "window" && Boolean(style?.modelPath);
@@ -201,7 +203,7 @@ function OpeningFrame({
           <>
             {paneCutShape !== "round" && <mesh position={[0, FRAME_WIDTH / 2, 0]} castShadow>
               <boxGeometry args={[width, FRAME_WIDTH, wallDepth]} />
-              <meshStandardMaterial color={frameColor ?? "#8B6847"} roughness={0.62} />
+              <meshStandardMaterial color={frameColor} roughness={0.62} />
             </mesh>}
             {visual === "round" ? (
               <mesh position={[0, height / 2, wallDepth / 2]}>
@@ -235,12 +237,12 @@ function OpeningFrame({
                     ? 0.58 + 0.42 * Math.sqrt(Math.max(0, 1 - normalizedX ** 2))
                     : 1;
               const mullionHeight = Math.max(0, paneHeight * heightRatio);
-              return <mesh key={`mullion-v-${index}`} position={[mullionX, FRAME_WIDTH + mullionHeight / 2, wallDepth / 2 + 0.01]}><boxGeometry args={[0.025, mullionHeight, 0.03]} /><meshStandardMaterial color={frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
+              return <mesh key={`mullion-v-${index}`} position={[mullionX, FRAME_WIDTH + mullionHeight / 2, wallDepth / 2 + 0.01]}><boxGeometry args={[0.025, mullionHeight, 0.03]} /><meshStandardMaterial color={frameColor} roughness={0.6} /></mesh>;
             })}
             {Array.from({ length: Math.max(0, (style?.gridRows ?? (visual === "mullions" ? 2 : 1)) - 1) }, (_, index) => {
               const rows = style?.gridRows ?? (visual === "mullions" ? 2 : 1);
               const mullionY = height * ((index + 1) / rows);
-              return <mesh key={`mullion-h-${index}`} position={[0, mullionY, wallDepth / 2 + 0.01]}><boxGeometry args={[width - FRAME_WIDTH * 2, 0.025, 0.03]} /><meshStandardMaterial color={frameColor ?? "#795E45"} roughness={0.6} /></mesh>;
+              return <mesh key={`mullion-h-${index}`} position={[0, mullionY, wallDepth / 2 + 0.01]}><boxGeometry args={[width - FRAME_WIDTH * 2, 0.025, 0.03]} /><meshStandardMaterial color={frameColor} roughness={0.6} /></mesh>;
             })}
           </>
         )}
@@ -266,7 +268,7 @@ function OpeningFrame({
             {visual === "transom" && <>
               <mesh position={[0, door.leafTop + door.jamb / 2, 0]}>
                 <boxGeometry args={[door.insideWidth, door.jamb, wallDepth]} />
-                <meshStandardMaterial color={frameColor ?? "#8B6847"} roughness={0.62} />
+                <meshStandardMaterial color={frameColor} roughness={0.62} />
               </mesh>
               <mesh position={[0, (door.leafTop + door.jamb + door.top) / 2, 0]}>
                 <boxGeometry args={[door.leafWidth, Math.max(.001, door.top - door.leafTop - door.jamb), 0.018]} />

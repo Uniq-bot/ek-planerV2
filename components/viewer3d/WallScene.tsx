@@ -13,6 +13,7 @@ import {
 import type { WallMaterial } from "@/types/objects";
 import type { WallMaterialAssignment } from "@/types/objects";
 import { getWallTextureById } from "@/lib/wallTextures/catalog";
+import { DEFAULT_WALL_COLOR } from "@/lib/wallTextures/assignment";
 import { createWallGeometryAtHeight, wallWithEmbeddedSlabEdges } from "@/lib/3d/wallMesh";
 import { raycastCutaway } from "@/lib/3d/selection";
 import { isWallHiddenByCutaway } from "@/lib/3d/wallVisibility";
@@ -21,7 +22,7 @@ import { useOwnedGeometry } from "./useOwnedGeometry";
 import type { WallViewMode } from "./viewerTypes";
 
 const WALL_STYLE: Record<WallMaterial, { color: string; roughness: number; metalness: number; glass?: boolean }> = {
-  concrete: { color: "#CFC9BF", roughness: 0.9, metalness: 0 },
+  concrete: { color: DEFAULT_WALL_COLOR, roughness: 0.9, metalness: 0 },
   brick: { color: "#C97868", roughness: 0.96, metalness: 0 },
   drywall: { color: "#E6E8EB", roughness: 0.92, metalness: 0 },
   wood: { color: "#B88954", roughness: 0.76, metalness: 0 },

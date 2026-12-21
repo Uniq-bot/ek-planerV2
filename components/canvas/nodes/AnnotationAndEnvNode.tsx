@@ -25,16 +25,20 @@ export function RoomNode({
   scale,
   isSelected,
   outline,
+  showTexture,
 }: {
   obj: RoomObject;
   scale: number;
   isSelected: boolean;
   outline?: Point2D[];
+  showTexture: boolean;
 }) {
   const points = outline ?? obj.polygonPoints;
   const hw = obj.width / 2;
   const hd = obj.depth / 2;
-  const textureAsset = getFloorTextureById(obj.floorTextureId);
+  const textureAsset = showTexture ? getFloorTextureById(obj.floorTextureId) : undefined;
+  const plainFill = obj.floorMaterial === "tile" ? "#EBEFF2" : "#F5F1EB";
+  const fill = !showTexture && obj.floorTextureId ? plainFill : obj.fillColor;
   const [loadedPattern, setLoadedPattern] = useState<{ id: string; image: HTMLImageElement } | null>(null);
   const patternImage = textureAsset && loadedPattern?.id === textureAsset.id
     ? loadedPattern.image
@@ -64,7 +68,7 @@ export function RoomNode({
         <Line
           points={points.flatMap((point) => [point.x, point.y])}
           closed
-          fill={patternImage ? undefined : obj.fillColor}
+          fill={patternImage ? undefined : fill}
           {...textureFill}
           opacity={0.8}
           stroke={isSelected ? "#2563EB" : "#CBD5E1"}
@@ -77,7 +81,7 @@ export function RoomNode({
           y={-hd}
           width={obj.width}
           height={obj.depth}
-          fill={patternImage ? undefined : obj.fillColor}
+          fill={patternImage ? undefined : fill}
           {...textureFill}
           opacity={0.8}
           stroke={isSelected ? "#2563EB" : "#CBD5E1"}
@@ -103,7 +107,7 @@ export const RoomLabel = memo(function RoomLabel({
   if (!showName && !showArea) return null;
   return (
     <Group x={obj.x} y={obj.y} rotation={obj.rotation} listening={false}>
-      {showName && <Text x={-labelWidth / 2} y={-13 / scale} width={labelWidth}
+      {showName && <Text x={-labelWidth / 2} y={(showArea ? -13 : -6) / scale} width={labelWidth}
         text={obj.name} align="center" wrap="none" ellipsis
         fontSize={12 / scale} fontStyle="600" fill={isSelected ? "#1D4ED8" : "#1E293B"}
         stroke="#FFFFFF" strokeWidth={3 / scale} fillAfterStrokeEnabled />}

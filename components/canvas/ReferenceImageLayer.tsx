@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type Konva from "konva";
-import { Image as KonvaImage, Layer } from "react-konva";
+import { Image as KonvaImage } from "react-konva";
 import { createMoveReferenceImageCommand } from "@/lib/commands/historyCommands";
 import { roundPointMm } from "@/lib/geometry/precision";
 import { useEditorStore } from "@/store/editorStore";
@@ -47,8 +47,8 @@ export function ReferenceImageLayer({ image, canMove }: { image?: PlanReferenceI
   const select = () => useEditorStore.getState().selectRegion({ kind: "reference" });
 
   return (
-    <Layer listening={draggable}>
       <KonvaImage
+        listening={draggable}
         ref={imageRef}
         image={loadedImage}
         x={image.x}
@@ -79,6 +79,5 @@ export function ReferenceImageLayer({ image, canMove }: { image?: PlanReferenceI
           if (command) useHistoryStore.getState().executeCommand(command);
         }}
       />
-    </Layer>
   );
 }

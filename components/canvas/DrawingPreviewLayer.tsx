@@ -1,6 +1,6 @@
 "use client";
 
-import { Arrow, Circle, Group, Layer, Line, Rect, Text } from "react-konva";
+import { Arrow, Circle, Group, Line, Rect, Text } from "react-konva";
 import type { FurnitureObject, Point2D } from "@/types/objects";
 import type { ProjectSettings } from "@/types/project";
 import type { ToolId } from "@/types/tools";
@@ -52,6 +52,7 @@ export function DrawingPreviewLayer({
   furniturePreview,
   stairPreview,
 }: DrawingPreviewLayerProps) {
+  const rotationOffset = useEditorStore((s) => s.openingPlacementRotationOffset);
   if (!draft || !draft.currentPoint) return null;
 
   const scale = getEffectiveScale(zoom);
@@ -62,7 +63,7 @@ export function DrawingPreviewLayer({
   if (draft.tool === "stairs" && stairPreview) {
     const toPoints = (points: Point2D[]) => points.flatMap((point) => [point.x, point.y]);
     return (
-      <Layer listening={false}>
+      <>
         {stairPreview.openingEnabled && stairPreview.openingFootprint.length >= 3 && (
           <Line
             points={toPoints(stairPreview.openingFootprint)}
@@ -88,7 +89,7 @@ export function DrawingPreviewLayer({
           stroke="#1D4ED8" fill="#1D4ED8" strokeWidth={2 / scale}
           pointerLength={8 / scale} pointerWidth={8 / scale}
         />
-      </Layer>
+      </>
     );
   }
 
@@ -96,7 +97,7 @@ export function DrawingPreviewLayer({
   if (draft.points.length === 0) {
     if (draft.tool === "furniture-asset" && furniturePreview) {
       return (
-        <Layer listening={false}>
+        <>
           <Group
             x={cur.x}
             y={cur.y}
@@ -105,18 +106,18 @@ export function DrawingPreviewLayer({
           >
             <FurnitureNode obj={furniturePreview} scale={scale} isSelected />
           </Group>
-        </Layer>
+        </>
       );
     }
 
     const w = draft.openingWidthMm ?? getOpeningStampWidth(draft.tool);
     if (w !== undefined) {
       const d = draft.hostPreview?.depth ?? settings.defaultWallThicknessMm;
-      const rot = draft.hostPreview?.rotation ?? 0;
+      const rot = draft.hostPreview?.rotation ?? rotationOffset;
       const pos = draft.hostPreview ?? cur;
       const hosted = Boolean(draft.hostPreview);
       return (
-        <Layer listening={false}>
+        <>
           <Group x={pos.x} y={pos.y} rotation={rot}>
             <Rect
               x={-w / 2}
@@ -129,7 +130,7 @@ export function DrawingPreviewLayer({
               opacity={0.75}
             />
           </Group>
-        </Layer>
+        </>
       );
     }
 
@@ -155,7 +156,7 @@ export function DrawingPreviewLayer({
       };
       const [w, d] = sizeMap[draft.tool] ?? [800, 800];
       return (
-        <Layer listening={false}>
+        <>
           <Rect
             x={cur.x - w / 2}
             y={cur.y - d / 2}
@@ -167,7 +168,7 @@ export function DrawingPreviewLayer({
             dash={[5 / scale, 4 / scale]}
             opacity={0.55}
           />
-        </Layer>
+        </>
       );
     }
 
@@ -202,7 +203,7 @@ export function DrawingPreviewLayer({
     const badgeW = Math.max(fontSize * 6.5, label.length * fontSize * 0.62);
 
     return (
-      <Layer listening={false}>
+      <>
         <Line
           points={[start.x, start.y, end.x, end.y]}
           stroke={isClosingLoop ? "#059669" : "#2563EB"}
@@ -262,7 +263,7 @@ export function DrawingPreviewLayer({
             fill="#FFFFFF"
           />
         </Group>
-      </Layer>
+      </>
     );
   }
 
@@ -285,7 +286,7 @@ export function DrawingPreviewLayer({
     )}`;
 
     return (
-      <Layer listening={false}>
+      <>
         <Rect
           x={minX}
           y={minY}
@@ -307,7 +308,7 @@ export function DrawingPreviewLayer({
           fontStyle="600"
           fill="#1D4ED8"
         />
-      </Layer>
+      </>
     );
   }
 
@@ -336,7 +337,7 @@ export function DrawingPreviewLayer({
   const badgeWidth = (label.length * 0.62 + 1.4) * fontSize;
 
   return (
-    <Layer listening={false}>
+    <>
       <Line
         points={points.flatMap(p => [p.x, p.y])}
         closed={filled && points.length >= 3}
@@ -358,7 +359,7 @@ export function DrawingPreviewLayer({
         />
       )}
       {(!plot || segmentStart) && <OutlineBadge point={cur} scale={scale} width={badgeWidth} fontSize={fontSize} green={green} label={label} />}
-    </Layer>
+    </>
   );
 }
 

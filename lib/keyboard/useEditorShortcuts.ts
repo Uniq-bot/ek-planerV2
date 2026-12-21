@@ -21,6 +21,7 @@ import {
   actionUndo,
   actionUngroupSelection,
 } from "@/lib/interactions/editorActions";
+import { openShortcutGuide } from "./guides";
 import { SHORTCUT_REGISTRY } from "./shortcutRegistry";
 import { ShortcutManager, isTypingTarget } from "./shortcutManager";
 
@@ -36,18 +37,9 @@ export function useEditorShortcuts(active = true) {
       beforeMatch: (e) => {
         const editor = useEditorStore.getState();
 
-        // While editing text inline, allow Escape to cancel editing
-        if (editor.editingTextId) {
-          if (e.key === "Escape") {
-            editor.setEditingTextId(null);
-            return true;
-          }
-          return false;
-        }
-
         // Opening placement shortcuts (R rotates/cycles swing; arrows cycle swing)
         if (OPENING_TOOLS.has(editor.activeTool)) {
-          if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "r") {
+          if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r") {
             e.preventDefault();
             if (editor.activeTool === "door") {
               editor.cycleOpeningPlacementSwing(1);
@@ -58,7 +50,7 @@ export function useEditorShortcuts(active = true) {
             }
             return true;
           }
-          if (!e.ctrlKey && !e.metaKey && !e.altKey && (
+          if (editor.activeTool === "door" && !e.ctrlKey && !e.metaKey && !e.altKey && (
             e.key === "ArrowLeft" ||
             e.key === "ArrowRight" ||
             e.key === "ArrowUp" ||
@@ -86,10 +78,7 @@ export function useEditorShortcuts(active = true) {
         "select-all": () => { actionSelectAll(); },
         deselect: () => {
           const editor = useEditorStore.getState();
-          if (editor.contextMenu) { editor.setContextMenu(null); return; }
           if (editor.toolSearchOpen) { editor.setToolSearchOpen(false); return; }
-          if (editor.shortcutsDialogOpen) { editor.setShortcutsDialogOpen(false); return; }
-          if (editor.settingsDialogOpen) { editor.setSettingsDialogOpen(false); return; }
           if (editor.enteredGroupId) { editor.setEnteredGroupId(null); return; }
           if (editor.selectedGuideId) { editor.setSelectedGuideId(null); return; }
           if (editor.selectedRegion || editor.selectedIds.length > 0) { editor.clearSelection(); return; }
@@ -103,10 +92,7 @@ export function useEditorShortcuts(active = true) {
           const editor = useEditorStore.getState();
           editor.setToolSearchOpen(!editor.toolSearchOpen);
         },
-        "keyboard-help": () => {
-          const editor = useEditorStore.getState();
-          editor.setShortcutsDialogOpen(!editor.shortcutsDialogOpen);
-        },
+        "keyboard-help": openShortcutGuide,
         "toggle-snap": () => {
           const settings = useProjectStore.getState().project.settings;
           const next = !settings.snapEnabled;
@@ -211,7 +197,6 @@ export function useEditorShortcuts(active = true) {
       const editor = useEditorStore.getState();
       if (e.code === "Space") {
         editor.setSpacePressed(false);
-        editor.setIsPanning(false);
       } else if (e.key === "Control" || e.key === "Meta") {
         editor.setCtrlPressed(false);
       } else if (e.key === "Shift") {

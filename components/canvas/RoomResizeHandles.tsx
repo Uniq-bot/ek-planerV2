@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Group, Layer, Line, Rect, Text } from "react-konva";
+import { Group, Line, Rect, Text } from "react-konva";
 import { toast } from "sonner";
 import { resizeRoom } from "@/lib/commands/roomResizeCommand";
 import { roomFrame, roomStretch, type RoomFrame, type RoomTarget } from "@/lib/geometry/roomResize";
@@ -25,7 +25,7 @@ export function RoomResizeHandles({ target, scale }: { target: RoomTarget; scale
   const labelWidth = label.length * 7.5 + 20;
 
   return (
-    <Layer>
+    <>
       <Rect listening={false} x={outline.left} y={outline.top} width={outline.width} height={outline.depth}
         stroke="#2563eb" strokeWidth={1 / scale} dash={[5 / scale, 4 / scale]} />
       <Line listening={false} points={outline.points.flatMap(p => [p.x, p.y])} closed
@@ -75,6 +75,6 @@ export function RoomResizeHandles({ target, scale }: { target: RoomTarget; scale
           }}
         />;
       })}
-    </Layer>
+    </>
   );
 }

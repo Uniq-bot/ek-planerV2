@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   AlertCircle,
   House,
@@ -10,7 +11,7 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
-  HelpCircle,
+  BookOpen,
   ImagePlus,
   Layers,
   Loader2,
@@ -149,7 +150,6 @@ export function TopToolbar({
   const renameProject = useProjectStore((s) => s.renameProject);
   const newBlankProject = useProjectStore((s) => s.newBlankProject);
   const setProject = useProjectStore((s) => s.setProject);
-  const updateSettings = useProjectStore((s) => s.updateSettings);
   const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
   const addFloor = useProjectStore((s) => s.addFloor);
   const patchFloor = useProjectStore((s) => s.patchFloor);
@@ -160,9 +160,6 @@ export function TopToolbar({
   const setZoomExact = useEditorStore((s) => s.setZoomExact);
   const fitToScreen = useEditorStore((s) => s.fitToScreen);
   const stageRef = useEditorStore((s) => s.stageRef);
-  const setShortcutsDialogOpen = useEditorStore(
-    (s) => s.setShortcutsDialogOpen
-  );
   const setToolSearchOpen = useEditorStore((s) => s.setToolSearchOpen);
 
   const pastCount = useHistoryStore((s) => s.past.length);
@@ -743,65 +740,42 @@ export function TopToolbar({
           </Tooltip>
         </div>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant={project.settings.showRulers ? "secondary" : "ghost"}
-              size="icon"
-              onClick={() =>
-                updateSettings({ showRulers: !project.settings.showRulers })
-              }
-              aria-label="Toggle rulers"
-              className="hidden sm:inline-flex"
-            >
-              <Ruler className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {project.settings.showRulers ? "Hide rulers" : "Show rulers"}
-          </TooltipContent>
-        </Tooltip>
           </>
         )}
       </div>
 
-      {/* Right: Tool Search, Shortcuts Help, Share, Export */}
       <div className="editor-account-actions flex min-w-0 flex-wrap items-center justify-end gap-1.5">
         {workspaceMode === "2d" && (
-          <>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={() => setToolSearchOpen(true)}
+                aria-label="Search commands (Ctrl/Cmd+K)"
+                className="flex h-8 shrink-0 items-center gap-2 rounded-lg bg-slate-100/75 px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+              >
+                <Search className="h-3.5 w-3.5 text-slate-400" />
+                <span className="hidden 2xl:inline">Commands</span>
+                <kbd className="hidden min-[1750px]:inline-block rounded bg-white px-1.5 py-0.5 font-mono text-2xs text-slate-500">
+                  Ctrl+K
+                </kbd>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Search commands & tools (Ctrl/Cmd+K)</TooltipContent>
+          </Tooltip>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={() => setToolSearchOpen(true)}
-              aria-label="Search commands (Ctrl/Cmd+K)"
-              className="flex h-8 shrink-0 items-center gap-2 rounded-lg bg-slate-100/75 px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-            >
-              <Search className="h-3.5 w-3.5 text-slate-400" />
-              <span className="hidden 2xl:inline">Commands</span>
-              <kbd className="hidden min-[1750px]:inline-block rounded bg-white px-1.5 py-0.5 font-mono text-2xs text-slate-500">
-                Ctrl+K
-              </kbd>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>Search commands & tools (Ctrl/Cmd+K)</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setShortcutsDialogOpen(true)}
-              aria-label="Keyboard shortcuts"
-            >
-              <HelpCircle className="h-4 w-4" />
+            <Button asChild variant="ghost" size="sm" className="px-2">
+              <Link href="/guides" target="_blank" rel="noopener noreferrer" prefetch={false}
+                aria-label="Guides and keyboard shortcuts (opens in a new tab)">
+                <BookOpen className="size-4" />
+                <span className="hidden sm:inline">Guides</span>
+              </Link>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Keyboard shortcuts (?)</TooltipContent>
+          <TooltipContent>Guides and keyboard shortcuts (?)</TooltipContent>
         </Tooltip>
-          </>
-        )}
 
         {isClient && (
           <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>

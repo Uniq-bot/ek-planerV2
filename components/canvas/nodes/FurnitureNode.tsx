@@ -14,8 +14,8 @@ export function FurnitureNode({ obj, scale, isSelected }: FurnitureNodeProps) {
   const d = obj.depth;
   const hw = w / 2;
   const hd = d / 2;
-  const stroke = isSelected ? "#2563EB" : "#334155";
-  const sw = (isSelected ? 1.8 : 1.2) / scale;
+  const stroke = isSelected ? "#2563EB" : "#526174";
+  const sw = (isSelected ? 1.8 : 1) / scale;
   const thinSw = 0.9 / scale;
   const radius = obj.shape === "rounded" ? Math.min(w, d) * 0.12 : 0;
 
@@ -270,16 +270,23 @@ export function FurnitureNode({ obj, scale, isSelected }: FurnitureNodeProps) {
         strokeWidth={sw}
         cornerRadius={radius}
       />
-      <Text
-        x={-hw}
-        y={-fontSize / 2}
-        width={w}
-        align="center"
-        text={obj.name}
-        fontSize={fontSize}
-        fill="#64748B"
-        listening={false}
-      />
+      {isSelected && w * scale >= 56 && d * scale >= 20 && (
+        <Text
+          x={-hw + 4 / scale}
+          y={-fontSize / 2}
+          width={w - 8 / scale}
+          align="center"
+          wrap="none"
+          ellipsis
+          text={obj.name}
+          fontSize={fontSize}
+          fill="#1E293B"
+          stroke="white"
+          strokeWidth={2 / scale}
+          fillAfterStrokeEnabled
+          listening={false}
+        />
+      )}
     </Group>
   );
 }

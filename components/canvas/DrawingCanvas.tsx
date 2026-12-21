@@ -5,6 +5,7 @@ import type Konva from "konva";
 import { Circle, Group, Layer, Line, Stage } from "react-konva";
 import { toast } from "sonner";
 import { LockKeyhole, Trash2, Undo2 } from "lucide-react";
+import { startsCanvasPan, trackCanvasPan } from "@/lib/interactions/mouseHandlers";
 import { actionDeleteReferenceImage } from "@/lib/interactions/editorActions";
 import {
   isRoomObject,
@@ -122,10 +123,6 @@ export function DrawingCanvas() {
   const stageRef = useRef<Konva.Stage | null>(null);
   const objectsLayerRef = useRef<Konva.Layer | null>(null);
 
-  const panDragRef = useRef<{
-    startScreen: Point2D;
-    startPan: Point2D;
-  } | null>(null);
   const marqueeStartRef = useRef<Point2D | null>(null);
   const initialFitDoneRef = useRef(false);
 
@@ -180,6 +177,36 @@ export function DrawingCanvas() {
   useEffect(() => {
     useEditorStore.getState().setStageRef(stageRef.current);
     return () => useEditorStore.getState().setStageRef(null);
+  }, []);
+
+  // Intercept pan gestures before Konva can start dragging an object or a handle.
+  useEffect(() => {
+    const container = stageRef.current?.container();
+    if (!container) return;
+    let cancel: (() => void) | undefined;
+    const onDown = (event: MouseEvent) => {
+      const editor = useEditorStore.getState();
+      if (!cancel && !startsCanvasPan(event, editor)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (cancel || marqueeStartRef.current) return;
+      editor.setIsPanning(true);
+      cancel = trackCanvasPan(event, editor.pan, editor.setPan, (rightClick) => {
+        cancel = undefined;
+        editor.setIsPanning(false);
+        if (rightClick) {
+          useEditorStore.setState({ electricalLinkSwitchId: null });
+          setDraft(null);
+          setStairPreview(null);
+          editor.setSnapVisuals([], null, []);
+        }
+      });
+    };
+    container.addEventListener("mousedown", onDown, true);
+    return () => {
+      container.removeEventListener("mousedown", onDown, true);
+      cancel?.();
+    };
   }, []);
 
   // Measure container dynamically via ResizeObserver
@@ -241,7 +268,7 @@ export function DrawingCanvas() {
 
   // Order objects cleanly by layer order, with rooms at bottom and selected items on top within a layer
   const visibleObjects = useMemo(() => {
-    return [...project.objects]
+    return project.objects
       .filter((obj) => {
         if ((obj.floorId ?? project.activeFloorId) !== project.activeFloorId) return false;
         if (!obj.visible) return false;
@@ -575,6 +602,14 @@ export function DrawingCanvas() {
   const linkCandidates = linking ? visibleObjects.filter((object) =>
     isSwitchableLight(object) && (!controllerByLight.has(object.id) || controllerByLight.get(object.id) === linkSwitchId)
   ) : [];
+  const visibleCircuits = useMemo(() => boardLinks.filter(({ board, point }) =>
+    selectedSet.has(board.id) && visibleIds.has(board.id) && visibleIds.has(point.id)
+  ), [boardLinks, selectedSet, visibleIds]);
+  const visibleLinks = useMemo(() => links.filter(({ control, light }) =>
+    (selectedSet.has(control.id) || selectedSet.has(light.id)) && visibleIds.has(control.id) && visibleIds.has(light.id)
+  ), [links, selectedSet, visibleIds]);
+  const hasAnnotations = linking || visibleCircuits.length > 0 || visibleLinks.length > 0 || stairOpenings.length > 0 ||
+    project.settings.showWallDimensions || project.settings.showRoomNames || project.settings.showRoomAreas;
   const orderedObjects = useMemo(() => [...visibleObjects].sort((a, b) => {
     if (a.type === "room" || b.type === "room") return 0;
     const order = (layerMap.get(a.layerId)?.order ?? 0) - (layerMap.get(b.layerId)?.order ?? 0);
@@ -593,6 +628,7 @@ export function DrawingCanvas() {
   const referenceObjects = useMemo(() => {
     if (!referenceFloor) return [];
     return project.objects.filter((obj) => {
+      if (!isWallObject(obj) && !isOpeningObject(obj) && obj.type !== "column" && obj.type !== "stairs") return false;
       if ((obj.floorId ?? project.activeFloorId) !== referenceFloor.id || !obj.visible) return false;
       const layer = layerMap.get(obj.layerId);
       return layer ? layer.visible : true;
@@ -639,24 +675,15 @@ export function DrawingCanvas() {
       readSlabFootprints()
     ), [freePlacement, project.objects, project.floors, project.activeFloorId, readSlabFootprints]);
 
-  const getPointerScreenAndWorld = (): {
-    screen: Point2D;
-    rawWorld: Point2D;
-  } | null => {
-    const stage = stageRef.current;
-    if (!stage) return null;
-    const pointer = stage.getPointerPosition();
-    if (!pointer) return null;
-    return {
-      screen: pointer,
-      rawWorld: screenToWorld(pointer, pan, zoom),
-    };
+  const getPointerWorld = () => {
+    const pointer = stageRef.current?.getPointerPosition();
+    return pointer ? screenToWorld(pointer, pan, zoom) : null;
   };
 
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
     const stage = stageRef.current;
-    if (!stage || objectDragPreview) return;
+    if (!stage || objectDragPreview || isPanning) return;
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
@@ -699,36 +726,9 @@ export function DrawingCanvas() {
   };
 
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    const coords = getPointerScreenAndWorld();
-    if (!coords) return;
-
-    // Middle mouse, Ctrl hold, Space hold, or Pan tool initiates canvas panning
-    const isMiddleClick = e.evt.button === 1;
-    const ctrlPanHeld = isCtrlPressed || (e.evt.ctrlKey && !e.evt.altKey);
-    if (
-      isMiddleClick ||
-      ctrlPanHeld ||
-      isSpacePressed ||
-      activeTool === "pan"
-    ) {
-      e.evt.preventDefault();
-      panDragRef.current = {
-        startScreen: coords.screen,
-        startPan: { ...pan },
-      };
-      useEditorStore.getState().setIsPanning(true);
-      return;
-    }
-
-    // Right click cancels active drawing chain
-    if (e.evt.button === 2) {
-      if (linking) useEditorStore.setState({ electricalLinkSwitchId: null });
-      setDraft(null);
-      useEditorStore.getState().setSnapVisuals([], null, []);
-      return;
-    }
-
     if (e.evt.button !== 0) return;
+    const rawWorld = getPointerWorld();
+    if (!rawWorld) return;
     if (linking) {
       let target: Konva.Node | null = e.target;
       while (target && !target.hasName("plan-object")) target = target.getParent();
@@ -748,10 +748,10 @@ export function DrawingCanvas() {
         if (!e.evt.shiftKey) {
           useEditorStore.getState().clearSelection();
         }
-        marqueeStartRef.current = coords.rawWorld;
+        marqueeStartRef.current = rawWorld;
         setMarquee({
-          x: coords.rawWorld.x,
-          y: coords.rawWorld.y,
+          x: rawWorld.x,
+          y: rawWorld.y,
           width: 0,
           height: 0,
         });
@@ -765,7 +765,7 @@ export function DrawingCanvas() {
       : activeTool === "window" ? selectedWindowStyleId : undefined);
     const openingWidthMm = getOpeningStampWidth(activeTool, openingStyle);
 
-    const { targetPt, snap, wallPoint } = drawingTarget(coords.rawWorld, e.evt.shiftKey, openingWidthMm);
+    const { targetPt, snap, wallPoint } = drawingTarget(rawWorld, e.evt.shiftKey, openingWidthMm);
 
     // Stamp placement (single click)
     if (toolDef.interaction === "stamp") {
@@ -800,6 +800,11 @@ export function DrawingCanvas() {
         );
       }
       if (newObj) {
+        if (isOpeningObject(newObj)) {
+          const editor = useEditorStore.getState();
+          if (newObj.type === "door") newObj.doorSwing = editor.openingPlacementSwing;
+          else if (!newObj.hostWallId) newObj.rotation = editor.openingPlacementRotationOffset;
+        }
         if (wallPoint) newObj.rotation = wallPoint.rotation;
         const floor = project.floors.find((entry) => entry.id === project.activeFloorId);
         let ceilingMm = floor?.defaultCeilingHeightMm ?? project.settings.defaultWallHeightMm;
@@ -1075,26 +1080,14 @@ export function DrawingCanvas() {
   };
 
   const handleMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    const coords = getPointerScreenAndWorld();
-    if (!coords) return;
-
-    useEditorStore.getState().setCursorWorldMm(coords.rawWorld);
-
-    // Handle active panning
-    if (panDragRef.current) {
-      const dx = coords.screen.x - panDragRef.current.startScreen.x;
-      const dy = coords.screen.y - panDragRef.current.startScreen.y;
-      useEditorStore.getState().setPan({
-        x: panDragRef.current.startPan.x + dx,
-        y: panDragRef.current.startPan.y + dy,
-      });
-      return;
-    }
+    const rawWorld = getPointerWorld();
+    if (!rawWorld) return;
+    useEditorStore.getState().setCursorWorldMm(rawWorld);
 
     // Handle marquee selection box
     if (marqueeStartRef.current) {
       const s = marqueeStartRef.current;
-      const cur = coords.rawWorld;
+      const cur = rawWorld;
       setMarquee({
         x: Math.min(s.x, cur.x),
         y: Math.min(s.y, cur.y),
@@ -1111,7 +1104,7 @@ export function DrawingCanvas() {
         : activeTool === "window" ? selectedWindowStyleId : undefined);
       const openingWidthMm = getOpeningStampWidth(activeTool, openingStyle);
 
-      const { targetPt, snap } = drawingTarget(coords.rawWorld, e.evt.shiftKey, openingWidthMm);
+      const { targetPt, snap } = drawingTarget(rawWorld, e.evt.shiftKey, openingWidthMm);
 
       useEditorStore
         .getState()
@@ -1165,11 +1158,7 @@ export function DrawingCanvas() {
   };
 
   const handleMouseUp = (event: Konva.KonvaEventObject<MouseEvent>) => {
-    if (panDragRef.current) {
-      panDragRef.current = null;
-      useEditorStore.getState().setIsPanning(false);
-    }
-
+    if (event.evt.button !== 0) return;
     if (marqueeStartRef.current && marquee) {
       const start = marqueeStartRef.current;
       marqueeStartRef.current = null;
@@ -1287,130 +1276,132 @@ export function DrawingCanvas() {
           setStairPreview(null);
         }}
       >
-        <Grid
-          visible={project.settings.showGrid}
-          gridSizeMm={project.settings.gridSizeMm}
-          zoom={zoom}
-          pan={pan}
-          viewportWidth={viewportSize.width}
-          viewportHeight={viewportSize.height}
-        />
+        {/* Share canvases across related overlays, keeping pointer updates off the object layer. */}
+        <Layer>
+          <Grid
+            visible={project.settings.showGrid}
+            gridSizeMm={project.settings.gridSizeMm}
+            zoom={zoom}
+            pan={pan}
+            viewportWidth={viewportSize.width}
+            viewportHeight={viewportSize.height}
+          />
 
-        <ReferenceImageLayer image={project.referenceImage} canMove={canSelectAndDrag && !isPanning} />
+          <ReferenceImageLayer image={project.referenceImage} canMove={canSelectAndDrag && !isPanning} />
+          <Group listening={false}>
+            <AutoLoopsFloorLayer
+              loops={autoWallLoopFloors ? wallTopology.loops : []}
+              rooms={visibleRooms}
+              roomsLayerVisible={layerMap.get("room-labels")?.visible ?? true}
+            />
 
-        <AutoLoopsFloorLayer
-          loops={autoWallLoopFloors ? wallTopology.loops : []}
-          rooms={visibleRooms}
-          roomsLayerVisible={layerMap.get("room-labels")?.visible ?? true}
-        />
-
-        {referenceFloor && referenceObjects.length > 0 && (
-          <Layer listening={false}>
-            <Group opacity={0.24} listening={false}>
-              {referenceObjects.map((obj) => (
-                <PlanObjectNode
-                  key={`reference-${obj.id}`}
-                  obj={obj}
-                  scale={effectiveScale}
-                  settings={project.settings}
-                  isSelected={false}
-                  isLayerLocked
-                  canSelectAndDrag={false}
-                  wallRenderGeometry={
-                    isWallObject(obj)
-                      ? referenceWallTopology.renderByWallId.get(obj.id)
-                      : undefined
-                  }
-                />
-              ))}
-            </Group>
-          </Layer>
-        )}
-
-        <Layer listening={false}>
-          {boardLinks.filter(({ board, point }) => selectedSet.has(board.id) &&
-            visibleIds.has(board.id) && visibleIds.has(point.id)).map(({ board, point }) => {
-            const start = drawnObjectsById.get(board.id) ?? board;
-            const end = drawnObjectsById.get(point.id) ?? point;
-            return <Line key={`circuit-${point.id}`} points={[start.x, start.y, end.x, end.y]}
-              stroke="#7c3aed" lineCap="round" strokeWidth={2 / effectiveScale}
-              dash={[1 / effectiveScale, 5 / effectiveScale]} />;
-          })}
-          {links.filter(({ control, light }) => visibleIds.has(control.id) && visibleIds.has(light.id)).map(({ control, light }) => (
-            <Line key={light.id} points={[control.x, control.y, light.x, light.y]}
-              stroke={selectedSet.has(control.id) ? "#2563eb" : "#6366a8"}
-              opacity={selectedSet.has(control.id) ? 0.9 : 0.55}
-              strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} />
-          ))}
+            {referenceFloor && referenceObjects.length > 0 && (
+                <Group opacity={0.16}>
+                  {referenceObjects.map((obj) => (
+                    <PlanObjectNode
+                      key={`reference-${obj.id}`}
+                      obj={obj}
+                      scale={effectiveScale}
+                      settings={project.settings}
+                      isSelected={false}
+                      isLayerLocked
+                      canSelectAndDrag={false}
+                      wallRenderGeometry={
+                        isWallObject(obj)
+                          ? referenceWallTopology.renderByWallId.get(obj.id)
+                          : undefined
+                      }
+                    />
+                  ))}
+                </Group>
+            )}
+          </Group>
         </Layer>
 
         {objectsLayer}
 
-        {linking && <Layer listening={false}>
-          {linkCandidates.map((light) => <Circle key={light.id} x={light.x} y={light.y} radius={13 / effectiveScale}
-            stroke="#2563eb" strokeWidth={1.5 / effectiveScale} />)}
-        </Layer>}
-
-        <WallLoopsAndDimsLayer
-          walls={drawnWalls}
-          rooms={drawnRooms}
-          wallRenderMap={wallTopology.renderByWallId}
-          loops={wallTopology.loops}
-          selectedIds={selectedIds}
-          settings={project.settings}
-          scale={effectiveScale}
-          roomsLayerVisible={layerMap.get("room-labels")?.visible ?? true}
-          dimensionsLayerVisible={layerMap.get("dimensions")?.visible ?? true}
-        />
-
-        {(project.settings.showRoomNames || project.settings.showRoomAreas) && (
+        {hasAnnotations && (
           <Layer listening={false}>
-            {drawnRooms.map((room) => (
-              <RoomLabel key={room.id} obj={roomOutlines.has(room.id) ? { ...room, polygonPoints: roomOutlines.get(room.id) } : room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
-                showName={project.settings.showRoomNames === true} showAreaLabel={project.settings.showRoomAreas === true} />
+            {visibleCircuits.map(({ board, point }) => {
+              const start = drawnObjectsById.get(board.id) ?? board;
+              const end = drawnObjectsById.get(point.id) ?? point;
+              return <Line key={`circuit-${point.id}`} points={[start.x, start.y, end.x, end.y]}
+                stroke="#7c3aed" lineCap="round" strokeWidth={2 / effectiveScale}
+                dash={[1 / effectiveScale, 5 / effectiveScale]} />;
+            })}
+            {visibleLinks.map(({ control, light }) => (
+              <Line key={light.id} points={[control.x, control.y, light.x, light.y]}
+                stroke={selectedSet.has(control.id) ? "#2563eb" : "#6366a8"}
+                opacity={selectedSet.has(control.id) ? 0.9 : 0.55}
+                strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} />
             ))}
+            {linking && linkCandidates.map((light) => (
+              <Circle key={light.id} x={light.x} y={light.y} radius={13 / effectiveScale}
+                stroke="#2563eb" strokeWidth={1.5 / effectiveScale} />
+            ))}
+            <WallLoopsAndDimsLayer
+              walls={drawnWalls}
+              rooms={drawnRooms}
+              wallRenderMap={wallTopology.renderByWallId}
+              loops={wallTopology.loops}
+              selectedIds={selectedIds}
+              settings={project.settings}
+              scale={effectiveScale}
+              roomsLayerVisible={layerMap.get("room-labels")?.visible ?? true}
+              dimensionsLayerVisible={layerMap.get("dimensions")?.visible ?? true}
+            />
+
+            {(project.settings.showRoomNames || project.settings.showRoomAreas) && (
+              drawnRooms.map((room) => (
+                  <RoomLabel key={room.id} obj={roomOutlines.has(room.id) ? { ...room, polygonPoints: roomOutlines.get(room.id) } : room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
+                    showName={project.settings.showRoomNames === true} showAreaLabel={project.settings.showRoomAreas === true} />
+              ))
+            )}
+
+            <StairOpeningsLayer openings={stairOpenings} scale={effectiveScale} />
           </Layer>
         )}
 
-        <StairOpeningsLayer openings={stairOpenings} scale={effectiveScale} />
+        <Layer>
+          <Group listening={false}>
+            <SnapGuides plotCorners={plotCorners} />
 
-        <SnapGuides plotCorners={plotCorners} />
-
-        {mergePreviewEnds && wallMergePreview && (
-          <Layer listening={false}>
-            <Line points={[mergePreviewEnds.start.x, mergePreviewEnds.start.y, mergePreviewEnds.end.x, mergePreviewEnds.end.y]}
-              stroke="#10B981" opacity={0.55} strokeWidth={wallMergePreview.depth} />
-            <Line points={[mergePreviewEnds.start.x, mergePreviewEnds.start.y, mergePreviewEnds.end.x, mergePreviewEnds.end.y]}
-              stroke="#047857" strokeWidth={2 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} />
-          </Layer>
-        )}
-        <DrawingPreviewLayer
-          floorBoundaries={wallTopology.loops}
-          draft={activeDraft}
-          zoom={zoom}
-          settings={project.settings}
-          furniturePreview={furniturePreview}
-          stairPreview={stairPreview}
-        />
-
-        <SelectionLayer
-          objectsLayerRef={objectsLayerRef}
-          selectedObjects={selectedObjects}
-          allObjects={visibleObjects}
-          settings={project.settings}
-          zoom={zoom}
-          isSelectTool={
-            activeTool === "select" && !tempPanActive && !movePreviewPatches
-          }
-          marquee={activeMarquee}
-          previewCurve={setCurvePreview}
-          previewWallCorner={setCornerPreview}
-          displayedWall={drawnWalls.find((wall) => wall.id === singleSelection?.id)}
-          validateFloorCurve={validateFloorCurve}
-        />
-        {canSelectAndDrag && roomTarget && !movePreviewPatches && (
-          <RoomResizeHandles target={roomTarget} scale={effectiveScale} />
-        )}
+            {mergePreviewEnds && wallMergePreview && (
+              <>
+                <Line points={[mergePreviewEnds.start.x, mergePreviewEnds.start.y, mergePreviewEnds.end.x, mergePreviewEnds.end.y]}
+                  stroke="#10B981" opacity={0.55} strokeWidth={wallMergePreview.depth} />
+                <Line points={[mergePreviewEnds.start.x, mergePreviewEnds.start.y, mergePreviewEnds.end.x, mergePreviewEnds.end.y]}
+                  stroke="#047857" strokeWidth={2 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} />
+              </>
+            )}
+            <DrawingPreviewLayer
+              floorBoundaries={wallTopology.loops}
+              draft={activeDraft}
+              zoom={zoom}
+              settings={project.settings}
+              furniturePreview={furniturePreview}
+              stairPreview={stairPreview}
+            />
+          </Group>
+          <SelectionLayer
+            objectsLayerRef={objectsLayerRef}
+            selectedObjects={selectedObjects}
+            allObjects={visibleObjects}
+            settings={project.settings}
+            zoom={zoom}
+            isSelectTool={
+              activeTool === "select" && !tempPanActive && !movePreviewPatches
+            }
+            marquee={activeMarquee}
+            previewCurve={setCurvePreview}
+            previewWallCorner={setCornerPreview}
+            displayedWall={drawnWalls.find((wall) => wall.id === singleSelection?.id)}
+            validateFloorCurve={validateFloorCurve}
+          />
+          {canSelectAndDrag && roomTarget && !movePreviewPatches && (
+            <RoomResizeHandles target={roomTarget} scale={effectiveScale} />
+          )}
+        </Layer>
       </Stage>
 
       {linking && <div role="status" className="absolute left-1/2 top-3 z-20 flex max-w-[90%] -translate-x-1/2 items-center gap-3 rounded-md border border-blue-200 bg-white px-3 py-2 text-xs text-blue-950 shadow-sm">
@@ -1423,7 +1414,7 @@ export function DrawingCanvas() {
           <Trash2 size={14} /> Delete reference image
         </button>
       )}
-      {project.settings.showRulers && !activeDraft && activeTool !== "plot" && <CanvasScaleBar zoom={zoom} unit={project.settings.unit} />}
+      {project.settings.showRulers && !activeDraft && activeTool === "select" && !selectedIds.length && !selectedRegion && <CanvasScaleBar zoom={zoom} unit={project.settings.unit} />}
       <CanvasGuidance key={`${project.id}:${project.activeFloorId}`}
         empty={hydrated && visibleObjects.length === 0 && !project.referenceImage?.visible}
         drawing={Boolean(activeDraft) || activeTool === "plot"}
