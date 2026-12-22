@@ -958,6 +958,7 @@ export function PropertiesPanel() {
                     const pose = computeOpeningWorldPose(host, obj.offsetFromWallCenter, style.widthMm);
                     patch.x = pose.x;
                     patch.y = pose.y;
+                    patch.rotation = pose.rotation;
                     patch.offsetFromWallCenter = pose.clampedOffset;
                     patch.depth = host.depth;
                   }
@@ -992,6 +993,7 @@ export function PropertiesPanel() {
                       width,
                       x: pose.x,
                       y: pose.y,
+                      rotation: pose.rotation,
                       offsetFromWallCenter: pose.clampedOffset,
                     });
                     return;

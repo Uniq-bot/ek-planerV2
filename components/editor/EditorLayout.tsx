@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import dynamic from "next/dynamic";
 import { Ruler } from "lucide-react";
 
@@ -110,6 +111,32 @@ function EditorWorkspace() {
     initializeFromStorage();
     initializePreferences();
   }, [initializeFromStorage, initializePreferences]);
+
+  const notice = useProjectStore(s => s.notice);
+  useEffect(() => {
+    if (notice) toast.warning(notice, { duration: 10000 });
+  }, [notice]);
+
+  useEffect(() => {
+    const flush = () => {
+      const state = useProjectStore.getState();
+      if (state.saveStatus === "unsaved") state.saveNow();
+    };
+    const onHide = () => { if (document.hidden) flush(); };
+    const onLeave = (event: BeforeUnloadEvent) => {
+      flush();
+      if (useProjectStore.getState().saveStatus === "error") {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener("beforeunload", onLeave);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("beforeunload", onLeave);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, []);
 
   useEditorShortcuts(workspaceMode === "2d" && !(compact && mobilePanel));
 

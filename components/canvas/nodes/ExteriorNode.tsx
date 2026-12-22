@@ -5,11 +5,12 @@ import { Group, Line, Text } from "react-konva";
 import type { RoofObject, TerraceObject } from "@/types/objects";
 import { exteriorLocalOutline, roofLocalCutout, terraceHasRailing } from "@/lib/geometry/exterior";
 import { polygonAreaMm2 } from "@/lib/geometry/math";
-import { formatArea } from "@/lib/measurements/units";
+import { formatPlotArea } from "@/lib/measurements/referenceScale";
 import { useProjectStore } from "@/store/projectStore";
 import { getFloorTextureById } from "@/lib/floorTextures/catalog";
 
 export function ExteriorNode({ obj, scale, isSelected }: { obj: RoofObject | TerraceObject; scale: number; isSelected: boolean }) {
+  const unit = useProjectStore(s => s.project.settings.unit);
   const floorElevation = useProjectStore((s) => s.project.floors.find((f) => f.id === (obj.floorId ?? s.project.activeFloorId))?.elevationMm ?? 0);
   const points = exteriorLocalOutline(obj);
   const texture = getFloorTextureById(obj.type === "terrace" ? obj.floorTextureId : undefined);
@@ -42,7 +43,7 @@ export function ExteriorNode({ obj, scale, isSelected }: { obj: RoofObject | Ter
       </Group>;
     })}
     {isSelected && obj.width * scale >= 70 && obj.depth * scale >= 20 && <Text x={-obj.width / 2} y={-7 / scale} width={obj.width} align="center"
-      text={`${obj.name} · ${formatArea(polygonAreaMm2(points))}`} wrap="none" ellipsis
+      text={`${obj.name} · ${formatPlotArea(polygonAreaMm2(points), unit)}`} wrap="none" ellipsis
       fontSize={11 / scale} fontStyle="600" fill="#1d4ed8" listening={false} />}
   </Group>;
 }

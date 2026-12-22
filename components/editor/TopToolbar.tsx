@@ -38,6 +38,7 @@ import { createInitialPlannerProject } from "@/lib/storage/initialProject";
 import { useAccount } from "@/components/auth/AccountProvider";
 import { AccountControls } from "@/components/auth/AccountControls";
 import { SharePlanDialog, SharedPlansDialog } from "./PlanShareDialogs";
+import { MyProjectsDialog } from "./MyProjectsDialog";
 import { HouseBuilderDialog } from "./HouseBuilderDialog";
 import { exportStageAsPng } from "@/lib/export/exportPng";
 import { useEditorStore } from "@/store/editorStore";
@@ -149,7 +150,7 @@ export function TopToolbar({
   const saveStatus = useProjectStore((s) => s.saveStatus);
   const renameProject = useProjectStore((s) => s.renameProject);
   const newBlankProject = useProjectStore((s) => s.newBlankProject);
-  const setProject = useProjectStore((s) => s.setProject);
+  const [library, setLibrary] = useState<"list" | "copy" | null>(null);
   const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
   const addFloor = useProjectStore((s) => s.addFloor);
   const patchFloor = useProjectStore((s) => s.patchFloor);
@@ -260,27 +261,23 @@ export function TopToolbar({
     if (label) toast.message(`Redo: ${label}`);
   };
 
-  const handleNewBlank = () => {
+  const switched = (ok: boolean) => {
+    if (!ok) {
+      toast.error("Could not switch projects. Check storage space and save your edits first.");
+      return;
+    }
+    setLibrary(null);
     clearHistory();
-    newBlankProject("Untitled Floor Plan");
-    useEditorStore.getState().setActiveTool("select");
-    useEditorStore.getState().clearSelection();
-    useEditorStore.getState().fitToScreen();
-    toast.success("Created new blank project");
-  };
-
-  const openEditablePlan = (next: ProjectData) => {
-    clearHistory();
-    setProject(next);
-    const saved = useProjectStore.getState().saveNow();
     const editor=useEditorStore.getState();
     editor.setWorkspaceMode("2d");
     editor.setActiveTool("select");
     editor.clearSelection();
     setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
-    if (saved) toast.success(`Opened ${next.name}`);
-    else toast.warning(`Opened ${next.name}, but browser storage could not save it.`);
+    toast.success(`Opened ${useProjectStore.getState().project.name}`);
   };
+
+  const handleNewBlank = () => switched(newBlankProject());
+  const openEditablePlan = (next: ProjectData) => switched(useProjectStore.getState().openCopy(next));
 
   const chooseJsonImport = () => {
     if (account) {
@@ -351,11 +348,7 @@ export function TopToolbar({
         return;
       }
       if (!await checkFileAccess()) return;
-      clearHistory();
-      setProject(result.data as ProjectData, true);
-      useEditorStore.getState().clearSelection();
-      setTimeout(() => useEditorStore.getState().fitToScreen(), 50);
-      toast.success(`Imported "${result.data.name}"`);
+      openEditablePlan(result.data as ProjectData);
     } catch {
       toast.error("Could not read JSON file");
     }
@@ -404,6 +397,8 @@ export function TopToolbar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
+            <DropdownMenuItem onClick={() => setLibrary("list")}><FolderOpen size={14}/>My Projects</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setLibrary("copy")}><FilePlus2 size={14}/>Save As...</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setHouseOpen(true)}>
               <House className="h-3.5 w-3.5" />
               Build a House...
@@ -1023,6 +1018,7 @@ export function TopToolbar({
         onLoad={(next) => { setSharedPlansOpen(false); openEditablePlan(next); }}
       />}
 
+      {library && <MyProjectsDialog saveAs={library === "copy"} close={() => setLibrary(null)} switched={switched} />}
       <HouseBuilderDialog open={houseOpen} onOpenChange={setHouseOpen} currentProject={project} onLoad={openEditablePlan} />
 
       <Dialog open={Boolean(templateOpen)} onOpenChange={(open) => { if (!open) setTemplateOpen(null); }}>
@@ -1030,8 +1026,7 @@ export function TopToolbar({
           <DialogHeader>
             <DialogTitle>Open {templateOpen === "courtyard" ? CURVE_COURTYARD_HOUSE_NAME : NAVY_BALCONY_STARTER_NAME}?</DialogTitle>
             <DialogDescription>
-              Opening this editable starter replaces the current plan saved in this browser.
-              {" "}{isArchitect ? "Download a backup first if you want to keep it." : "This cannot be undone."}
+              This starter will open as a separate project. Your current plan stays in My Projects.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap justify-end gap-2">
@@ -1040,7 +1035,7 @@ export function TopToolbar({
             <Button onClick={() => {
               openEditablePlan(templateOpen === "courtyard" ? createCurveCourtyardHouse() : createInitialPlannerProject());
               setTemplateOpen(null);
-            }}>Replace with starter</Button>
+            }}>Open as new project</Button>
           </div>
         </DialogContent>
       </Dialog>

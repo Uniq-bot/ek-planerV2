@@ -10,6 +10,7 @@ import type { Layer, ProjectFloor } from "@/types/project";
 import { isStructureObject, isWallObject } from "@/types/objects";
 import { deriveSceneModel } from "@/lib/3d/sceneModel";
 import { rectanglePolygon, isPolygonContained, polygonsOverlap } from "@/lib/geometry/floorOpening";
+import { getWallArcPoints } from "@/lib/geometry/wallArc";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
 import { syncStaircaseOpenings } from "./stairOpenings";
 import {
@@ -118,7 +119,9 @@ export function getFloorSlabFootprints(
     const direct = result.get(floorId) ?? [];
     if (direct.length) return direct;
     const sourceId = floorById.get(floorId)?.slabSourceFloorId;
-    return sourceId ? resolve(sourceId, visited) : [];
+    return sourceId ? resolve(sourceId, visited).map(slab => ({
+      ...slab, insetMm: floorById.get(floorId)!.slabInsetMm,
+    })) : [];
   };
 
   for (const floor of floors) result.set(floor.id, resolve(floor.id));
@@ -156,6 +159,8 @@ function alignmentCandidates(
 
   return walls.flatMap((wall) => {
     if (!wall.visible || (wall.floorId ?? sourceFloorId) !== sourceFloorId) return [];
+    // A curved wall has no straight face parallel to its chord.
+    if (wall.arcSagittaMm && getWallArcPoints(wall).length > 2) return [];
     // Use the closest wall-relative quarter turn to the requested plan heading.
     const turns = Math.round(((settings.rotationDeg ?? wall.rotation) - wall.rotation) / 90);
     const rotation = normalizedDegrees(wall.rotation + turns * 90);
@@ -167,7 +172,8 @@ function alignmentCandidates(
     const normal = { x: -tangent.y, y: tangent.x };
     const relative = { x: point.x - wall.x, y: point.y - wall.y };
     const along = relative.x * tangent.x + relative.y * tangent.y;
-    const clampedAlong = Math.max(-wall.width / 2 + alongRadius, Math.min(wall.width / 2 - alongRadius, along));
+    const limit = wall.width / 2 - alongRadius - clearance;
+    const clampedAlong = Math.max(-limit, Math.min(limit, along));
     const endMiss = Math.abs(along - clampedAlong);
     if (endMiss > snapDistance) return [];
     const signedSide = relative.x * normal.x + relative.y * normal.y;
@@ -202,8 +208,19 @@ function isBlocker(object: PlanObject): object is WallObject | StructureObject {
   return isWallObject(object) || (isStructureObject(object) && ["beam", "column", "stairs"].includes(object.type));
 }
 
-function blockerPolygon(object: WallObject | StructureObject): Point2D[] {
-  return rectanglePolygon(object.x, object.y, object.width, object.depth, object.rotation);
+function intersectsBlocker(points: Point2D[], object: WallObject | StructureObject) {
+  if (isWallObject(object) && object.arcSagittaMm) {
+    const path = getWallArcPoints(object);
+    return path.slice(1).some((b, index) => {
+      const a = path[index];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      return polygonsOverlap(points, rectanglePolygon(
+        (a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(dx, dy),
+        object.depth, Math.atan2(dy, dx) * 180 / Math.PI
+      ));
+    });
+  }
+  return polygonsOverlap(points, rectanglePolygon(object.x, object.y, object.width, object.depth, object.rotation));
 }
 
 /** Resolves wall alignment and opening checks without mutating project state. */
@@ -301,7 +318,7 @@ export function resolveStairPlacement(
   const sourceCollision = objects.some((object) => {
     if (!isBlocker(object) || !object.visible || floorIdOf(object, activeFloorId) !== sourceFloorId) return false;
     if (selectedSnap?.snap.wallId === object.id) return false;
-    return polygonsOverlap(footprint, blockerPolygon(object));
+    return intersectsBlocker(footprint, object);
   });
   if (sourceCollision) {
     valid = false;
@@ -311,7 +328,18 @@ export function resolveStairPlacement(
   if (openingFloor && settings.openingAuto !== false) {
     const openingCollision = objects.some((object) => {
       if (!isBlocker(object) || !object.visible || floorIdOf(object, activeFloorId) !== openingFloor.id) return false;
-      return polygonsOverlap(openingFootprint, blockerPolygon(object));
+      // A matching flight continuing upward from the landing shares the
+      // stairwell. Offset, rotated or unrelated stairs still need checking.
+      if (object.type === "stairs" && destination && sourceFloor &&
+          destination.elevationMm > sourceFloor.elevationMm &&
+          object.fromFloorId === destination.id &&
+          floors.some(f => f.id === object.toFloorId && f.elevationMm > destination.elevationMm) &&
+          object.stairShape === stairShape && object.stairShape === "u-shaped" &&
+          object.width === dimensions.width && object.depth === dimensions.depth &&
+          Math.hypot(object.x - x, object.y - y) < 0.01 &&
+          normalizedDegrees(object.rotation) === normalizedDegrees(rotation) &&
+          !openingOffsetX && !openingOffsetY && !settings.openingRotationDeg) return false;
+      return intersectsBlocker(openingFootprint, object);
     });
     if (openingCollision) warnings.push("Opening clearance overlaps a wall, beam, column, or another stair on the destination floor.");
   }

@@ -310,6 +310,9 @@ function boundedJoinPoint(v: Point2D, current: Incident, next: Incident, degree:
   // A single replacement point pinches the entire wall like a triangle.
   // Keep independent full-width strips and hide the lines inside their union.
   if (Math.abs(det) < 0.001 && current.dx * next.dx + current.dy * next.dy < 0) {
+    // A change of gauge is a step. Sharing an averaged vertex would taper
+    // both wall faces over their entire lengths.
+    if (Math.abs(current.halfThick - next.halfThick) > 0.001) return null;
     return { x: v.x + (p1.x + p2.x) / 2, y: v.y + (p1.y + p2.y) / 2 };
   }
   return null;
@@ -761,6 +764,7 @@ function extractClosedLoopsFromSegments(
     if (signedArea <= 5000) continue;
 
     const innerPolygon: Point2D[] = [];
+    const faceStarts: Point2D[] = [];
     const wallInteriorSides: DetectedWallLoop["wallInteriorSides"] = [];
 
     let minX = Infinity;
@@ -768,14 +772,27 @@ function extractClosedLoopsFromSegments(
     let minY = Infinity;
     let maxY = -Infinity;
 
-    for (const edge of cycle) {
+    for (const [index, edge] of cycle.entries()) {
       const join = subGeomMap.get(edge.seg.subId)!;
       const isFwd = edge.key.endsWith(":fwd");
       const p1 = isFwd ? join.polyPoints[3] : join.polyPoints[1];
       const p2 = isFwd ? join.polyPoints[2] : join.polyPoints[0];
       const side = isFwd ? "right" : "left";
 
+      faceStarts.push(p1);
       innerPolygon.push(p1);
+      const next = cycle[(index + 1) % cycle.length];
+      if (edge.seg.depth !== next.seg.depth) {
+        const nextJoin = subGeomMap.get(next.seg.subId)!;
+        const nextStart = nextJoin.polyPoints[next.key.endsWith(":fwd") ? 3 : 1];
+        const axis = clusters[edge.to].point;
+        const a = clusters[edge.from].point, b = clusters[next.to].point;
+        const cross = (axis.x - a.x) * (b.y - axis.y) - (axis.y - a.y) * (b.x - axis.x);
+        if (distanceBetween(p2, nextStart) > 0.001 &&
+            Math.abs(cross) < 0.001 * distanceBetween(a, axis) * distanceBetween(axis, b)) {
+          innerPolygon.push(p2);
+        }
+      }
       minX = Math.min(minX, p1.x);
       maxX = Math.max(maxX, p1.x);
       minY = Math.min(minY, p1.y);
@@ -802,7 +819,7 @@ function extractClosedLoopsFromSegments(
     const compactId = `loop-${[...logicalSubs].sort().join("|")}`;
     const isArcPart = (seg: SubWallSegment) => /#\d+:\d+$/.test(seg.subId);
     const chordPolygon = cycle.some(({ seg }) => isArcPart(seg))
-      ? innerPolygon.filter((_, index) => {
+      ? faceStarts.filter((_, index) => {
           const seg = cycle[index].seg;
           return !isArcPart(seg) || cycle[(index + cycle.length - 1) % cycle.length].seg.parentWall.id !== seg.parentWall.id;
         })

@@ -11,11 +11,11 @@ import { formatWallDimension, uprightDimensionAngle } from "@/lib/measurements/w
 export function PlotNode({ plot, scale, unit, selected }: {
   plot: PlotObject; scale: number; unit: MeasurementUnit; selected: boolean;
 }) {
-  const { points, sides, areaMm2 } = plotMeasurements(plot);
+  const { points, sides, areaMm2, perimeterMm } = plotMeasurements(plot);
   const coords = points.flatMap(p => [p.x, p.y]);
   const color = selected ? "#1d4ed8" : "#0f766e";
   const outward = Math.sign(signedPolygonArea(points));
-  const area = formatPlotArea(areaMm2, unit);
+  const area = `${formatPlotArea(areaMm2, unit)}\nP ${formatWallDimension(perimeterMm, unit)}`;
   return <Group>
     {/* Only the boundary catches clicks, so rooms and furniture inside remain accessible. */}
     <Line points={coords} closed fill={selected ? "#2563eb12" : "#0d948809"} listening={false} />
@@ -41,7 +41,7 @@ export function PlotNode({ plot, scale, unit, selected }: {
     })}
     {selected && plot.width * scale > 100 && plot.depth * scale > 42 &&
       pointInPolygon({ x: 0, y: 0 }, points) &&
-      <Text width={160 / scale} offsetX={80 / scale} offsetY={6 / scale} rotation={-plot.rotation}
+      <Text width={160 / scale} offsetX={80 / scale} offsetY={15 / scale} lineHeight={1.25} rotation={-plot.rotation}
         fontSize={12 / scale} fontStyle="600" text={area} align="center" fill={color}
         stroke="white" strokeWidth={4 / scale} fillAfterStrokeEnabled listening={false} />}
   </Group>;

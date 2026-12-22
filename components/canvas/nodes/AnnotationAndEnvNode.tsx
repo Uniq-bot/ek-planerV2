@@ -17,7 +17,7 @@ import {
   polylineLengthMm,
 } from "@/lib/geometry/math";
 import { formatWallDimension } from "@/lib/measurements/wallDimensions";
-import { formatArea, formatLength } from "@/lib/measurements/units";
+import { formatPlotArea } from "@/lib/measurements/referenceScale";
 import { getFloorTextureById } from "@/lib/floorTextures/catalog";
 
 export function RoomNode({
@@ -96,8 +96,8 @@ export function RoomNode({
 
 /** Labels live above furniture so a bed or rug cannot obscure the room name. */
 export const RoomLabel = memo(function RoomLabel({
-  obj, scale, isSelected, showName, showAreaLabel,
-}: { obj: RoomObject; scale: number; isSelected: boolean; showName: boolean; showAreaLabel: boolean }) {
+  obj, scale, isSelected, showName, showAreaLabel, unit,
+}: { obj: RoomObject; unit: MeasurementUnit; scale: number; isSelected: boolean; showName: boolean; showAreaLabel: boolean }) {
   const widthPx = obj.width * scale;
   const depthPx = obj.depth * scale;
   if (!isSelected && (widthPx < 64 || depthPx < 30)) return null;
@@ -112,7 +112,7 @@ export const RoomLabel = memo(function RoomLabel({
         fontSize={12 / scale} fontStyle="600" fill={isSelected ? "#1D4ED8" : "#1E293B"}
         stroke="#FFFFFF" strokeWidth={3 / scale} fillAfterStrokeEnabled />}
       {showArea && <Text x={-labelWidth / 2} y={(showName ? 4 : -5) / scale} width={labelWidth}
-        text={formatArea(area)} align="center" wrap="none"
+        text={formatPlotArea(area, unit)} align="center" wrap="none"
         fontSize={10 / scale} fill="#475569"
         stroke="#FFFFFF" strokeWidth={3 / scale} fillAfterStrokeEnabled />}
     </Group>
@@ -227,9 +227,10 @@ export function MeasurementNode({
   const flatPoints = obj.points.flatMap((p) => [p.x, p.y]);
   const isArea = obj.type === "area-measurement";
   const labelText = isArea
-    ? formatArea(polygonAreaMm2(obj.points))
-    : formatLength(polylineLengthMm(obj.points, false), unit);
+    ? `${formatPlotArea(polygonAreaMm2(obj.points), unit)} · P ${formatWallDimension(polylineLengthMm(obj.points, true), unit)}`
+    : formatWallDimension(polylineLengthMm(obj.points, false), unit);
 
+  const badgeWidth = fontSize * (labelText.length * 0.65 + 1);
   return (
     <Group>
       <Line
@@ -254,9 +255,9 @@ export function MeasurementNode({
         />
       ))}
       <Rect
-        x={-fontSize * 2.3}
+        x={-badgeWidth / 2}
         y={-fontSize * 0.7}
-        width={fontSize * 4.6}
+        width={badgeWidth}
         height={fontSize * 1.4}
         fill="#FFFFFF"
         opacity={0.92}
@@ -265,9 +266,9 @@ export function MeasurementNode({
         strokeWidth={0.8 / scale}
       />
       <Text
-        x={-fontSize * 2.3}
+        x={-badgeWidth / 2}
         y={-fontSize * 0.45}
-        width={fontSize * 4.6}
+        width={badgeWidth}
         align="center"
         text={labelText}
         fontSize={fontSize}

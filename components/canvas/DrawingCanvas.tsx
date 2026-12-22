@@ -48,6 +48,9 @@ import {
   createWallFromEndpoints,
 } from "@/lib/geometry/objectFactory";
 import { getWallEndpoints } from "@/lib/geometry/wall";
+import { LiveLengths } from "./LiveLengths";
+import { attachWallDimension, draftEnd } from "@/lib/measurements/liveDimensions";
+import { findReferencedMeasurementUpdates } from "@/lib/history/historyManager";
 import { unitToMm } from "@/lib/measurements/units";
 import { fitFloorToWalls, floorBoxPoints, resolveFloorRegionParent } from "@/lib/geometry/floorFit";
 import { isSimplePolygon, pointInPolygon } from "@/lib/geometry/floorOpening";
@@ -105,10 +108,11 @@ function getInheritedSlabFootprints(
   floors: ProjectFloor[],
   slabsByFloor: Map<string, Array<{ points: Point2D[]; insetMm: number }>>
 ): FloorLoopFootprint[] {
-  const sourceFloorId = floors.find((floor) => floor.id === floorId)?.slabSourceFloorId;
+  const target = floors.find((floor) => floor.id === floorId);
+  const sourceFloorId = target?.slabSourceFloorId;
   if (!sourceFloorId) return [];
   return (slabsByFloor.get(sourceFloorId) ?? []).map((slab, index) => {
-    const inset = slab.insetMm > 0 ? insetPolygon(slab.points, slab.insetMm) : slab.points;
+    const inset = target.slabInsetMm > 0 ? insetPolygon(slab.points, target.slabInsetMm) : slab.points;
     return {
       id: `${sourceFloorId}:inherited:${index}`,
       points: inset.length >= 3 && inset.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
@@ -172,6 +176,23 @@ export function DrawingCanvas() {
     () => createSlabFootprintReader(project.objects, project.floors, project.activeFloorId),
     [project.objects, project.floors, project.activeFloorId]
   );
+
+  // A chain is local to one plan, floor and undo position.
+  useEffect(() => {
+    const unsubscribe = useProjectStore.subscribe((state, previous) => {
+      if (state.project.id !== previous.project.id || state.project.activeFloorId !== previous.project.activeFloorId) {
+        setDraft(null);
+        setStairPreview(null);
+      }
+    });
+    const stopHistory = useHistoryStore.subscribe((state, previous) => {
+      if (state.past.length < previous.past.length ||
+          (previous.future.length > 0 && state.past.at(-1) === previous.future[0])) {
+        setDraft(current => current?.tool === "wall" ? null : current);
+      }
+    });
+    return () => { unsubscribe(); stopHistory(); };
+  }, []);
 
   // Sync Stage instance into store for PNG export
   useEffect(() => {
@@ -311,6 +332,12 @@ export function DrawingCanvas() {
     }
     if (activeCurvePreview) map.set(activeCurvePreview.id, activeCurvePreview);
     if (plotPreview?.source === selectedPlot) map.set(selectedPlot.id, plotPreview.next);
+    if (map.size) {
+      for (const update of findReferencedMeasurementUpdates(map, visibleObjects)) {
+        const original = visibleObjects.find(obj => obj.id === update.id);
+        if (original) map.set(update.id, { ...original, ...update.after } as PlanObject);
+      }
+    }
     return map;
   }, [activeCornerPatches, movePreviewPatches, activeCurvePreview, visibleObjects, plotPreview, selectedPlot]);
   // Keep the original arrays during unrelated drags so wall joins, room
@@ -492,13 +519,12 @@ export function DrawingCanvas() {
           if (!Number.isNaN(parsedVal) && parsedVal > 0) {
             const lengthMm = unitToMm(parsedVal, project.settings.unit);
             const start = activeDraft.points[activeDraft.points.length - 1];
-            const dx = activeDraft.currentPoint.x - start.x;
-            const dy = activeDraft.currentPoint.y - start.y;
-            const angle = Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : 0;
-            const end = {
-              x: start.x + Math.cos(angle) * lengthMm,
-              y: start.y + Math.sin(angle) * lengthMm,
-            };
+            const minimum = activeDraft.tool === "line" || activeDraft.tool === "beam" ? 50 : 10;
+            if (!Number.isFinite(lengthMm) || lengthMm < minimum) {
+              toast.error(`Enter a length of at least ${minimum} mm.`);
+              return;
+            }
+            const end = draftEnd(activeDraft.tool, start, activeDraft.currentPoint, lengthMm);
 
             let created: PlanObject | null = null;
             if (activeDraft.tool === "wall") {
@@ -514,7 +540,8 @@ export function DrawingCanvas() {
               activeDraft.tool === "linear-dimension" ||
               activeDraft.tool === "aligned-dimension"
             ) {
-              created = createMeasurementDimension(activeDraft.tool, start, end);
+              const dim = createMeasurementDimension(activeDraft.tool, start, end);
+              created = preciseWallEnds ? dim : attachWallDimension(dim, visibleWalls, start, end);
             }
 
             if (created) {
@@ -574,6 +601,7 @@ export function DrawingCanvas() {
     commitDrawnSegment,
     finishPolylineDraft,
     preciseWallEnds,
+    visibleWalls,
     project.settings,
     setDraft,
     toolDef.interaction,
@@ -853,6 +881,10 @@ export function DrawingCanvas() {
         if (Math.hypot(targetPt.x - start.x, targetPt.y - start.y) < 15) {
           return;
         }
+        if ((activeTool === "line" || activeTool === "beam") && distanceBetween(start, targetPt) < 50) {
+          toast.error("Lines and beams must be at least 50 mm long.");
+          return;
+        }
         let created: PlanObject | null = null;
         if (activeTool === "wall") {
           created = { ...createWallFromEndpoints(start, targetPt, project.settings), preciseWallEnds };
@@ -867,7 +899,8 @@ export function DrawingCanvas() {
           activeTool === "linear-dimension" ||
           activeTool === "aligned-dimension"
         ) {
-          created = createMeasurementDimension(activeTool, start, targetPt);
+          const dim = createMeasurementDimension(activeTool, start, targetPt);
+          created = preciseWallEnds ? dim : attachWallDimension(dim, visibleWalls, start, targetPt);
         }
 
         if (created) {
@@ -949,7 +982,7 @@ export function DrawingCanvas() {
         });
       } else {
         const start = activeDraft.points[0];
-        const minBoxSpanMm = activeTool === "floor-box" || activeTool === "stairs" || isExteriorTool(activeTool) ? 200 : 60;
+        const minBoxSpanMm = activeTool === "floor-box" || activeTool === "stairs" || isExteriorTool(activeTool) ? 200 : activeTool === "room" ? 300 : 60;
         if (
           Math.abs(targetPt.x - start.x) < minBoxSpanMm ||
           Math.abs(targetPt.y - start.y) < minBoxSpanMm
@@ -1353,7 +1386,7 @@ export function DrawingCanvas() {
 
             {(project.settings.showRoomNames || project.settings.showRoomAreas) && (
               drawnRooms.map((room) => (
-                  <RoomLabel key={room.id} obj={roomOutlines.has(room.id) ? { ...room, polygonPoints: roomOutlines.get(room.id) } : room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
+                  <RoomLabel unit={project.settings.unit} key={room.id} obj={roomOutlines.has(room.id) ? { ...room, polygonPoints: roomOutlines.get(room.id) } : room} scale={effectiveScale} isSelected={selectedSet.has(room.id)}
                     showName={project.settings.showRoomNames === true} showAreaLabel={project.settings.showRoomAreas === true} />
               ))
             )}
@@ -1403,6 +1436,9 @@ export function DrawingCanvas() {
           )}
         </Layer>
       </Stage>
+      {(activeTool === "wall" || (activeTool === "select" && !linking &&
+        (selectedObjects.some(isWallObject) || (project.settings.showWallDimensions && !selectedRegion)))) &&
+        <LiveLengths project={project} preview={drawnObjectsById} selected={selectedSet} draft={activeDraft} />}
 
       {linking && <div role="status" className="absolute left-1/2 top-3 z-20 flex max-w-[90%] -translate-x-1/2 items-center gap-3 rounded-md border border-blue-200 bg-white px-3 py-2 text-xs text-blue-950 shadow-sm">
         <span>Click a highlighted light to link or unlink it.</span>

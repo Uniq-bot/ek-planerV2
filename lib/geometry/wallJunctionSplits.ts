@@ -3,7 +3,7 @@ import type { Layer } from "@/types/project";
 import { distanceBetween } from "./math";
 import { mmRound } from "./precision";
 import { computeOpeningWorldPose, getWallEndpoints, syncWallGeometryFields, wallGeometryFromEndpoints } from "./wall";
-import { wallArcLengthFromOffset, wallArcOffsetFromLength, getWallArcMidpoint } from "./wallArc";
+import { refineArcCrossing, wallArcLengthFromOffset, wallArcOffsetFromLength, getWallArcMidpoint } from "./wallArc";
 import { computeWallTopology } from "./wallJoins";
 
 const MIN_FRAGMENT_MM = 25;
@@ -56,9 +56,12 @@ export function splitWallJunctions(
         }
       }
     }
-    for (const { point, ids } of vertices.values()) {
+    for (const { point: hit, ids } of vertices.values()) {
       if (ids.size < 2) continue;
       const meeting = [...ids].map((id) => live.get(id)!);
+      const curve = meeting.find(wall => wall.arcSagittaMm);
+      const line = meeting.find(wall => !wall.arcSagittaMm);
+      const point = meeting.length === 2 && curve && line ? refineArcCrossing(curve, line, hit) : hit;
       for (const wall of meeting) {
         if (wall.locked || byLayer.get(wall.layerId)?.locked) continue;
         if (!meeting.some((other) => other.id !== wall.id && atSameHeight(wall, other) &&

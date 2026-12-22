@@ -3,6 +3,8 @@ import type { FloorOpeningObject, RoomObject, StructureObject, WallObject } from
 jest.mock("nanoid", () => ({ nanoid: () => "test-command-id" }));
 
 import { createAddObjectsCommand, createDeleteObjectsCommand, createMoveReferenceImageCommand, createReferenceImageCommand, createUpdateFloorCommand, createUpdateObjectsCommand } from "./historyCommands";
+import { attachWallDimension } from "@/lib/measurements/liveDimensions";
+import { createMeasurementDimension } from "@/lib/geometry/objectFactory";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { useHistoryStore } from "@/store/historyStore";
 import { useEditorStore } from "@/store/editorStore";
@@ -54,6 +56,38 @@ describe("height history commands", () => {
     useEditorStore.getState().setSelectedIds([]);
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  test("wall edits carry exact dimensions through undo, redo and serialization", () => {
+    const start = { x: -1500, y: 0 }, end = { x: 1500, y: 0 };
+    const dim = attachWallDimension(createMeasurementDimension("aligned-dimension", start, end), [testWall], start, end);
+    const project = useProjectStore.getState().project;
+    useProjectStore.setState({ project: { ...project, objects: [testWall, dim] } });
+    const history = useHistoryStore.getState();
+    const saved = () => ProjectDataSchema.parse(JSON.parse(JSON.stringify(useProjectStore.getState().project))).objects[1];
+    history.executeCommand(createUpdateObjectsCommand([{
+      id: testWall.id, before: { width: 3000 }, after: { width: 4250.125 },
+    }]));
+    expect(saved()).toMatchObject({ width: 4250.125, attachedRefs: dim.attachedRefs });
+    useHistoryStore.getState().undo();
+    expect(saved().width).toBe(3000);
+    useHistoryStore.getState().redo();
+    expect(saved().width).toBe(4250.125);
+  });
+
+  test("wall shrink cannot strand or overlap hosted openings", () => {
+    const opening = (x: number) => ({
+      ...testWall, id: String(x), type: "window" as const, width: 800, height: 900, x,
+      hostWallId: testWall.id, offsetFromWallCenter: x, sillHeight: 950, doorSwing: "left-in" as const,
+    });
+    const project = useProjectStore.getState().project;
+    useProjectStore.setState({ project: { ...project, objects: [testWall, opening(-800), opening(800)] } });
+    const resize = (width: number) => createUpdateObjectsCommand([{
+      id: testWall.id, before: { width: 3000 }, after: { width },
+    }]).validate?.();
+    expect(resize(700)).toMatch(/beyond/);
+    expect(resize(1500)).toMatch(/overlap/);
+    expect(resize(2000)).toBeNull();
   });
 
   test.each(["ft", "in", "cm"] as const)("importing a scaled reference fits the workspace and saves %s with one undo", (unit) => {

@@ -11,7 +11,7 @@ import {
   type DetectedWallLoop,
   type WallRenderGeometry,
 } from "@/lib/geometry/wallJoins";
-import { formatArea } from "@/lib/measurements/units";
+import { formatPlotArea } from "@/lib/measurements/referenceScale";
 import {
   buildCurvedWallDimension,
   formatWallDimension,
@@ -444,7 +444,7 @@ export const WallLoopsAndDimsLayer = memo(function WallLoopsAndDimsLayer({
 
       {/* Auto-detected Closed Loop Room Labels & Area Badges */}
       {(settings.showRoomNames || settings.showRoomAreas) && unmatchedLoops.map((loop) => {
-        const areaText = formatArea(loop.areaMm2);
+        const areaText = formatPlotArea(loop.areaMm2, settings.unit);
         const isCompactPocket = loop.areaMm2 < 1_000_000 || loop.minSpanMm < 900;
         const pillW = Math.max(
           areaText.length * areaFontSize * 0.68 + 20 / scale,

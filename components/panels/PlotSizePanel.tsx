@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { finishPlotResize, previewPlotResize } from "@/lib/commands/plotResizeCommand";
 import { plotMeasurements, scalePlot } from "@/lib/geometry/plot";
 import { defaultPlotAreaUnit, parseReferenceLength, plotAreaInUnit } from "@/lib/measurements/referenceScale";
-import { formatLength, mmToUnit } from "@/lib/measurements/units";
+import { formatWallDimension } from "@/lib/measurements/wallDimensions";
+import { mmToUnit } from "@/lib/measurements/units";
 import { useEditorStore } from "@/store/editorStore";
 import type { PlotObject } from "@/types/objects";
 import { PLOT_AREA_UNITS, type MeasurementUnit, type PlotAreaUnit } from "@/types/project";
@@ -77,7 +78,7 @@ export function PlotSizePanel({ plot, unit, initialAreaUnit, disabled }: {
     </div>
     {edit?.invalid && <p role="alert" className="text-2xs text-red-700">Enter a positive value that keeps both dimensions at least 1 mm.</p>}
     <p className="flex justify-between gap-2 border-b border-slate-100 pb-2 text-slate-600">
-      <span>Perimeter</span><span className="font-medium tabular-nums">{formatLength(live.perimeterMm, unit)}</span>
+      <span>Perimeter</span><span className="font-medium tabular-nums">{formatWallDimension(live.perimeterMm, unit)}</span>
     </p>
     <div className="grid grid-cols-2 gap-2">
       {live.sides.map((side, i) => <div key={i}>{field(`Side ${i + 1}`, side, original.sides[i])}</div>)}

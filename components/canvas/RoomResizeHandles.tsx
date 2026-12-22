@@ -4,9 +4,11 @@ import { useState } from "react";
 import { Group, Line, Rect, Text } from "react-konva";
 import { toast } from "sonner";
 import { resizeRoom } from "@/lib/commands/roomResizeCommand";
+import { polylineLengthMm } from "@/lib/geometry/math";
 import { roomFrame, roomStretch, type RoomFrame, type RoomTarget } from "@/lib/geometry/roomResize";
 import { useRoomSize } from "@/lib/interactions/useRoomSize";
-import { formatArea, formatLength } from "@/lib/measurements/units";
+import { formatPlotArea } from "@/lib/measurements/referenceScale";
+import { formatWallDimension as formatLength } from "@/lib/measurements/wallDimensions";
 import type { Point2D } from "@/types/objects";
 
 const handles = [
@@ -21,7 +23,7 @@ export function RoomResizeHandles({ target, scale }: { target: RoomTarget; scale
   const { frame } = context;
   const outline = preview ?? frame;
   const size = 10 / scale;
-  const label = `${formatLength(outline.width, unit)} × ${formatLength(outline.depth, unit)}   ·   ${formatArea(outline.areaMm2)}`;
+  const label = `${formatLength(outline.width, unit)} × ${formatLength(outline.depth, unit)} · P ${formatLength(polylineLengthMm(outline.points, true), unit)} · ${formatPlotArea(outline.areaMm2, unit)}`;
   const labelWidth = label.length * 7.5 + 20;
 
   return (

@@ -126,3 +126,26 @@ export function getWallArcPoints(wall: ArcWall): Point2D[] {
     clampSagitta(wall.width, wall.arcSagittaMm ?? 0, wall.depth / 2 + 30),
   );
 }
+
+/** Refine an interior crossing found on the display polyline to the true circle. */
+export function refineArcCrossing(curve: ArcWall, line: ArcWall, hit: Point2D): Point2D {
+  const arc = wallArcGeometry(curve);
+  if (!arc || wallArcGeometry(line)) return hit;
+  const angle = curve.rotation * Math.PI / 180;
+  const offset = arc.sign * (arc.sagitta - arc.radius);
+  const dx = curve.x - offset * Math.sin(angle) - line.x;
+  const dy = curve.y + offset * Math.cos(angle) - line.y;
+  const heading = line.rotation * Math.PI / 180;
+  const ux = Math.cos(heading), uy = Math.sin(heading);
+  const along = dx * ux + dy * uy;
+  const across = dy * ux - dx * uy;
+  const discriminant = arc.radius ** 2 - across ** 2;
+  if (discriminant < 0) return hit;
+  const at = (hit.x - line.x) * ux + (hit.y - line.y) * uy;
+  const root = along + (at < along ? -1 : 1) * Math.sqrt(discriminant);
+  // Never move a physical endpoint or snap a near miss to a distant root.
+  if (Math.max(Math.abs(at), Math.abs(root)) >= line.width / 2 - 0.001 || Math.abs(root - at) > 20) return hit;
+  const point = { x: mmRound(line.x + root * ux), y: mmRound(line.y + root * uy) };
+  const onArc = getWallArcPoseAtOffset(curve, getWallArcClosestOffset(curve, point));
+  return Math.hypot(point.x - onArc.x, point.y - onArc.y) < 0.001 ? point : hit;
+}

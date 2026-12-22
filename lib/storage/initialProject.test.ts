@@ -1,6 +1,7 @@
-jest.mock("nanoid", () => ({ nanoid: () => "test-project-id" }));
+jest.mock("nanoid", () => ({ nanoid: () => crypto.randomUUID() }));
 
 import { createJuniperReadingRoomProject } from "@/lib/storage/sampleProject";
+import { listLocalProjects, readLocalProject } from "./localProjectStorage";
 import { ProjectDataSchema } from "@/lib/validation/projectSchema";
 import { useProjectStore } from "@/store/projectStore";
 
@@ -8,11 +9,17 @@ const storageKey = "ek-planner:project:v1";
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 
 function mockStorage(initial: string | null = null) {
-  let value = initial;
-  const getItem = jest.fn(() => value);
-  const setItem = jest.fn((_key: string, next: string) => { value = next; });
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: { getItem, setItem } } });
-  return { getItem, setItem };
+  const values = new Map<string, string>();
+  if (initial !== null) values.set(storageKey, initial);
+  const storage = {
+    get length() { return values.size; },
+    key: (i: number) => Array.from(values.keys())[i] ?? null,
+    getItem: jest.fn((key: string) => values.get(key) ?? null),
+    setItem: jest.fn((key: string, next: string) => { values.set(key, next); }),
+    removeItem: (key: string) => values.delete(key),
+  };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: storage } });
+  return storage;
 }
 
 beforeEach(() => {
@@ -71,4 +78,82 @@ test("New Blank Project remains empty across browser reloads", () => {
     name: "Untitled Floor Plan", objects: [],
   });
   expect(storage.setItem).toHaveBeenCalledTimes(writes);
+});
+
+const state = useProjectStore.getState;
+function reload() {
+  useProjectStore.setState(useProjectStore.getInitialState(), true);
+  state().initializeFromStorage();
+  return state();
+}
+
+test("switching flushes pending edits and keeps independent copies across reload", () => {
+  mockStorage();
+  const original = reload().project;
+  state().renameProject("House A");
+  expect(state().newBlankProject("House B")).toBe(true);
+  const second = state().project.id;
+  expect(reload().project.name).toBe("House B");
+  expect(state().openLocal(original.id)).toBe(true);
+  expect(reload().project.name).toBe("House A");
+  expect(state().openCopy({ ...original, name: "Imported" })).toBe(true);
+  expect(state().project.id).not.toBe(original.id);
+  expect(listLocalProjects()).toHaveLength(3);
+  expect(readLocalProject(second).project?.name).toBe("House B");
+  expect(readLocalProject(original.id).project?.name).toBe("House A");
+});
+
+test("recovers a damaged secondary record without rotating invalid data into the backup", () => {
+  const storage = mockStorage();
+  reload();
+  state().newBlankProject("Original");
+  state().renameProject("Latest");
+  expect(state().saveNow()).toBe(true);
+  expect(state().saveNow()).toBe(true);
+  expect(readLocalProject(state().project.id).previous?.name).toBe("Original");
+  const key = state().snapshot!.key;
+  storage.setItem(key, "{");
+  expect(reload().project.name).toBe("Original");
+  expect(state().notice).toMatch(/Recovered/);
+  expect(storage.getItem(key)).toBe("{");
+  state().renameProject("Fixed");
+  expect(state().saveNow()).toBe(true);
+  expect(reload().project.name).toBe("Fixed");
+  expect(readLocalProject(state().project.id).previous?.name).toBe("Original");
+});
+
+test("no starter overwrites an unreadable legacy project", () => {
+  const storage = mockStorage("bad JSON");
+  expect(reload().saveStatus).toBe("error");
+  expect(storage.setItem).not.toHaveBeenCalled();
+  expect(state().saveNow()).toBe(true);
+  expect(storage.getItem(storageKey)).toBe("bad JSON");
+  expect(reload().project.objects).toHaveLength(0);
+});
+
+test("full storage reports failed initialization and blocks a destructive switch", () => {
+  const storage = mockStorage();
+  storage.setItem.mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const initial = reload();
+    expect(initial.saveStatus).toBe("error");
+    expect(initial.lastSavedAt).toBeNull();
+    expect(state().newBlankProject()).toBe(false);
+    expect(state().project).toBe(initial.project);
+  } finally { log.mockRestore(); }
+});
+
+test("stale edits can be saved independently without overwriting another tab", () => {
+  const storage = mockStorage();
+  const original = reload().project;
+  storage.setItem(storageKey, JSON.stringify({ ...original, name: "Other tab" }));
+  state().renameProject("My changes");
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(state().saveNow()).toBe(false);
+    expect(state().openCopy(state().project, true)).toBe(true);
+    expect(reload().project.name).toBe("My changes");
+    expect(readLocalProject(original.id).project?.name).toBe("Other tab");
+  } finally { log.mockRestore(); }
 });

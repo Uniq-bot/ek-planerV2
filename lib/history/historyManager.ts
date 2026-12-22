@@ -7,6 +7,7 @@ import {
   type Point2D,
 } from "@/types/objects";
 import { distanceBetween, midpoint } from "@/lib/geometry/math";
+import { mmRound } from "@/lib/geometry/precision";
 import { getWallEndpoints } from "@/lib/geometry/wall";
 import type { HistoryCategory, HistoryCommand } from "@/store/historyStore";
 import { useHistoryStore } from "@/store/historyStore";
@@ -144,7 +145,7 @@ export function buildSyncedMeasurementPatch(
   }
 
   const center = midpoint(worldPoints[0], worldPoints[1]);
-  const width = Math.max(10, Math.round(distanceBetween(worldPoints[0], worldPoints[1])));
+  const width = Math.max(10, mmRound(distanceBetween(worldPoints[0], worldPoints[1])));
   return {
     x: center.x,
     y: center.y,

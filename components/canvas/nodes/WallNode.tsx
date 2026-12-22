@@ -9,7 +9,7 @@ import type {
   WallSubSegmentGeometry,
 } from "@/lib/geometry/wallJoins";
 import { getWallArcLength } from "@/lib/geometry/wallArc";
-import { formatLength } from "@/lib/measurements/units";
+import { formatWallDimension as formatLength } from "@/lib/measurements/wallDimensions";
 import { DEFAULT_WALL_COLOR } from "@/lib/wallTextures/assignment";
 
 const MATERIAL_STYLES: Record<

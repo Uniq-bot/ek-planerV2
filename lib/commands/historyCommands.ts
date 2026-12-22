@@ -6,6 +6,7 @@ import type { HistoryCommand } from "@/store/historyStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useEditorStore } from "@/store/editorStore";
 import { buildHostedOpeningUpdates, syncWallGeometryFields } from "@/lib/geometry/wall";
+import { getWallArcLength, wallArcLengthFromOffset } from "@/lib/geometry/wallArc";
 import { wallOverlapError } from "@/lib/geometry/wallOverlap";
 import { isDistributionBoard, pruneBoardCircuits } from "@/lib/electrical/boardCircuits";
 import { planFloorDeletion } from "@/lib/floors/floorDeletion";
@@ -180,7 +181,9 @@ export function createUpdateObjectsCommand(
   for (const u of updates) {
     const existing = allObjects.find((o) => o.id === u.id);
     if (existing) {
-      const merged = { ...existing, ...u.after } as PlanObject;
+      const merged = isWallObject(existing)
+        ? syncWallGeometryFields(existing, u.after as Partial<typeof existing>)
+        : { ...existing, ...u.after } as PlanObject;
       mergedObjectsMap.set(u.id, merged);
       if (isWallObject(existing)) {
         const hostedPatches = buildHostedOpeningUpdates(
@@ -219,7 +222,7 @@ export function createUpdateObjectsCommand(
       const { project } = useProjectStore.getState();
       const changedIds = new Set<string>();
       const patches = new Map(updates.map((update) => [update.id, update.after]));
-      const geometryKeys = ["x", "y", "width", "depth", "height", "rotation", "elevationMm", "floorId", "startPoint", "endPoint"];
+      const geometryKeys = ["x", "y", "width", "depth", "height", "rotation", "elevationMm", "floorId", "startPoint", "endPoint", "arcSagittaMm"];
       const nextObjects = project.objects.map((object) => {
         const patch = patches.get(object.id);
         if (!patch || !isWallObject(object)) return object;
@@ -231,6 +234,43 @@ export function createUpdateObjectsCommand(
         }
         return syncWallGeometryFields(object, patch as Partial<typeof object>);
       });
+      // Check the final clamped positions, including automatic host updates.
+      const affectedHosts = new Set<string>();
+      const finalPatches = new Map(combinedUpdates.map(update => [update.id, update.after]));
+      for (const object of nextObjects) {
+        const patch = patches.get(object.id);
+        if (!patch) continue;
+        if (isWallObject(object) && ("width" in patch || "arcSagittaMm" in patch || "depth" in patch || "startPoint" in patch || "endPoint" in patch)) {
+          affectedHosts.add(object.id);
+        }
+        if (isOpeningObject(object) && object.hostWallId && ("width" in patch || "offsetFromWallCenter" in patch)) {
+          affectedHosts.add(object.hostWallId);
+        }
+      }
+      const byHost = new Map<string, OpeningObject[]>();
+      for (const object of nextObjects) {
+        if (!isOpeningObject(object)) continue;
+        const opening = { ...object, ...finalPatches.get(object.id) } as OpeningObject;
+        if (!opening.hostWallId || !affectedHosts.has(opening.hostWallId)) continue;
+        const list = byHost.get(opening.hostWallId) ?? [];
+        list.push(opening);
+        byHost.set(opening.hostWallId, list);
+      }
+      for (const host of nextObjects) {
+        if (!isWallObject(host)) continue;
+        const openings = byHost.get(host.id);
+        if (!openings) continue;
+        for (const [i, opening] of openings.entries()) {
+          const center = wallArcLengthFromOffset(host, opening.offsetFromWallCenter);
+          if (Math.abs(center) + opening.width / 2 > getWallArcLength(host) / 2 + 0.001) {
+            return "The door or window would extend beyond its wall.";
+          }
+          if (openings.slice(0, i).some(other =>
+            Math.abs(center - wallArcLengthFromOffset(host, other.offsetFromWallCenter)) < (opening.width + other.width) / 2 - 1 &&
+            Math.min(opening.sillHeight + opening.height, other.sillHeight + other.height) > Math.max(opening.sillHeight, other.sillHeight) + 1
+          )) return "This edit would overlap doors or windows on the same wall.";
+        }
+      }
       return changedIds.size > 0 ? wallOverlapError(nextObjects, changedIds, project.activeFloorId) : null;
     },
     execute: () => {

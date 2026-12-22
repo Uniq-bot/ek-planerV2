@@ -1,6 +1,6 @@
 import { isWallObject, type OpeningObject, type WallObject } from "@/types/objects";
 import { getWallEndpoints, wallGeometryFromEndpoints } from "./wall";
-import { getWallArcMidpoint } from "./wallArc";
+import { getWallArcMidpoint, getWallArcLength, getWallArcPoseAtOffset } from "./wallArc";
 import { splitWallJunctions } from "./wallJunctionSplits";
 
 const make = (id: string, x1: number, y1: number, x2: number, y2: number, extras?: Partial<WallObject>): WallObject => ({
@@ -78,4 +78,17 @@ test("cuts outside an arc opening rehost it; a cut inside its arc width is skipp
   if (saved?.type !== "window") throw new Error("expected a window");
   expect(saved.x).toBeCloseTo(1200, -1);
   expect(splitWallJunctions([arc, opening, crossing], new Set([crossing.id]), "ground", []).piecesAdded).toBe(0);
+});
+
+test.each([-1300, 1300])("an off-center crossing preserves the true arc length for sagitta %i", arcSagittaMm => {
+  const arc = { ...main, arcSagittaMm };
+  const line = make("off-center", 823, -2500, 823, 2500);
+  const split = splitWallJunctions([arc, line], new Set([line.id]), "ground", []);
+  const [left, right, lower, upper] = split.objects.filter(isWallObject);
+  const join = getWallEndpoints(left).end;
+  expect(join.y).toBeCloseTo(getWallArcPoseAtOffset(arc, 823).y, 3);
+  expect(getWallEndpoints(right).start).toEqual(join);
+  expect(getWallEndpoints(lower).end).toEqual(join);
+  expect(getWallEndpoints(upper).start).toEqual(join);
+  expect(getWallArcLength(left) + getWallArcLength(right)).toBeCloseTo(getWallArcLength(arc), 3);
 });

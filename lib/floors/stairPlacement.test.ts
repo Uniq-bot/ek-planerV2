@@ -116,3 +116,22 @@ test.each([[2000, 1000, 0], [-2000, 1000, 180], [1000, 2000, 90], [1000, -2000, 
     expect(Math.min(...result.footprint.map(point => point.y))).toBeGreaterThanOrEqual(179.999);
   }
 );
+
+test("curved walls block stairs on the bend, not the empty chord", () => {
+  const arc = { ...wall(), arcSagittaMm: 1800 };
+  const objects = [room("ground-room", "ground"), room("first-room", "first"), arc];
+  const clear = place({ x: 0, y: 0 }, config(), objects);
+  expect(clear.wallSnap).toBeNull();
+  expect(clear.valid).toBe(true);
+  const blocked = place({ x: 0, y: 1800 }, config(), objects);
+  expect(blocked.valid).toBe(false);
+  expect(blocked.warnings.join(" ")).toMatch(/intersects a wall/);
+});
+
+test("an inherited slab uses the upper floor inset when checking landing clearance", () => {
+  const levels = [floors[0], { ...floors[1], slabSourceFloorId: "ground", slabInsetMm: 450 }];
+  const objects = [room("ground-room", "ground")];
+  const slabs = getFloorSlabFootprints(objects, levels, "ground");
+  const result = resolveStairPlacement({ x: 3700, y: 0 }, config(), [], objects, levels, "ground", slabs);
+  expect(result.openingWithinSlab).toBe(false);
+});

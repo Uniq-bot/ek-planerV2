@@ -83,10 +83,10 @@ export function HouseBuilderDialog({ open, onOpenChange, currentProject, onLoad 
               {isArchitect && <Button variant="outline" onClick={() => void download(model)}><Download size={15}/>Download house JSON</Button>}
             </div>
             <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3">
-              <p className="text-sm text-amber-950">Opening this house replaces the open plan in this browser. {isArchitect ? "Download a backup first if you want to keep it." : "This cannot be undone."}</p>
+              <p className="text-sm text-amber-950">This house will open as a separate project. Your current plan stays in My Projects.</p>
               <div className="flex flex-wrap gap-2">
                 {isArchitect && <Button variant="outline" onClick={() => void download(currentProject)}>Download current plan</Button>}
-                <Button onClick={()=>{onLoad(model);dismiss(false);}}>Replace open plan with house</Button>
+                <Button onClick={()=>{onLoad(model);dismiss(false);}}>Open as new project</Button>
               </div>
             </div>
           </div>

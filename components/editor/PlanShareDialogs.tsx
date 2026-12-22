@@ -110,10 +110,10 @@ function InboxContent({ onLoad }: { onLoad: (project: ProjectData) => void }) {
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {selected ? (
         <>
-          <p className="text-sm">Opening <strong>{selected.title}</strong> replaces the open plan in this browser. Download a backup first if you need it. Your edits won’t change the client’s copy.</p>
+          <p className="text-sm">Opening <strong>{selected.title}</strong> creates a separate local project. Your edits won’t change the client’s copy.</p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setSelected(null)} disabled={busy}>Back</Button>
-            <Button onClick={() => void openCopy(selected)} disabled={busy}>{busy ? "Opening…" : "Replace with editable copy"}</Button>
+            <Button onClick={() => void openCopy(selected)} disabled={busy}>{busy ? "Opening…" : "Open editable copy"}</Button>
           </div>
         </>
       ) : shares ? (

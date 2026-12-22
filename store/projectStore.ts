@@ -23,7 +23,7 @@ import { syncStaircaseOpenings } from "@/lib/floors/stairOpenings";
 import { createInitialPlannerProject } from "@/lib/storage/initialProject";
 import {
   isCircuitDemoWorkspace,
-  loadProjectFromLocalStorage,
+  loadWorkspace, activateLocalProject, readLocalProject, type LocalSnapshot,
   saveProjectToLocalStorage,
 } from "@/lib/storage/localProjectStorage";
 import { createBlankProject } from "@/lib/storage/sampleProject";
@@ -31,13 +31,17 @@ import { createBlankProject } from "@/lib/storage/sampleProject";
 interface ProjectState {
   project: ProjectData;
   hydrated: boolean;
+  snapshot?: LocalSnapshot;
+  notice?: string;
+  openLocal: (id: string) => boolean;
+  openCopy: (source: ProjectData, saveAs?: boolean) => boolean;
   saveStatus: SaveStatus;
   lastSavedAt: string | null;
 
   initializeFromStorage: () => void;
   setProject: (project: ProjectData, markUnsaved?: boolean) => void;
   setReferenceImage: (image: ProjectData["referenceImage"]) => void;
-  newBlankProject: (name?: string) => void;
+  newBlankProject: (name?: string) => boolean;
   renameProject: (name: string) => void;
   setActiveFloor: (floorId: string) => void;
   addFloor: (sourceFloorId: string, mode: FloorCreationMode, name?: string) => string;
@@ -121,22 +125,57 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   initializeFromStorage: () => {
     if (get().hydrated) return;
-    const saved = loadProjectFromLocalStorage();
-    const initial = normalizeProjectData(saved ??
-      (isCircuitDemoWorkspace() ? createCircuitCourtyardHouse() : createInitialPlannerProject()));
-    if (!saved) {
-      try {
-        saveProjectToLocalStorage(initial);
-      } catch {
-        // Ignore initial storage failure if quota disabled
+    try {
+      const { project, key, raw, recovered, damaged } = loadWorkspace();
+      if (project) {
+        set({ project: normalizeProjectData(project), snapshot: { key, raw }, hydrated: true,
+          lastSavedAt: project.updatedAt, saveStatus: "saved",
+          notice: recovered ? "Recovered the previous saved version. Check your latest edits."
+            : damaged ? "Last project unreadable. Opened another saved project." : undefined });
+        return;
       }
+      if (damaged) {
+        set({ hydrated: true, saveStatus: "error",
+          notice: "Saved data unreadable. Original retained. Working in a new blank project." });
+        return;
+      }
+      const initial = normalizeProjectData(isCircuitDemoWorkspace()
+        ? createCircuitCourtyardHouse() : createInitialPlannerProject());
+      set({ project: initial, hydrated: true, saveStatus: "unsaved" });
+      const snapshot = saveProjectToLocalStorage(initial);
+      set({ snapshot, saveStatus: "saved", lastSavedAt: initial.updatedAt });
+    } catch {
+      set({ hydrated: true, saveStatus: "error", notice: "Browser storage unavailable. Changes are not saved." });
     }
-    set({
-      project: initial,
-      hydrated: true,
-      saveStatus: "saved",
-      lastSavedAt: initial.updatedAt,
-    });
+  },
+
+  openLocal: (id) => {
+    if (get().saveStatus !== "saved" && !get().saveNow()) return false;
+    try {
+      const { key, raw, project, recovered } = readLocalProject(id);
+      if (!project) return false;
+      const next = normalizeProjectData(project);
+      activateLocalProject(key);
+      set({ project: next, snapshot: { key, raw }, lastSavedAt: next.updatedAt,
+        saveStatus: "saved", notice: recovered ? "Recovered the previous saved version." : undefined });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  openCopy: (source, saveAs = false) => {
+    if (!saveAs && get().saveStatus !== "saved" && !get().saveNow()) return false;
+    try {
+      const now = new Date().toISOString();
+      const project = normalizeProjectData({ ...source, id: nanoid(12), createdAt: now, updatedAt: now });
+      const snapshot = saveProjectToLocalStorage(project);
+      if (autoSaveTimer) clearTimeout(autoSaveTimer);
+      set({ project, snapshot, lastSavedAt: now, saveStatus: "saved", notice: undefined });
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   setProject: (project, markUnsaved = true) => {
@@ -158,9 +197,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   newBlankProject: (name = "Untitled Floor Plan") => {
-    const fresh = createBlankProject(name);
-    set({ project: fresh, saveStatus: "unsaved" });
-    get().saveNow();
+    return get().openCopy(createBlankProject(name));
   },
 
   renameProject: (name) => {
@@ -275,6 +312,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   saveNow: () => {
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
     const current = get().project;
     set({ saveStatus: "saving" });
     try {
@@ -282,8 +320,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         ...current,
         updatedAt: new Date().toISOString(),
       };
-      saveProjectToLocalStorage(updated);
+      const snapshot = saveProjectToLocalStorage(updated, get().snapshot);
       set({
+        snapshot, notice: undefined,
         project: updated,
         saveStatus: "saved",
         lastSavedAt: updated.updatedAt,
@@ -291,7 +330,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       return true;
     } catch (err) {
       console.error("Error saving project:", err);
-      set({ saveStatus: "error" });
+      set({ saveStatus: "error", notice: err instanceof Error && !(err instanceof DOMException) ? err.message : "Save failed. Check browser storage space." });
       return false;
     }
   },

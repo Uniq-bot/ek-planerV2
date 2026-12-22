@@ -16,7 +16,9 @@ import { getEffectiveScale } from "@/lib/geometry/viewport";
 import { fitFloorToWalls, floorBoxPoints } from "@/lib/geometry/floorFit";
 import { closesLoop } from "@/lib/snapping/outlineSnap";
 import type { DetectedWallLoop } from "@/lib/geometry/wallJoins";
-import { formatArea, formatLength } from "@/lib/measurements/units";
+import { unitToMm } from "@/lib/measurements/units";
+import { formatWallDimension as formatLength } from "@/lib/measurements/wallDimensions";
+import { draftEnd } from "@/lib/measurements/liveDimensions";
 import { formatPlotArea } from "@/lib/measurements/referenceScale";
 import { useEditorStore } from "@/store/editorStore";
 import { FurnitureNode } from "./nodes/FurnitureNode";
@@ -185,13 +187,7 @@ export function DrawingPreviewLayer({
   ) {
     const start = draft.points[draft.points.length - 1];
     const loopOrigin = draft.points[0];
-    let end = cur;
-    if (draft.tool === "linear-dimension") {
-      end =
-        Math.abs(cur.x - start.x) >= Math.abs(cur.y - start.y)
-          ? { x: cur.x, y: start.y }
-          : { x: start.x, y: cur.y };
-    }
+    const end = draftEnd(draft.tool, start, cur, unitToMm(Number(draft.typedDimension), settings.unit));
     const isClosingLoop = draft.tool === "wall" && closesLoop(draft.points, end);
 
     const len = distanceBetween(start, end);
@@ -283,7 +279,7 @@ export function DrawingPreviewLayer({
     const label = `${formatLength(w, settings.unit)} × ${formatLength(
       d,
       settings.unit
-    )}`;
+    )} · P ${formatLength(2 * (w + d), settings.unit)} · ${formatPlotArea(w * d, settings.unit)}`;
 
     return (
       <>
@@ -329,11 +325,13 @@ export function DrawingPreviewLayer({
   const measure = box && !clipped
     ? `${formatLength(Math.abs(cur.x - start.x), settings.unit)} × ${formatLength(Math.abs(cur.y - start.y), settings.unit)}`
     : filled && points.length >= 3
-      ? plot ? formatPlotArea(polygonAreaMm2(points), settings.unit) : formatArea(polygonAreaMm2(points))
+      ? formatPlotArea(polygonAreaMm2(points), settings.unit)
       : formatLength(polylineLengthMm(points, false), settings.unit);
   const segmentStart = repeated ? draft.points.at(-2) : draft.points.at(-1);
-  const side = plot && segmentStart && points.length >= 3 && formatLength(distanceBetween(segmentStart, cur), settings.unit);
-  const label = [closing && (plot ? "Lock plot" : "Close loop"), side, measure, clipped && "Fitted to walls"].filter(Boolean).join(" · ");
+  const side = !clipped && !box && segmentStart && points.length >= 3 &&
+    formatLength(distanceBetween(segmentStart, cur), settings.unit);
+  const perimeter = filled && points.length >= 3 && `P ${formatLength(polylineLengthMm(points, true), settings.unit)}`;
+  const label = [closing && (plot ? "Lock plot" : "Close loop"), side, measure, perimeter, clipped && "Fitted to walls"].filter(Boolean).join(" · ");
   const badgeWidth = (label.length * 0.62 + 1.4) * fontSize;
 
   return (

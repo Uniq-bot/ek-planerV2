@@ -5,13 +5,18 @@ import { PencilRuler } from "lucide-react";
 import { useEditorStore } from "@/store/editorStore";
 import { getFloorAreaSchedule, type RoomAreaRow } from "@/lib/measurements/areaSchedule";
 import { useProjectStore } from "@/store/projectStore";
+import { defaultPlotAreaUnit, plotAreaInUnit } from "@/lib/measurements/referenceScale";
 import { cn } from "@/lib/utils";
 
 type Scope = "floor" | "building";
 const formatter = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const asArea = (mm2: number) => `${formatter.format(mm2 / 1_000_000)} m²`;
+function useAreaFormat() {
+  const unit = useProjectStore(state => defaultPlotAreaUnit(state.project.settings.unit));
+  return (mm2: number) => `${formatter.format(plotAreaInUnit(mm2, unit))} ${unit}`;
+}
 
 function AreaRows({ rows, enclosed = false, editable }: { rows: RoomAreaRow[]; enclosed?: boolean; editable: boolean }) {
+  const asArea = useAreaFormat();
   const edit = (row: RoomAreaRow) => {
     const editor = useEditorStore.getState();
     editor.setActiveTool("select");
@@ -43,6 +48,8 @@ export function AreasPanel() {
     return floors.map((floor) => getFloorAreaSchedule(project, floor));
   }, [project, scope]);
 
+  const asArea = useAreaFormat();
+  const clear = schedules.reduce<number | null>((sum, s) => sum === null || s.clearMm2 === null ? null : sum + s.clearMm2, 0);
   const net = schedules.reduce((sum, schedule) => sum + schedule.netMm2, 0);
   const roomCount = schedules.reduce((sum, schedule) => sum + schedule.enclosed.length, 0);
 
@@ -60,9 +67,14 @@ export function AreasPanel() {
         ))}
       </div>
       <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
-        <p className="text-xs font-medium text-blue-800">Net enclosed area</p>
+        <p className="text-xs font-medium text-blue-800">Inside wall faces</p>
         <output className="mt-1 block text-xl font-semibold tabular-nums text-slate-900">{asArea(net)}</output>
         <p className="mt-1 text-xs text-slate-600">{roomCount} {roomCount === 1 ? "enclosed space" : "enclosed spaces"}</p>
+        {clear === null ? <p className="mt-1 text-xs">Could not calculate deductions.</p> :
+          net - clear > 1 && <div className="mt-2 border-t border-blue-200 pt-2 text-xs text-blue-950">
+            <p>Partitions and floor openings −{asArea(net - clear)}</p>
+            <p className="mt-1 font-semibold">Remaining area {asArea(clear)}</p>
+          </div>}
       </div>
 
       {schedules.map(({ floor, enclosed, outlines, netMm2 }) => (
@@ -83,7 +95,7 @@ export function AreasPanel() {
           {outlines.length > 0 && (
             <>
               <p className="pt-1 text-xs font-medium text-slate-700">Draft outlines</p>
-              <p className="text-xs leading-relaxed text-slate-500">These aren’t enclosed by walls and don’t count toward the net total.</p>
+              <p className="text-xs leading-relaxed text-slate-500">These aren’t enclosed by walls and don’t count toward the enclosed total.</p>
               <AreaRows rows={outlines} editable={floor.id === project.activeFloorId} />
             </>
           )}

@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { resizeRoom } from "@/lib/commands/roomResizeCommand";
 import { roomSizeGoal, type RoomFrame, type RoomResize, type RoomTarget } from "@/lib/geometry/roomResize";
+import { polylineLengthMm } from "@/lib/geometry/math";
+import { defaultPlotAreaUnit } from "@/lib/measurements/referenceScale";
+import { formatWallDimension } from "@/lib/measurements/wallDimensions";
 import { mmToUnit, unitToMm } from "@/lib/measurements/units";
 import { useRoomSize } from "@/lib/interactions/useRoomSize";
 import { Button } from "@/components/ui/button";
@@ -25,12 +28,18 @@ function SizeForm({ frame, unit, target, enclosed }: {
   const [anchor, setAnchor] = useState("top-left");
   const [error, setError] = useState<string | null>(null);
   const dirty = Object.keys(draft).length > 0;
-  const change = draft.area !== undefined ? { areaMm2: Number(draft.area) * 1_000_000, adjust } : {
+  const areaUnit = defaultPlotAreaUnit(unit);
+  const areaFactor = unitToMm(1, areaUnit === "ft²" ? "ft" : "m") ** 2;
+  const change = draft.area !== undefined ? { areaMm2: Number(draft.area) * areaFactor, adjust } : {
     width: draft.width === undefined ? frame.width : unitToMm(Number(draft.width), unit),
     depth: draft.depth === undefined ? frame.depth : unitToMm(Number(draft.depth), unit),
   };
   const goal = roomSizeGoal(frame, change);
   const area = frame.areaMm2 * goal.width / frame.width * goal.depth / frame.depth;
+  const perimeter = polylineLengthMm(frame.points.map(point => ({
+    x: (point.x - frame.left) * goal.width / frame.width,
+    y: (point.y - frame.top) * goal.depth / frame.depth,
+  })), true);
   const reset = () => { setDraft({}); setError(null); };
   const field = (name: "width" | "depth" | "area", label: string, value: number) => (
     <label className="block min-w-0 space-y-1">
@@ -67,7 +76,11 @@ function SizeForm({ frame, unit, target, enclosed }: {
         {field("width", `Width (${unit})`, mmToUnit(goal.width, unit))}
         {field("depth", `Depth (${unit})`, mmToUnit(goal.depth, unit))}
       </div>
-      {field("area", "Area (m²)", area / 1_000_000)}
+      {field("area", `Area (${areaUnit})`, area / areaFactor)}
+      <div className="flex justify-between text-xs text-slate-600">
+        <span>{dirty ? "Preview perimeter" : "Perimeter"}</span>
+        <output className="font-mono">{Number.isFinite(perimeter) ? formatWallDimension(perimeter, unit) : "—"}</output>
+      </div>
       <div className="space-y-1">
         <p className="text-2xs text-slate-500">When changing area, adjust</p>
         <div role="group" aria-label="Dimensions to adjust" className="flex rounded-md bg-slate-100 p-0.5">
