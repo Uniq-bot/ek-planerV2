@@ -208,7 +208,7 @@ const ExteriorFields = {
   color: z.string().regex(/^#[\da-f]{6}$/i),
 };
 const TerraceSchema = z.object({
-  ...ExteriorFields, type: z.literal("terrace"), surfaceType: z.enum(["auto", "terrace", "balcony"]),
+  ...ExteriorFields, type: z.literal("terrace"), surfaceType: z.enum(["auto", "terrace", "balcony", "slab"]),
   floorTextureId: z.string().optional(),
   railingStyle: z.enum(["none", "glass", "vertical-metal", "horizontal-bars", "wood", "solid"]),
   railingHeightMm: z.number().min(300).max(2000), railingColor: z.string().regex(/^#[\da-f]{6}$/i),

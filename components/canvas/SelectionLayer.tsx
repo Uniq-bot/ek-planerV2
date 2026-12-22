@@ -8,6 +8,7 @@ import { Circle, Rect, Transformer } from "react-konva";
 import { toast } from "sonner";
 import {
   isExteriorObject,
+  isSlabObject,
   isOpeningObject,
   isRoomObject,
   isWallObject,
@@ -118,7 +119,8 @@ export function SelectionLayer({
     isRoomObject(unlockedSelected[0]) && unlockedSelected[0].manualFloor
     ? unlockedSelected[0] : null;
   const resizingRoom = selectedObjects.length === 1 && isRoomObject(selectedObjects[0]) && !selectedObjects[0].manualFloor;
-  const singleExterior = isSelectTool && unlockedSelected.length === 1 && isExteriorObject(unlockedSelected[0]) ? unlockedSelected[0] : null;
+  // Slabs resize and rotate as one object; only roofs and terraces use vertex handles.
+  const singleExterior = isSelectTool && unlockedSelected.length === 1 && isExteriorObject(unlockedSelected[0]) && !isSlabObject(unlockedSelected[0]) ? unlockedSelected[0] : null;
   const singleFence = isSelectTool && unlockedSelected.length === 1 && unlockedSelected[0].type === "fence" ? unlockedSelected[0] : null;
   const singlePlot = isSelectTool && selectedObjects.length === 1 && unlockedSelected[0]?.type === "plot"
     ? unlockedSelected[0] : null;
@@ -353,8 +355,8 @@ export function SelectionLayer({
         after: {
           x: precise(node.x()),
           y: precise(node.y()),
-          width: Math.max(40, precise(obj.width * scaleX)),
-          depth: Math.max(20, precise(obj.depth * scaleY)),
+          width: Math.max(isSlabObject(obj) ? 200 : 40, precise(obj.width * scaleX)),
+          depth: Math.max(isSlabObject(obj) ? 200 : 20, precise(obj.depth * scaleY)),
           rotation: precise(normalizeAngleDeg(node.rotation())),
           ...(obj.type === "stairs" && obj.stairShape === "spiral"
             ? {
@@ -541,6 +543,7 @@ export function SelectionLayer({
         rotateEnabled={true}
         resizeEnabled={!transformerTargets.some((object) => object.type === "room" && object.floorCurve)}
         keepRatio={false}
+        flipEnabled={!transformerTargets.some(isSlabObject)}
         anchorSize={7}
         borderStroke="#2563EB"
         borderStrokeWidth={1.25}

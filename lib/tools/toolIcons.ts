@@ -47,6 +47,8 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   column: Columns3,
   beam: Layers,
   stairs: Footprints,
+  "slab-box": Layers,
+  "slab-pen": Pentagon,
   "terrace-box": Layers,
   "terrace-pen": Pentagon,
   "roof-box": House,

@@ -152,7 +152,7 @@ function WallMesh({
         -wall.yMm / 1000,
       ]}
       rotation={[0, wall.rotationRad, 0]}
-      castShadow
+      castShadow={!style.glass}
       receiveShadow
       userData={{ planObjectId: wall.id }}
     >

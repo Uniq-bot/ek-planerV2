@@ -266,6 +266,7 @@ export function DrawingPreviewLayer({
   // Box preview (room, rectangle, stairs)
   if (
     draft.tool === "room" ||
+    draft.tool === "slab-box" ||
     draft.tool === "terrace-box" ||
     draft.tool === "roof-box" ||
     draft.tool === "rectangle" ||
@@ -313,7 +314,7 @@ export function DrawingPreviewLayer({
   const start = draft.points[0];
   const closing = !box && closesLoop(draft.points, cur);
   const plot = draft.tool === "plot";
-  const filled = plot || floor || draft.tool === "roof-pen" || draft.tool === "terrace-pen" || draft.tool === "area-measurement";
+  const filled = plot || floor || draft.tool === "slab-pen" || draft.tool === "roof-pen" || draft.tool === "terrace-pen" || draft.tool === "area-measurement";
   const repeated = distanceBetween(draft.points[draft.points.length - 1], cur) < 0.01;
   const outline = box ? floorBoxPoints(start, cur)
     : repeated || (closing && filled) ? draft.points : [...draft.points, cur];

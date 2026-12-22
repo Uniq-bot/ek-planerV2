@@ -34,7 +34,7 @@ export function ExteriorNode({ obj, scale, isSelected }: { obj: RoofObject | Ter
       <Line points={roofLocalCutout(obj).flatMap(p => [p.x,p.y])} closed listening={false}
         stroke="#9a654f" strokeWidth={sw} dash={[4 / scale, 3 / scale]} />
     )}
-    {obj.type === "terrace" && points.map((a, index) => {
+    {obj.type === "terrace" && obj.surfaceType !== "slab" && points.map((a, index) => {
       const b = points[(index + 1) % points.length];
       return <Group key={index}>
         {terraceHasRailing(obj, floorElevation) && obj.railingEdges[index] && <Line points={[a.x, a.y, b.x, b.y]} stroke={obj.railingColor} strokeWidth={3 / scale} opacity={0.8} listening={false} />}

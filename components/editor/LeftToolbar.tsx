@@ -34,6 +34,7 @@ const TOOL_CATALOG: Partial<Record<ToolId, CatalogId>> = {
   fence: "fence",
   "roof-box": "roof",
   "terrace-box": "terrace",
+  "slab-box": "slab",
 };
 
 const FURNITURE_CATEGORIES = getFurnitureLibraryCategories().filter((category) => category !== "lighting");
@@ -225,7 +226,7 @@ export function LeftToolbar({ inDrawer = false, catalog, onCatalogChange, onPlac
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">
         {panel === "build" && <>
-          <ToolCategorySection categoryId="structure" toolIds={["wall", "room", "stairs"]} {...catalogProps} />
+          <ToolCategorySection categoryId="structure" toolIds={["wall", "room", "slab-box", "stairs"]} {...catalogProps} />
           <ToolCategorySection categoryId="openings" {...catalogProps} />
           <div className="py-1">
             <CatalogLink label="Floor" icon={Layers} expanded={catalog?.id === "floor"} compact={!open}

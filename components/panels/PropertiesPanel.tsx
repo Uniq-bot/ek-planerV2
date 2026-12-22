@@ -26,6 +26,8 @@ import {
   type WallMaterialType,
 } from "@/types/objects";
 import { usesAutomaticFloors, type MeasurementUnit } from "@/types/project";
+import { getElectricalCatalogItem } from "@/lib/electrical/catalog";
+import { resolveCeilingMountHeight } from "@/lib/electrical/mountHeight";
 import { formatLength, mmToUnit, unitToMm } from "@/lib/measurements/units";
 import { formatLandArea, landAreaMm2 } from "@/lib/measurements/referenceScale";
 import { formatPrecisionInput } from "@/lib/geometry/precision";
@@ -1282,6 +1284,13 @@ export function PropertiesPanel() {
             onCommitMm={(elevationMm) => {
               if (!obj.locked && !project.layers.find((layer) => layer.id === obj.layerId)?.locked) commitPatch({ elevationMm });
             }} />
+          {getElectricalCatalogItem(obj.variant)?.mount === "ceiling" && (
+            <button type="button" className="w-full rounded border border-slate-200 px-2 py-2 text-xs font-medium hover:bg-slate-50"
+              disabled={obj.locked || project.layers.find(layer => layer.id === obj.layerId)?.locked}
+              onClick={() => commitPatch({ elevationMm: resolveCeilingMountHeight(project, obj.floorId ?? project.activeFloorId, obj) })}>
+              Match overhead surface
+            </button>
+          )}
           {obj.type === "switch" && <SwitchLinks control={obj} project={project} />}
           {isDistributionBoard(obj) && <BoardCircuits key={obj.id} board={obj} project={project} />}
         </div>

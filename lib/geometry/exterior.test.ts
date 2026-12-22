@@ -1,6 +1,6 @@
 jest.mock("nanoid", () => ({ nanoid: () => "exterior-id" }));
 
-import { createExteriorObject } from "./exteriorFactory";
+import { createDrawnExterior, createExteriorObject } from "./exteriorFactory";
 import { exteriorBoxPoints, exteriorWorldOutline, exteriorBaseElevation, terraceHasRailing, terracePlacementElevation } from "./exterior";
 import { PlanObjectSchema } from "@/lib/validation/projectSchema";
 import { DEFAULT_LAYERS, DEFAULT_PROJECT_SETTINGS, type ProjectFloor } from "@/types/project";
@@ -90,4 +90,27 @@ test("creation, property edits and outline edits undo/redo and survive browser s
     const project=useProjectStore.getState().project;
     saveProjectToLocalStorage(project);expect(loadProjectFromLocalStorage()?.objects).toEqual(project.objects);
   } finally { Reflect.deleteProperty(globalThis,"window"); }
+});
+
+test("free slab tools preserve an extended footprint and chosen floor elevation", () => {
+  const outline = [{x: -800,y: 0}, {x: 6800,y: 0}, {x: 6800,y: 1400}, {x: 6000,y: 1400}, {x: 6000,y: 4000}, {x: -800,y: 4000}];
+  const slab = createDrawnExterior("slab-pen", outline, upper) as TerraceObject;
+  expect(slab).toMatchObject({ type: "terrace", surfaceType: "slab", name: "Slab", floorId: upper.id, elevationMm: 0, height: 150, railingStyle: "none" });
+  expect(exteriorWorldOutline(slab)).toEqual(outline);
+  expect(PlanObjectSchema.parse(slab)).toEqual(slab);
+  expect(terraceHasRailing({...slab, railingStyle: "glass"}, upper.elevationMm)).toBe(false);
+  expect(terracePlacementElevation({x: 0,y: 1000}, [{...slab, elevationMm: 2700}])).toBeUndefined();
+  const scene = deriveSceneModel({objects:[wall,slab],layers:DEFAULT_LAYERS,floors:[ground,upper],activeFloorId:"upper"});
+  expect(scene.exteriors[0].baseElevationMm).toBe(3000);
+  expect(exteriorWorldOutline(scene.exteriors[0].object)).toEqual(outline);
+  const rect = createDrawnExterior("slab-box", points, ground) as TerraceObject;
+  expect(exteriorWorldOutline(rect)).toEqual(points);
+  expect(exteriorBaseElevation({...rect, elevationMm: 2950}, [], [ground, upper], "upper")).toBe(2950);
+  expect(exteriorBaseElevation({...rect, elevationMm: 2950}, [], [ground, upper], "ground") - rect.height).toBe(ground.defaultCeilingHeightMm);
+});
+
+test("an independent slab rejects a self-crossing outline and leaves roof and terrace defaults intact", () => {
+  expect(() => createDrawnExterior("slab-pen", [{x:0,y:0},{x:4000,y:4000},{x:4000,y:0},{x:0,y:4000}],ground)).toThrow();
+  expect(createDrawnExterior("terrace-box",points,ground)).toMatchObject({type:"terrace",surfaceType:"auto",railingStyle:"glass"});
+  expect(createDrawnExterior("roof-box",points,ground)).toMatchObject({type:"roof",roofStyle:"hip"});
 });

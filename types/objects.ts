@@ -269,7 +269,7 @@ export interface FenceObject extends BasePlanObject {
 
 export interface TerraceObject extends ExteriorOutlineObject {
   type: "terrace";
-  surfaceType: "auto" | "terrace" | "balcony";
+  surfaceType: "auto" | "terrace" | "balcony" | "slab";
   floorTextureId?: string;
   color: string;
   railingStyle: "none" | "glass" | "vertical-metal" | "horizontal-bars" | "wood" | "solid";
@@ -294,6 +294,10 @@ export interface RoofObject extends ExteriorOutlineObject {
   edgeColor: string;
   undersideColor?: string;
   finish: RoofFinish;
+}
+
+export function isSlabObject(obj: PlanObject): obj is TerraceObject & { surfaceType: "slab" } {
+  return obj.type === "terrace" && obj.surfaceType === "slab";
 }
 
 export function isExteriorObject(obj: PlanObject): obj is TerraceObject | RoofObject {

@@ -107,3 +107,11 @@ export function offsetPolygon(points: Point2D[], offsetMm: number): Point2D[] {
 export function insetPolygon(points: Point2D[], insetMm: number): Point2D[] {
   return offsetPolygon(points, Math.max(0, insetMm));
 }
+
+export function perimeterAfterInset(points: Point2D[], insetMm: number): Point2D[] {
+  if (insetMm <= 0 || points.length < 3) return points;
+  const inset = insetPolygon(points, insetMm);
+  return inset.length >= 3 && inset.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+    ? inset
+    : points;
+}

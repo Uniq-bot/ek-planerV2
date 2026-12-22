@@ -30,7 +30,7 @@ test("measurement tools pick the exact translated plot corners when endpoint sna
   expect(plotMeasurementCorners("wall", image)).toEqual([]);
 });
 
-test.each(["floor-pen", "terrace-pen", "roof-pen", "fence", "path", "area-measurement", "perimeter-measurement", "wall"] as const)(
+test.each(["floor-pen", "slab-pen", "terrace-pen", "roof-pen", "fence", "path", "area-measurement", "perimeter-measurement", "wall"] as const)(
   "%s grabs the exact start handle within ten pixels", tool => {
     const snap = snapDrawingPoint(tool, options);
     expect(snap.point).toEqual(points[0]);
@@ -58,7 +58,7 @@ test("with snapping disabled the outline handle is clickable without magnetizing
 });
 
 test("closed polygons have no duplicate vertex and linear paths retain their closing segment", () => {
-  for (const tool of ["floor-pen", "roof-pen", "terrace-pen", "area-measurement", "fence"] as const) {
+  for (const tool of ["floor-pen", "slab-pen", "roof-pen", "terrace-pen", "area-measurement", "fence"] as const) {
     expect(closedOutlinePoints(tool, points)).toEqual(points);
   }
   expect(closedOutlinePoints("perimeter-measurement", points)).toEqual([...points, points[0]]);

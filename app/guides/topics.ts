@@ -130,6 +130,8 @@ export const topics: Topic[] = [
     id: "site", title: "Roof and outdoors",
     intro: "Use Build → Roof & outdoor for the building exterior and Landscape catalog for the site.",
     actions: [
+      tool("slab-box", "Open Build → Structure → Slab. Draw between two opposite corners; the slab is not clipped to walls. It starts at the selected floor level. In Properties, choose Above ceiling for a canopy or set its top elevation and thickness manually."),
+      tool("slab-pen", "Trace an irregular free slab; click the first corner or press Enter. Select the slab to resize width and depth separately or rotate the complete shape. Enclosed walls and stair openings stay clear automatically as the slab elevation changes, even without a floor finish."),
       tool("roof-box", "Choose Rectangle and click opposite corners. Select the roof to choose a style, pitch, ridge direction, overhang and finish. Match nearby wall height or set the eave height yourself. Set roof and edge colors separately."),
       tool("roof-pen", "Choose Draw outline and click each roof corner. Close at the start or press Enter. Drag vertices to reshape it or use Fit outline to walls."),
       tool("terrace-box", "Choose Rectangle and click opposite corners. In Properties choose Balcony or Terrace, adjust elevation and thickness, and choose a floor finish."),

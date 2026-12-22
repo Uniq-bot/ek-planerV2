@@ -92,20 +92,20 @@ export function exteriorBaseElevation(object: RoofObject | TerraceObject, object
  * the highest visible platform at the stamp anchor, not the slab underside. */
 export function terracePlacementElevation(point: Point2D, visibleFloorObjects: PlanObject[]): number | undefined {
   return visibleFloorObjects.reduce<number | undefined>((height, object) => {
-    if (object.type !== "terrace" || !object.visible || !pointInPolygon(point, exteriorWorldOutline(object))) return height;
+    if (object.type !== "terrace" || object.surfaceType === "slab" || !object.visible || !pointInPolygon(point, exteriorWorldOutline(object))) return height;
     return height === undefined ? object.elevationMm : Math.max(height, object.elevationMm);
   }, undefined);
 }
 
-export function terraceKind(object: TerraceObject, floorElevationMm = 0): "terrace" | "balcony" {
+export function terraceKind(object: TerraceObject, floorElevationMm = 0): "terrace" | "balcony" | "slab" {
   return object.surfaceType === "auto" ? (floorElevationMm + object.elevationMm >= 450 ? "balcony" : "terrace") : object.surfaceType;
 }
 
 export function terraceHasRailing(object: TerraceObject, floorElevationMm: number): boolean {
-  return object.railingStyle !== "none" && (object.surfaceType === "balcony" || floorElevationMm + object.elevationMm >= 450);
+  return object.surfaceType !== "slab" && object.railingStyle !== "none" && (object.surfaceType === "balcony" || floorElevationMm + object.elevationMm >= 450);
 }
 
 export function isExteriorTool(tool: string): boolean {
-  return tool === "terrace-box" || tool === "terrace-pen" || tool === "roof-box" || tool === "roof-pen";
+  return tool === "slab-box" || tool === "slab-pen" || tool === "terrace-box" || tool === "terrace-pen" || tool === "roof-box" || tool === "roof-pen";
 }
 

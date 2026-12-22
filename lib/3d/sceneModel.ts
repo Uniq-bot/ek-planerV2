@@ -46,6 +46,7 @@ import { exteriorBaseElevation, exteriorWorldOutline, terraceHasRailing } from "
 import { fenceWorldPath } from "@/lib/fences/geometry";
 import { offsetPolygon } from "@/lib/geometry/insetPolygon";
 import { insetPolygon } from "@/lib/geometry/insetPolygon";
+import { clipDrawnSlabs } from "./slabOverlap";
 
 export const FLOOR_SLAB_THICKNESS_MM = 150;
 export const CEILING_SLAB_THICKNESS_MM = 150;
@@ -315,6 +316,8 @@ export interface SceneExterior {
   object: RoofObject | TerraceObject;
   floorElevationMm: number;
   baseElevationMm: number;
+  /** World-space footprints removed from a drawn slab to avoid overlapping floors. */
+  slabCuts?: Point2D[][];
 }
 
 export interface SceneFence {
@@ -1500,7 +1503,7 @@ export function deriveSceneModel({
 
   return {
     fences,
-    exteriors,
+    exteriors: clipDrawnSlabs(exteriors, namedRooms, namedLoopFloors, visibleStructuralSlabs, sceneFloorOpenings, floors, visibleObjects, activeFloor.id),
     floorId: activeFloor.id,
     floorName: includedFloors.length === 0
       ? "No floors"

@@ -87,7 +87,8 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
     useHistoryStore.getState().executeCommand(createUpdateObjectsCommand([{ id: obj.id, before, after: patch as Partial<PlanObject> }], `Edit ${obj.name}`));
   };
   const base = exteriorBaseElevation(obj, project.objects, project.floors, project.activeFloorId);
-  const name = obj.type === "roof" ? "Roof" : terraceKind(obj, floor.elevationMm) === "balcony" ? "Balcony" : "Terrace";
+  const isSlab = obj.type === "terrace" && obj.surfaceType === "slab";
+  const name = obj.type === "roof" ? "Roof" : isSlab ? "Slab" : terraceKind(obj, floor.elevationMm) === "balcony" ? "Balcony" : "Terrace";
   const field = (label: string, value: number, onChange: (n: number) => void, unit = "m", min = 0, max = 100000) =>
     <NumberField label={label} value={value} onChange={onChange} unit={unit} min={min} max={max} />;
   return <div className="space-y-4 p-3 text-xs" data-testid="exterior-properties">
@@ -142,6 +143,19 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
         </select></label>
         <ColorField label="Roof colour" value={obj.color} onChange={(color) => commit({ color })}/>
         <ColorField label="Edge colour" value={obj.edgeColor} onChange={(edgeColor) => commit({ edgeColor })}/>
+      </> : isSlab ? <>
+        <div className="space-y-2">
+          <h4 className="font-semibold text-slate-800">Slab elevation</h4>
+          <p className="text-2xs text-slate-500">The top is measured from {floor.name}. Thickness extends downward.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="rounded border border-slate-200 px-2 py-2 text-2xs hover:bg-slate-50" onClick={() => commit({ elevationMm: 0 })}>At floor level</button>
+            <button type="button" className="rounded border border-slate-200 px-2 py-2 text-2xs hover:bg-slate-50" onClick={() => commit({ elevationMm: floor.defaultCeilingHeightMm + obj.height })}>Above ceiling</button>
+          </div>
+          {field("Top above level", obj.elevationMm/1000, (n) => commit({ elevationMm: n*1000 }))}
+        </div>
+        <FloorTexturePicker textureId={obj.floorTextureId} onChange={(floorTextureId) => commit({ floorTextureId })}/>
+        <ColorField label="Slab colour" value={obj.color} onChange={(color) => commit({ color })}/>
+        <p className="text-2xs text-slate-500">Walls, existing floors and stair openings are kept clear automatically in 3D, including when you adjust the slab height.</p>
       </> : <>
         <div><h4 className="mb-2 font-semibold text-slate-800">Type</h4><div className="grid grid-cols-3 gap-1">
           {(["auto", "terrace", "balcony"] as const).map((surfaceType) => <button key={surfaceType} aria-pressed={obj.surfaceType === surfaceType} onClick={() => commit({ surfaceType })}
@@ -168,7 +182,7 @@ export function ExteriorProperties({ object: obj, in3D = false }: { object: Roof
         {field("Thickness", obj.height/1000, (n) => commit({ height: n*1000 }), "m", 0.02, 0.6)}
         <div className="grid grid-cols-2 gap-2">{field("Position X", obj.x/1000, (n) => commit({ x: n*1000 }), "m", -100000)}{field("Position Y", obj.y/1000, (n) => commit({ y: n*1000 }), "m", -100000)}</div>
         {field("Rotation", obj.rotation, (rotation) => commit({ rotation }), "°", -360, 360)}
-        <p className="text-2xs leading-4 text-slate-400">Drag the outline to move. In 2D, drag corner handles to reshape. In 3D, use G to move, R to rotate and S to scale.</p>
+        <p className="text-2xs leading-4 text-slate-400">{isSlab ? "Drag the slab to move. In 2D, use the resize handles to adjust width and depth separately or the rotation handle to turn it. In 3D, use G, R and S." : "Drag the outline to move. In 2D, drag corner handles to reshape. In 3D, use G to move, R to rotate and S to scale."}</p>
       </div>
     </fieldset>
   </div>;

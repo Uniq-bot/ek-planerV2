@@ -3,11 +3,11 @@
 import { useEffect, useMemo } from "react";
 import { useLoader } from "@react-three/fiber";
 import { DataTexture, DoubleSide, RepeatWrapping, RGBAFormat, SRGBColorSpace, TextureLoader } from "three";
-import type { Point2D, RoofObject, TerraceObject } from "@/types/objects";
+import { isSlabObject, type Point2D, type RoofObject, type TerraceObject } from "@/types/objects";
 import type { SceneExterior } from "@/lib/3d/sceneModel";
-import { exteriorLocalOutline, terraceHasRailing } from "@/lib/geometry/exterior";
+import { exteriorLocalOutline, exteriorWorldOutline, terraceHasRailing } from "@/lib/geometry/exterior";
 import { createRoofEdgeGeometry, createRoofSurfaceGeometry, pergolaSlats, roofProfile } from "@/lib/3d/roofGeometry";
-import { createSlabPrismGeometry, createSlabShape } from "@/lib/geometry/slabShape";
+import { createSlabPrismGeometry, createSlabShapes } from "@/lib/geometry/slabShape";
 import { getFloorTextureById } from "@/lib/floorTextures/catalog";
 import { useOwnedGeometry } from "./useOwnedGeometry";
 
@@ -56,11 +56,16 @@ function RoofMesh({ object }: { object:RoofObject }) {
   </>;
 }
 
-function TerraceSlab({ object }: { object:TerraceObject }) {
+function TerraceSlab({ object, cuts }: { object:TerraceObject; cuts?: Point2D[][] }) {
   const material = getFloorTextureById(object.floorTextureId);
-  const shape=useMemo(()=>createSlabShape({footprint:exteriorLocalOutline(object),centerX:0,centerY:0,rotation:0,insetMm:0,openings:[]}),[object]);
+  const shape=useMemo(()=>createSlabShapes({
+    footprint: exteriorWorldOutline(object),
+    centerX: object.x, centerY: object.y, rotation: object.rotation * Math.PI / 180,
+    insetMm: 0, openings: isSlabObject(object) ? (cuts ?? []) : [],
+  }),[object,cuts]);
   const geometry=useMemo(()=>createSlabPrismGeometry(shape,object.height),[shape,object.height]);
   useOwnedGeometry(geometry);
+  if (!shape.length) return null;
   return <mesh position={[0,-object.height/1000,0]} rotation={[-Math.PI/2,0,0]} castShadow receiveShadow>
     <primitive object={geometry} attach="geometry" dispose={null}/>
     {material ? <TerraceTexture url={material.baseColorUrl} color={object.color}/> : <meshLambertMaterial attach="material-0" color={object.color} side={DoubleSide}/>}
@@ -107,7 +112,7 @@ function ExteriorItem({ item }: { item:SceneExterior }) {
   return <group position={[object.x/1000,baseElevationMm/1000,-object.y/1000]} rotation={[0,object.rotation*Math.PI/180,0]}
     userData={{ planObjectId:object.id, planObjectType:object.type }}>
     {object.type === "roof" ? <RoofMesh object={object}/> : <>
-      <TerraceSlab object={object}/>
+      <TerraceSlab object={object} cuts={item.slabCuts}/>
       {terraceHasRailing(object,floorElevationMm) && points.map((a,i)=>object.railingEdges[i] && <RailingEdge key={i} object={object} a={a} b={points[(i+1)%points.length]}/>)}
     </>}
   </group>;

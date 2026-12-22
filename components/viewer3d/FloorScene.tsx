@@ -278,7 +278,7 @@ function CeilingFinish({ surface, side }: { surface: SceneCeilingSurface; side: 
   useOwnedGeometry(geometry);
   const texture = getWallTextureById(surface.textureId);
   return (
-    <mesh position={[0, (surface.undersideMm - 1) / 1000, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+    <mesh position={[0, (surface.undersideMm - 1) / 1000, 0]} rotation={[-Math.PI / 2, 0, 0]} castShadow={surface.previewOnly} receiveShadow>
       <primitive object={geometry} attach="geometry" dispose={null} />
       {texture ? <TexturedCeilingFinish key={texture.id} texture={texture} side={side} /> : (
         <meshLambertMaterial color="#E3E0D9" side={side} />

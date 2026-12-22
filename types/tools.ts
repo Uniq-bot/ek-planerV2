@@ -19,6 +19,8 @@ export type ToolId =
   | "column"
   | "beam"
   | "stairs"
+  | "slab-box"
+  | "slab-pen"
   | "terrace-box"
   | "terrace-pen"
   | "roof-box"
@@ -140,6 +142,8 @@ export const TOOL_CATEGORIES: ToolCategoryDefinition[] = [
         description: "Draw an enclosed rectangular room with walls and area label",
         interaction: "box",
       },
+      { id: "slab-box", name: "Slab", category: "structure", description: "Draw a rectangular slab anywhere, including outside the walls", interaction: "box" },
+      { id: "slab-pen", name: "Slab outline", category: "structure", description: "Trace a free slab outline; click the first corner or press Enter", interaction: "polyline" },
       { id: "terrace-box", name: "Balcony & terrace", category: "structure", description: "Click two opposite corners to draw a balcony or terrace", interaction: "box" },
       { id: "terrace-pen", name: "Terrace outline", category: "structure", description: "Trace a balcony or terrace; click the first corner or press Enter to finish", interaction: "polyline" },
       { id: "roof-box", name: "Roof", category: "structure", description: "Draw a rectangular roof, then choose its style in Properties", interaction: "box" },

@@ -1,5 +1,7 @@
 "use client";
 
+import { FixturePointLight } from "./FixturePointLight";
+
 import { Component, useMemo, type ReactNode } from "react";
 import { Box3, Mesh, type Group } from "three";
 import type { FurnitureObject } from "@/types/objects";
@@ -172,8 +174,8 @@ function LoadedFurnitureAsset({ item, asset, scene, emitFixtureLight }: {
         <primitive object={fitted.model} dispose={null} />
       </group>
       {light && (
-        <pointLight position={[0, -0.04, 0]} color={light.color}
-          intensity={emitFixtureLight ? light.intensity : 0} distance={light.distance} decay={2} />
+        <FixturePointLight position={[0, -0.04, 0]} color={light.color}
+          intensity={emitFixtureLight ? light.intensity : 0} distance={light.distance} />
       )}
     </group>
   );

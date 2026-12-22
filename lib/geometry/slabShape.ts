@@ -3,7 +3,8 @@ import { clipPolygon, openRing } from "./floorFit";
 import { ExtrudeGeometry, Path, Shape } from "three";
 import type { Point2D } from "@/types/objects";
 import { signedPolygonArea } from "./floorOpening";
-import { insetPolygon } from "./insetPolygon";
+import { perimeterAfterInset } from "./insetPolygon";
+export { perimeterAfterInset } from "./insetPolygon";
 
 function worldToLocal(point: Point2D, x: number, y: number, rotation: number): Point2D {
   const dx = point.x - x;
@@ -13,13 +14,6 @@ function worldToLocal(point: Point2D, x: number, y: number, rotation: number): P
   return { x: dx * cos + dy * sin, y: -dx * sin + dy * cos };
 }
 
-export function perimeterAfterInset(points: Point2D[], insetMm: number): Point2D[] {
-  if (insetMm <= 0 || points.length < 3) return points;
-  const inset = insetPolygon(points, insetMm);
-  return inset.length >= 3 && inset.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
-    ? inset
-    : points;
-}
 
 function appendHole(shape: Shape, points: Point2D[]) {
   if (points.length < 3) return;

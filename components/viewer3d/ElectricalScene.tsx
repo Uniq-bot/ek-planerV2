@@ -1,5 +1,6 @@
 "use client";
 
+import { FixturePointLight } from "./FixturePointLight";
 import type { SceneElectricalPoint } from "@/lib/3d/sceneModel";
 import { planToModelPosition } from "@/lib/3d/planOrientation";
 
@@ -60,9 +61,9 @@ function Luminaire({ variant, on, emit }: { variant: string; on: boolean; emit: 
       <Round size={[0.15, 0.15, 0.036]} position={[0, -0.021, 0]} color={SILVER} />
       <Round size={[0.135, 0.125, 0.035]} position={[0, -0.052, 0]} color={DIFFUSER} glow={glow} />
     </>}
-    {emit && <pointLight
+    {emit && <FixturePointLight
       position={pendant ? [0, -0.52, 0] : wall ? [0, 0.14, -0.20] : [0, -0.095, 0]}
-      color={LIGHT_COLOR} intensity={on ? (recessed ? 8 : linear ? 19 : 15) : 0} distance={6} decay={2}
+      color={LIGHT_COLOR} intensity={on ? (recessed ? 8 : linear ? 19 : 15) : 0} distance={6}
     />}
   </>;
 }

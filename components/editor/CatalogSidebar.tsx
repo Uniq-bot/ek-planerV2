@@ -18,7 +18,7 @@ export const FURNITURE_GROUP_LABELS: Record<FurnitureCategory, string> = {
   lighting: "Lighting", other: "Other", custom: "Custom",
 };
 
-export type CatalogId = "door" | "window" | "stairs" | "fence" | "roof" | "terrace" | "floor" | "landscape" | "electrical" | "furniture";
+export type CatalogId = "door" | "window" | "stairs" | "fence" | "roof" | "terrace" | "slab" | "floor" | "landscape" | "electrical" | "furniture";
 
 export type CatalogSelection = {
   id: CatalogId;
@@ -31,6 +31,7 @@ const CATALOG_DETAILS = {
   stairs: ["Stairs", "Choose a flight, spiral, or custom stair."],
   fence: ["Fences, gates & railings", "Choose a design, then trace its path on the plan."],
   roof: ["Roof", "Choose how to draw a roof. Change its shape and finish in Properties."],
+  slab: ["Slab", "Draw a solid slab freely. Adjust its top elevation and thickness in Properties."],
   terrace: ["Balcony & terrace", "Choose a rectangle or trace a custom outline."],
   floor: ["Floor", "Add a slab or draw a region for a separate finish."],
   landscape: ["Landscape", "Place greenery, site features, or paths."],
@@ -40,6 +41,10 @@ const CATALOG_DETAILS = {
 
 type ToolCard = { id: ToolId; title?: string; detail?: string };
 const BUILT_IN_OPTIONS = {
+  slab: [
+    { id: "slab-box", title: "Rectangle", detail: "Draw between two opposite corners." },
+    { id: "slab-pen", title: "Draw outline", detail: "Click corners for an irregular slab or overhang." },
+  ],
   roof: [
     { id: "roof-box", title: "Rectangle", detail: "Click opposite corners of the roof." },
     { id: "roof-pen", title: "Draw outline", detail: "Trace an irregular roof footprint." },
@@ -53,7 +58,7 @@ const BUILT_IN_OPTIONS = {
     { id: "floor-pen", title: "Draw outline", detail: "Click the corners of a custom footprint." },
   ],
   landscape: [{ id: "tree" }, { id: "plant" }, { id: "outdoor-furniture" }, { id: "path" }],
-} satisfies Record<"roof" | "terrace" | "floor" | "landscape", ToolCard[]>;
+} satisfies Record<"roof" | "terrace" | "slab" | "floor" | "landscape", ToolCard[]>;
 
 function ToolCards({ options, onPlace }: { options: readonly ToolCard[]; onPlace?: () => void }) {
   const activeTool = useEditorStore((state) => state.activeTool);

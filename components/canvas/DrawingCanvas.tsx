@@ -62,11 +62,11 @@ import { getOpeningStyleById } from "@/lib/openings/styles";
 import { closedOutlinePoints, closesLoop, plotMeasurementCorners, snapDrawingPoint } from "@/lib/snapping/outlineSnap";
 import { createSlabFootprintReader, resolveStairPlacement, stairDragPose, type StairPlacementPreview } from "@/lib/floors/stairPlacement";
 import { MAX_PLOT_CORNERS, usesAutomaticFloors, type ProjectFloor } from "@/types/project";
-import { createExteriorObject } from "@/lib/geometry/exteriorFactory";
+import { createDrawnExterior } from "@/lib/geometry/exteriorFactory";
 import { createFence } from "@/lib/fences/factory";
 import { isGateStyle } from "@/lib/fences/catalog";
 import { exteriorBoxPoints, isExteriorTool, terracePlacementElevation } from "@/lib/geometry/exterior";
-import { deriveSceneModel } from "@/lib/3d/sceneModel";
+import { resolveCeilingMountHeight } from "@/lib/electrical/mountHeight";
 import { applyElectricalCatalogItem, getElectricalCatalogItem } from "@/lib/electrical/catalog";
 import { electricalLinks, isWallElectricalTool, isSwitchableLight, snapElectricalPoint } from "@/lib/electrical/planning";
 import { toggleLightLink } from "@/lib/electrical/actions";
@@ -424,7 +424,7 @@ export function DrawingCanvas() {
           return;
         }
       } else if (isExteriorTool(tool) && points.length >= 3) {
-        newObj = createExteriorObject(tool.startsWith("roof") ? "roof" : "terrace", points, project.activeFloorId);
+        newObj = createDrawnExterior(tool, points, project.floors.find(floor => floor.id === project.activeFloorId) ?? project.floors[0]);
       } else if (isFloor) {
         const fitted = fitFloorToWalls(points, wallTopology.loops);
         if (!fitted || polygonAreaMm2(fitted) < 40_000) {
@@ -838,14 +838,8 @@ export function DrawingCanvas() {
         let ceilingMm = floor?.defaultCeilingHeightMm ?? project.settings.defaultWallHeightMm;
         const ceilingMounted = (isElectricalObject(newObj) && (electricalPreset ?? getElectricalCatalogItem(newObj.variant))?.mount === "ceiling")
           || (lightingAsset && isFurnitureObject(newObj) && newObj.subcategory === "tube-light");
-        if (floor && ceilingMounted && project.floors.some((entry) => entry.parentFloorId === floor.id)) {
-          const placements = deriveSceneModel({ ...project, visibleFloorIds: [floor.id] });
-          const overhead = placements.ceilingSurfaces.filter((surface) => {
-            const inset = surface.insetMm ? insetPolygon(surface.footprint, surface.insetMm) : surface.footprint;
-            return pointInPolygon(targetPt, inset.length >= 3 ? inset : surface.footprint)
-              && !surface.holes.some((hole) => pointInPolygon(targetPt, hole));
-          });
-          if (overhead.length) ceilingMm = Math.min(...overhead.map((entry) => entry.undersideMm)) - floor.elevationMm;
+        if (floor && ceilingMounted) {
+          ceilingMm = resolveCeilingMountHeight(project, floor.id, targetPt);
         }
         if (isElectricalObject(newObj)) {
           newObj = applyElectricalCatalogItem(newObj, selectedElectricalVariant, ceilingMm);
@@ -990,7 +984,7 @@ export function DrawingCanvas() {
           return;
         }
         if (isExteriorTool(activeTool)) {
-          const created = createExteriorObject(activeTool.startsWith("roof") ? "roof" : "terrace", exteriorBoxPoints(start, targetPt), project.activeFloorId);
+          const created = createDrawnExterior(activeTool, exteriorBoxPoints(start, targetPt), project.floors.find(floor => floor.id === project.activeFloorId) ?? project.floors[0]);
           useHistoryStore.getState().executeCommand(createAddObjectsCommand([created], `Draw ${created.name}`));
           const editor = useEditorStore.getState();
           editor.setActiveTool("select");
