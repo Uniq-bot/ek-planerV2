@@ -996,18 +996,24 @@ export function DrawingCanvas() {
           finishPolylineDraft(floorBoxPoints(start, targetPt), activeTool);
           return;
         } else if (activeTool === "room") {
+          const pending = useEditorStore.getState().pendingRoom;
+          const planned = pending?.projectId === project.id
+            ? project.settings.designBrief?.rooms.find(room => room.id === pending.id)
+            : undefined;
           const roomCount =
             project.objects.filter((o) => o.type === "room").length + 1;
           const created = createRoomWithWalls(
             start,
             targetPt,
             project.settings,
-            `Room ${roomCount}`
+            planned?.name.trim() || `Room ${roomCount}`
           );
+          if (planned && created[0].type === "room") created[0].briefRoomId = planned.id;
           const command = createDrawWallsCommand(created, `Create Room ${roomCount}`);
           if (!command) return;
           useHistoryStore.getState().executeCommand(command);
           if (!useProjectStore.getState().project.objects.some(({ id }) => id === created[0].id)) return;
+          if (planned) useEditorStore.getState().setActiveTool("select");
           useEditorStore.getState().setSelectedIds([created[0].id]);
         } else if (activeTool === "rectangle" || activeTool === "stairs") {
           const activeFloor = project.floors.find((floor) => floor.id === project.activeFloorId) ?? project.floors[0];

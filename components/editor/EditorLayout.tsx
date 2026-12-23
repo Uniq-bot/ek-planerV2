@@ -20,6 +20,7 @@ import { MIN_PANEL, resolvePanelWidths } from "@/lib/editor/panelWidths";
 import type { MobilePanel } from "./MobileEditorPanels";
 import { ViewerLoading } from "@/components/ui/ViewerLoading";
 
+const DesignPlanner = dynamic(() => import("./DesignPlanner"));
 const LeftToolbar = dynamic(() => import("./LeftToolbar").then((mod) => mod.LeftToolbar));
 const RightInspector = dynamic(() => import("./RightInspector").then((mod) => mod.RightInspector));
 const MobileEditorPanels = dynamic(() => import("./MobileEditorPanels").then((mod) => mod.MobileEditorPanels));
@@ -102,6 +103,7 @@ function EditorWorkspace() {
     (s) => s.initializePreferences
   );
 
+  const designStep = useEditorStore((s) => s.designStep);
   const toolSearchOpen = useEditorStore((s) => s.toolSearchOpen);
   const showRulers = useProjectStore((s) => s.project.settings.showRulers);
   const unit = useProjectStore((s) => s.project.settings.unit);
@@ -219,6 +221,7 @@ function EditorWorkspace() {
       {workspaceMode === "2d" && (
         <>
           <BottomStatusBar />
+          {designStep !== undefined && <DesignPlanner step={designStep} />}
           {toolSearchOpen && <ToolSearchDialog />}
         </>
       )}

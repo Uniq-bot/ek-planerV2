@@ -25,6 +25,27 @@ test("outline survives resizing, rotation and mirroring with its actual footprin
   expect(()=>createExteriorObject("roof",[{x:0,y:0},{x:4000,y:4000},{x:4000,y:0},{x:0,y:4000}],"ground")).toThrow();
 });
 
+test.each(["flat-concrete", "timber-deck", "pergola"] as const)(
+  "%s seats its underside on the wall or fallback ceiling regardless of thickness",
+  (roofStyle) => {
+    for (const height of [80, 150, 240]) {
+      const roof = { ...makeRoof(), roofStyle, height };
+      expect(exteriorBaseElevation(roof, [wall], [ground, upper], "ground") - height).toBe(6000);
+      expect(exteriorBaseElevation(roof, [], [ground], "ground") - height).toBe(2800);
+      const manual = { ...roof, autoElevation: false, elevationMm: 3100 };
+      expect(exteriorBaseElevation(manual, [wall], [ground, upper], "ground")).toBe(3100);
+    }
+  }
+);
+
+test("a zero-pitch roof lands on a raised wall at a recessed edge", () => {
+  const outline = [{x:0,y:0}, {x:6000,y:0}, {x:6000,y:3000},
+    {x:3000,y:3000}, {x:3000,y:4000}, {x:0,y:4000}];
+  const roof = { ...createExteriorObject("roof", outline, "ground"), pitchDeg: 0 } as RoofObject;
+  const recessed = { ...wall, x:4500, y:3000, width:3000, elevationMm:100 };
+  expect(exteriorBaseElevation(roof, [recessed], [ground, upper], "ground") - roof.height).toBe(6100);
+});
+
 test("auto roof follows the top storey and manual eave height uses its host level",()=>{
   const roof=makeRoof();
   expect(exteriorBaseElevation(roof,[wall],[ground,upper],"ground")).toBe(6000);

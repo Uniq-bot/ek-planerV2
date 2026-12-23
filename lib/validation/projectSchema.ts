@@ -99,6 +99,12 @@ const PlanReferenceImageSchema = z.object({
 });
 
 const ProjectSettingsSchema = z.object({
+  designBrief: z.object({
+    needs: z.string(), site: z.string(), interiors: z.string(),
+    rooms: z.array(z.object({
+      id: z.string(), name: z.string(), area: z.number().nonnegative(), near: z.string(),
+    })),
+  }).optional(),
   sunStudy: z.object({
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
@@ -168,6 +174,7 @@ const WallSchema = z.object({
 const RoomSchema = z.object({
   ...BaseObjectFields,
   type: z.literal("room"),
+  briefRoomId: z.string().optional(),
   roomCategory: z.enum([
     "living",
     "bedroom",

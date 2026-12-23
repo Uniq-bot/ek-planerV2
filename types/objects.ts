@@ -220,6 +220,7 @@ export interface WallObject extends BasePlanObject {
 }
 
 export interface RoomObject extends BasePlanObject {
+  briefRoomId?: string;
   type: "room";
   roomCategory: RoomCategory;
   floorMaterial: "wood" | "tile" | "carpet" | "concrete" | "marble";

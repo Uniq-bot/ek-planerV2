@@ -24,7 +24,7 @@ import type { getStudySun } from "@/lib/3d/sunStudy";
 import { modelToWorldBounds, PLAN_MESH_SCALE, planYToWorldZ } from "@/lib/3d/planOrientation";
 import type { SceneModel } from "@/lib/3d/sceneModel";
 import type { LightingPreset, WallViewMode } from "./viewerTypes";
-import { addSelectionTargets, selectionId } from "@/lib/3d/selection";
+import { addSelectionTargets, resolveSceneClick } from "@/lib/3d/selection";
 
 function SelectionHighlight({ object }: { object: Object3D }) {
   const helper = useMemo(() => new BoxHelper(object, "#0284C7"), [object]);
@@ -383,11 +383,19 @@ export function SceneRoot({
     );
   }, [scene, centerX, centerZ, wallMode, doorsOpen, showFloorSurfaces, showCeilings, showRoofs]);
 
+  // TransformControls releases its drag before the browser dispatches click.
+  const usedHandle = useRef(false);
+  const canvas = useThree(state => state.gl.domElement);
+  useEffect(() => {
+    const reset = () => { usedHandle.current = false; };
+    canvas.addEventListener("pointerdown", reset, true);
+    return () => canvas.removeEventListener("pointerdown", reset, true);
+  }, [canvas]);
+
   const handleSceneClick = (event: ThreeEvent<MouseEvent>) => {
-    if (walking || event.delta > 4) return;
-    const id = selectionId(event.object);
-    // Decorative labels and the ground must not swallow clicks on objects.
-    if (!id) return;
+    if (walking || usedHandle.current || event.button !== 0 || event.delta > 2) return;
+    const id = resolveSceneClick(event.object, event.intersections);
+    if (id === undefined) return;
     event.stopPropagation();
     onSelectObject(id);
   };
@@ -421,6 +429,7 @@ export function SceneRoot({
   };
 
   const beginTransformDrag = () => {
+    usedHandle.current = true;
     if (!selectedObject) return;
     const transform = captureSelectedTransform();
     const valid = Boolean(selectedObjectId && transform && onTransformPreviewValidate(selectedObjectId, transform));

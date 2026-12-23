@@ -1337,6 +1337,11 @@ export function Viewer3DWorkspace() {
     >
       <Canvas
         frameloop="demand"
+        onPointerMissed={(event) => {
+          if (!walking && event.type === "click" && event.button === 0) {
+            setSelectedObjectId(null);
+          }
+        }}
         shadows
         onCreated={({ gl }) => { gl.shadowMap.autoUpdate = false; }}
         dpr={[1, 1.5]}

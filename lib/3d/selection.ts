@@ -16,6 +16,14 @@ export function selectionId(object: Object3D): string | null {
   return null;
 }
 
+// A hit on a helper (including the transform plane) can precede a real
+// object. Let the event reach that object so its own handlers still run.
+export function resolveSceneClick(object: Object3D, intersections: readonly { object: Object3D }[]) {
+  const id = selectionId(object);
+  if (id !== null) return id;
+  return intersections.some(hit => selectionId(hit.object) !== null) ? undefined : null;
+}
+
 // Fill gaps between parts of a model (chair legs, window frames, railings),
 // so clicking the object's body does not require hitting a tiny mesh.
 export function addSelectionTargets(root: Object3D, solidIds: Set<string>): () => void {

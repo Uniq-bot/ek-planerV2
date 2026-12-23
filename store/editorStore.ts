@@ -44,6 +44,8 @@ interface EditorState {
   setPowerPreviewOpen: (open: boolean) => void;
   /** Completing an outline on pointer-down must not select the object underneath on the following click. */
   ignoreNextSelectionClick: boolean;
+  designStep?: number;
+  pendingRoom?: { projectId: string; id: string };
   activeTool: ToolId;
   selectedFurnitureAssetId: string | null;
   selectedElectricalVariant: ElectricalVariant | null;
@@ -223,6 +225,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveTool: (tool) =>
     set({
       activeTool: tool,
+      pendingRoom: undefined,
       selectedRegion: null,
       selectedElectricalVariant: null,
       electricalLinkSwitchId: null,

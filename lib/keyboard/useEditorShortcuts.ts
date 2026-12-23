@@ -124,6 +124,7 @@ export function useEditorShortcuts(active = true) {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useEditorStore.getState().designStep !== undefined) return;
       const typing = isTypingTarget(e.target);
 
       if (!typing) {

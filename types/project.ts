@@ -99,7 +99,15 @@ export interface SunStudySettings {
   northRotationDeg: number;
 }
 
+export interface DesignBrief {
+  needs: string;
+  site: string;
+  interiors: string;
+  rooms: { id: string; name: string; area: number; near: string }[];
+}
+
 export interface ProjectSettings {
+  designBrief?: DesignBrief;
   sunStudy?: SunStudySettings;
   unit: MeasurementUnit;
   gridSizeMm: number;

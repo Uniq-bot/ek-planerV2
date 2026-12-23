@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { MousePointer2, Square, PencilRuler, X } from "lucide-react";
 import { useEditorStore } from "@/store/editorStore";
+import { useProjectStore } from "@/store/projectStore";
 import { getToolDefinition } from "@/types/tools";
 
 const START_PROMPT_KEY = "ek-planner:start-prompt-seen:v1";
@@ -38,10 +39,12 @@ function StartDrawingPrompt() {
           <X className="h-4 w-4" />
         </button>
         <PencilRuler className="mx-auto mb-3 h-7 w-7 text-blue-600" />
-        <h2 className="text-base font-semibold text-slate-900">Start with a room</h2>
-        <p className="mt-2 text-xs leading-5 text-slate-500">Place two opposite corners to create a room with walls. Add doors, then make it yours with furniture.</p>
+        <h2 className="text-base font-semibold text-slate-900">Plan your space</h2>
+        <p className="mt-2 text-xs leading-5 text-slate-500">Start with the people, site and rooms you need, or draw directly on the canvas.</p>
+        <button type="button" className="mt-4 w-full rounded-md bg-blue-600 py-2 text-xs font-medium text-white hover:bg-blue-700"
+          onClick={() => { setVisible(false); useEditorStore.setState({ designStep: 0 }); }}>Start a design brief</button>
         <div className="mt-4 flex justify-center gap-2">
-          <button type="button" onClick={() => setActiveTool("room")} className="flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700"><Square className="h-3.5 w-3.5" />Draw a room</button>
+          <button type="button" onClick={() => setActiveTool("room")} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"><Square className="h-3.5 w-3.5" />Draw a room</button>
           <button type="button" onClick={() => setActiveTool("wall")} className="rounded-md border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Draw walls</button>
         </div>
       </div>
@@ -52,6 +55,10 @@ function StartDrawingPrompt() {
 export function CanvasGuidance({ empty, drawing, selectionHint }: { empty: boolean; drawing: boolean; selectionHint?: string }) {
   const activeTool = useEditorStore((s) => s.activeTool);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
+  const pending = useEditorStore(s => s.pendingRoom);
+  const planned = useProjectStore(s => pending?.projectId === s.project.id
+    ? s.project.settings.designBrief?.rooms.find(room => room.id === pending.id)
+    : undefined);
   const selectedCount = useEditorStore((s) => s.selectedIds.length);
   const tool = getToolDefinition(activeTool);
   const idle = activeTool === "select" || activeTool === "pan";
@@ -70,7 +77,7 @@ export function CanvasGuidance({ empty, drawing, selectionHint }: { empty: boole
     <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
       <div className="flex max-w-full items-center gap-2 rounded-lg border border-slate-200/70 bg-white/95 px-3 py-2 text-2xs text-slate-600 shadow-xs">
         <MousePointer2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-        <span className="min-w-0"><strong className="mr-2 font-semibold text-slate-800">{tool.name}</strong>{hint}</span>
+        <span className="min-w-0"><strong className="mr-2 font-semibold text-slate-800">{planned ? [planned.name, planned.area ? `${planned.area} m² target` : "", planned.near].filter(Boolean).join(" · ") : tool.name}</strong>{hint}</span>
         {!idle && <button type="button" onClick={() => setActiveTool("select")} className="pointer-events-auto shrink-0 rounded border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-50">Done</button>}
       </div>
     </div>

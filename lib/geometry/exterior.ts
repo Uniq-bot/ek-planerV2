@@ -81,8 +81,14 @@ export function exteriorBaseElevation(object: RoofObject | TerraceObject, object
       const floor = floors.find((floor) => floor.id === wall.floorId) ?? floors[0];
       return floor ? [floor.elevationMm + wall.elevationMm + wall.height] : [];
     });
-    if (tops.length) return Math.max(...tops);
-    return (stableFloor?.elevationMm ?? 0) + (stableFloor?.defaultCeilingHeightMm ?? 2700);
+    const support = tops.length
+      ? Math.max(...tops)
+      : (stableFloor?.elevationMm ?? 0) + (stableFloor?.defaultCeilingHeightMm ?? 2700);
+    // The mesh origin is the upper face. Seat the underside of a flat roof
+    // on the support so the wall caps cannot coincide with the roof finish.
+    const flat = object.roofStyle === "flat-concrete" || object.roofStyle === "timber-deck"
+      || object.roofStyle === "pergola" || object.pitchDeg === 0;
+    return flat ? support + object.height : support;
   }
   const floor = floors.find((floor) => floor.id === (object.floorId ?? activeFloorId));
   return (floor?.elevationMm ?? 0) + object.elevationMm;

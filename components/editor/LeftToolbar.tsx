@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ClipboardList,
   ArrowRight,
   Hand,
   Hammer,
@@ -209,6 +210,15 @@ export function LeftToolbar({ inDrawer = false, catalog, onCatalogChange, onPlac
         )}
       </div>
 
+      <button type="button" title="Design brief" aria-label="Design brief"
+        className="mx-2 mb-2 flex items-center justify-center gap-2 rounded-md bg-blue-50 py-2 text-xs font-medium text-blue-800 hover:bg-blue-100"
+        onClick={() => {
+          onCatalogChange(null);
+          onPlace?.();
+          useEditorStore.setState({ designStep: 0 });
+        }}>
+        <ClipboardList size={16} />{open && "Design brief"}
+      </button>
       <div className={cn("border-b border-slate-100 px-3 pb-3 pt-1", open ? "flex gap-1.5" : "flex flex-col gap-1")} aria-label="Tool collections">
         {([
           ["build", "Build", Hammer],
